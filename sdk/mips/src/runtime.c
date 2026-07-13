@@ -275,6 +275,9 @@ int vitamips_mips_init(const VitaMipsMipsConfig *config)
   g_shared->realtime_clock.sequence = 0;
   g_shared->realtime_clock.microseconds_lo = 0;
   g_shared->realtime_clock.microseconds_hi = 0;
+  vitamips_display_state()->sequence = 0;
+  vitamips_display_state()->framebuffer = 0;
+  vitamips_display_state()->vblank_count = 0;
   for (i = 0; i < VITAMIPS_NUM_CHANNELS; i++) {
     g_shared->mips_request[i] = 0;
     g_shared->mips_heartbeat[i] = 0;

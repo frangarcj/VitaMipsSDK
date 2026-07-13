@@ -1,4 +1,5 @@
 #include <psp2/ctrl.h>
+#include <psp2/display.h>
 #include <psp2/kernel/threadmgr.h>
 
 #include <stdint.h>
@@ -101,6 +102,8 @@ int main(void)
   uint64_t next_clock;
   uint64_t next_input;
   uint64_t stop_at;
+  uint32_t last_vblank;
+  volatile VitaMipsDisplayState *psp_display;
 
   sceClibPrintf("[VitaMips] runner starting\n");
   result = vitamips_vita_platform_start(&platform, &config);
@@ -157,10 +160,20 @@ int main(void)
   if (result < 0)
     sceClibPrintf("[VitaMips] initial controller publish failed: %d\n", result);
   now = sceKernelGetSystemTimeWide();
+  psp_display = (volatile VitaMipsDisplayState *)
+      vitamips_vita_map_mips_uncached(&platform, VITAMIPS_DISPLAY_STATE_ADDR,
+                                      sizeof(*psp_display));
+  if (!psp_display) {
+    sceClibPrintf("[VitaMips] display state mapping failed\n");
+  }
+  last_vblank = (uint32_t)sceDisplayGetVcount();
+  if (psp_display)
+    psp_display->vblank_count = last_vblank;
   next_clock = now;
   next_input = now;
   stop_at = now + 9000000ull;
   while ((now = sceKernelGetSystemTimeWide()) < stop_at) {
+    uint32_t vblank = (uint32_t)sceDisplayGetVcount();
     if (now >= next_clock) {
       vitamips_vita_platform_publish_clock(&platform);
       next_clock = now + 10000u;
@@ -171,6 +184,28 @@ int main(void)
                                    pad.lx, pad.ly, pad.rx, pad.ry);
       result = vitamips_vita_controller_publish(&input);
       next_input = now + VITAMIPS_INPUT_DEFAULT_CYCLE_US;
+    }
+    if (psp_display && vblank != last_vblank) {
+      VitaMipsDisplayConfig config_display;
+      last_vblank = vblank;
+      psp_display->vblank_count = vblank;
+      if (vitamips_display_read(psp_display, &config_display) &&
+          config_display.framebuffer &&
+          config_display.width == VITAMIPS_DISPLAY_WIDTH &&
+          config_display.height == VITAMIPS_DISPLAY_HEIGHT &&
+          config_display.pixel_format <= 3u) {
+        uint32_t bytes_per_pixel = config_display.pixel_format == 3u ? 4u : 2u;
+        uint32_t bytes = config_display.buffer_width *
+                         VITAMIPS_DISPLAY_HEIGHT * bytes_per_pixel;
+        void *pixels = vitamips_vita_map_mips(&platform,
+                                              config_display.framebuffer,
+                                              bytes);
+        if (pixels) {
+          vitamips_vita_cache_invalidate(pixels, bytes);
+          screen_gxm_blit_psp(pixels, config_display.buffer_width,
+                              config_display.pixel_format);
+        }
+      }
     }
     vitamips_arm_log_drain(platform.shared, log_sink, &backend);
     if (pad.buttons & SCE_CTRL_START)

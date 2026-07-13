@@ -131,6 +131,15 @@ void *vitamips_vita_map_mips(VitaMipsVitaPlatform *platform,
   return (uint8_t *)platform->cdram.cached_cdram + offset;
 }
 
+void *vitamips_vita_map_mips_uncached(VitaMipsVitaPlatform *platform,
+                                      uint32_t address, uint32_t size)
+{
+  uint32_t offset;
+  if (!platform || !vitamips_mips_cdram_offset(address, size, &offset))
+    return 0;
+  return (uint8_t *)platform->cdram.uncached_cdram + offset;
+}
+
 void *vitamips_vita_map_offset(VitaMipsVitaPlatform *platform,
                                uint32_t offset, uint32_t size)
 {

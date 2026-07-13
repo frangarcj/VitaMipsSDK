@@ -14,9 +14,10 @@ SERVICE_TARGET := $(BUILD_DIR)/test_service
 TIMER_TARGET := $(BUILD_DIR)/test_timer
 MODULE_TARGET := $(BUILD_DIR)/test_module
 INPUT_TARGET := $(BUILD_DIR)/test_input
+DISPLAY_TARGET := $(BUILD_DIR)/test_display
 TARGETS := $(RPC_TARGET) $(DISPATCH_TARGET) $(LOG_TARGET) $(MEMORY_TARGET) \
            $(CLOCK_TARGET) $(SERVICE_TARGET) $(TIMER_TARGET) $(MODULE_TARGET) \
-           $(INPUT_TARGET)
+           $(INPUT_TARGET) $(DISPLAY_TARGET)
 SOURCE := test_rpc.c
 
 .PHONY: all test clean
@@ -74,6 +75,10 @@ $(INPUT_TARGET): test_input.c ../sdk/arm/src/services/input.c \
 	$(CC) $(CPPFLAGS) -I../sdk/arm/include $(CFLAGS) $(SANITIZERS) \
 		test_input.c ../sdk/arm/src/services/input.c -o $@
 
+$(DISPLAY_TARGET): test_display.c ../sdk/common/include/vitamips/display.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) $< -o $@
+
 test: $(TARGETS)
 	ASAN_OPTIONS=abort_on_error=1 $(RPC_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(DISPATCH_TARGET)
@@ -84,6 +89,7 @@ test: $(TARGETS)
 	ASAN_OPTIONS=abort_on_error=1 $(TIMER_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(MODULE_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(INPUT_TARGET)
+	ASAN_OPTIONS=abort_on_error=1 $(DISPLAY_TARGET)
 
 clean:
 	rm -rf $(BUILD_DIR)

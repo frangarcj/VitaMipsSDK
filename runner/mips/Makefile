@@ -17,6 +17,9 @@ PSPCOMPAT_LIBS = -lvitamips_pspcompat
 else ifeq ($(SAMPLE),05-controller)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/05-controller/main.c
 PSPCOMPAT_LIBS = -lvitamips_pspcompat
+else ifeq ($(SAMPLE),06-display-vblank)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/06-display-vblank/main.c
+PSPCOMPAT_LIBS = -lvitamips_pspcompat
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else

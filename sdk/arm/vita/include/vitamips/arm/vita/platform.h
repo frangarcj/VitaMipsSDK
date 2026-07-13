@@ -31,6 +31,8 @@ void vitamips_vita_platform_publish_clock(VitaMipsVitaPlatform *platform);
 void *vitamips_vita_map_token(VitaMipsVitaPlatform *platform, int token);
 void *vitamips_vita_map_mips(VitaMipsVitaPlatform *platform,
                              uint32_t address, uint32_t size);
+void *vitamips_vita_map_mips_uncached(VitaMipsVitaPlatform *platform,
+                                      uint32_t address, uint32_t size);
 void *vitamips_vita_map_offset(VitaMipsVitaPlatform *platform,
                                uint32_t offset, uint32_t size);
 void vitamips_vita_cache_invalidate(void *address, uint32_t size);

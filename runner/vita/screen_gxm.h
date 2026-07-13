@@ -5,11 +5,10 @@
 
 #include <vitamips/draw_rpc.h>
 
-/* On-screen GXM renderer that presents through the SceCompat framebuffer path
-   (sceCompatFrameBufferInit + sceCompatLCDCSync) instead of a private GXM
-   display queue, so it cooperates with the compat display owner rather than
-   racing it. See research notes on pspemu_eboot.elf 0x81005624 for the
-   framebuffer recipe this mirrors. */
+/* On-screen GXM renderer with a static Vita framebuffer and no private GXM
+   display queue. The PSP debug path currently presents with SceDisplay; the
+   separate sceCompatFrameBufferInit/LCDCSync contract remains under reverse
+   and must not be implied by this backend. */
 
 int screen_gxm_init(void);
 
@@ -25,6 +24,9 @@ int screen_gxm_present(uint32_t rgba);
    convert here. `vcount` is a multiple of 3 (triangles). */
 int screen_gxm_draw_list(const int32_t *coords, uint32_t vcount,
                          uint32_t flat_color);
+
+int screen_gxm_blit_psp(const void *pixels, uint32_t stride,
+                        uint32_t pixel_format);
 
 const char *screen_gxm_last_stage(void);
 

@@ -504,6 +504,57 @@ int screen_gxm_draw_list(const int32_t *coords, uint32_t vcount,
 
 int screen_gxm_display_result(void) { return g_display_res; }
 
+static uint32_t psp_pixel(const void *pixels, uint32_t index, uint32_t format) {
+  if (format == 3)
+    return ((const uint32_t *)pixels)[index];
+  {
+    uint16_t value = ((const uint16_t *)pixels)[index];
+    uint32_t r, green, b, a = 0xff;
+    if (format == 0) {
+      r = (value & 0x1f) * 255 / 31;
+      green = ((value >> 5) & 0x3f) * 255 / 63;
+      b = ((value >> 11) & 0x1f) * 255 / 31;
+    } else if (format == 1) {
+      r = (value & 0x1f) * 255 / 31;
+      green = ((value >> 5) & 0x1f) * 255 / 31;
+      b = ((value >> 10) & 0x1f) * 255 / 31;
+      a = (value & 0x8000) ? 0xff : 0;
+    } else {
+      r = (value & 0xf) * 17;
+      green = ((value >> 4) & 0xf) * 17;
+      b = ((value >> 8) & 0xf) * 17;
+      a = ((value >> 12) & 0xf) * 17;
+    }
+    return r | (green << 8) | (b << 16) | (a << 24);
+  }
+}
+
+int screen_gxm_blit_psp(const void *pixels, uint32_t stride,
+                        uint32_t pixel_format) {
+  SceDisplayFrameBuf fb;
+  uint32_t x, y;
+  if (!g.initialized || !pixels || stride < 480 || pixel_format > 3)
+    return -1;
+  for (y = 0; y < 272; y++) {
+    uint32_t *line0 = g.framebuffer + (y * 2u) * FB_STRIDE;
+    uint32_t *line1 = line0 + FB_STRIDE;
+    for (x = 0; x < 480; x++) {
+      uint32_t color = psp_pixel(pixels, y * stride + x, pixel_format);
+      line0[x * 2u] = line0[x * 2u + 1u] = color;
+      line1[x * 2u] = line1[x * 2u + 1u] = color;
+    }
+  }
+  memset(&fb, 0, sizeof(fb));
+  fb.size = sizeof(fb);
+  fb.base = g.framebuffer;
+  fb.pitch = FB_STRIDE;
+  fb.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
+  fb.width = FB_WIDTH;
+  fb.height = FB_HEIGHT;
+  g_display_res = sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
+  return g_display_res;
+}
+
 const char *screen_gxm_last_stage(void) { return g_last_stage; }
 
 void screen_gxm_fini(void) {
