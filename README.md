@@ -25,6 +25,7 @@ tests/                        offline ABI/provider-model tests
 ```sh
 make test                 # host tests with ASan/UBSan
 make mips                 # libvitamips_mips.a (requires PSPDEV)
+make hello-libc           # unmodified PSPSDK-style Hello World
 make regression-mips      # build the extracted triangle payload
 make                      # both
 ```
@@ -32,3 +33,14 @@ make                      # both
 The complete Vita regression build remains `../VitaMips/build.sh`; it builds
 and links this SDK before producing the VPK. No PSP kernel libraries are part
 of the MIPS runtime.
+
+To package the libc sample in the ARM launcher:
+
+```sh
+VITAMIPS_SAMPLE=01-hello-libc ../VitaMips/build.sh
+```
+
+`printf`/`puts` reaches ARM through a non-blocking SPSC ring in shared CDRAM.
+Overflow is counted instead of stalling Allegrex. The sample link uses Newlib
+directly and fails its `check` target if unresolved symbols or PSP import stubs
+appear.
