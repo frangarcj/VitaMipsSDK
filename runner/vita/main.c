@@ -10,6 +10,7 @@
 #include <vitamips/arm/services/input.h>
 #include <vitamips/arm/services/log.h>
 #include <vitamips/arm/vita/platform.h>
+#include <vitamips/arm/vita/controller.h>
 #include <vitamips/arm/vita/transport.h>
 
 #include "screen_gxm.h"
@@ -94,6 +95,7 @@ int main(void)
   VitaMipsArmService extra_service;
   RunnerBackend backend;
   SceCtrlData pad;
+  VitaMipsInputData input;
   int result;
   uint64_t now;
   uint64_t next_clock;
@@ -149,24 +151,26 @@ int main(void)
   memset(&pad, 0, sizeof(pad));
   sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
   sceCtrlPeekBufferPositive(0, &pad, 1);
-  vitamips_arm_input_publish(platform.shared, pad.timeStamp, pad.buttons,
-                             pad.lx, pad.ly, pad.rx, pad.ry);
+  vitamips_arm_input_translate(&input, pad.timeStamp, pad.buttons,
+                               pad.lx, pad.ly, pad.rx, pad.ry);
+  result = vitamips_vita_controller_publish(&input);
+  if (result < 0)
+    sceClibPrintf("[VitaMips] initial controller publish failed: %d\n", result);
   now = sceKernelGetSystemTimeWide();
   next_clock = now;
   next_input = now;
   stop_at = now + 9000000ull;
   while ((now = sceKernelGetSystemTimeWide()) < stop_at) {
-    uint32_t input_cycle = platform.shared->input_sampling_cycle;
     if (now >= next_clock) {
       vitamips_vita_platform_publish_clock(&platform);
       next_clock = now + 10000u;
     }
     if (now >= next_input) {
       sceCtrlPeekBufferPositive(0, &pad, 1);
-      vitamips_arm_input_publish(platform.shared, pad.timeStamp, pad.buttons,
-                                 pad.lx, pad.ly, pad.rx, pad.ry);
-      next_input = now + (input_cycle ? input_cycle :
-                          VITAMIPS_INPUT_DEFAULT_CYCLE_US);
+      vitamips_arm_input_translate(&input, pad.timeStamp, pad.buttons,
+                                   pad.lx, pad.ly, pad.rx, pad.ry);
+      result = vitamips_vita_controller_publish(&input);
+      next_input = now + VITAMIPS_INPUT_DEFAULT_CYCLE_US;
     }
     vitamips_arm_log_drain(platform.shared, log_sink, &backend);
     if (pad.buttons & SCE_CTRL_START)

@@ -25,8 +25,9 @@ must not contain VitaSDK or PSPSDK platform types.
 
 ## ARM ownership
 
-- `platform/vita` exclusively owns SceCompat lifecycle, CDRAM mapping, payload
-  startup and Vita clock acquisition.
+- `platform/vita` owns SceCompat lifecycle, CDRAM mapping, payload startup and
+  Vita clock acquisition. Specialized Vita adapters are the only other callers
+  of dedicated SceCompat contracts such as `sceCompatWriteSharedCtrl`.
 - `transport/vita` is the only caller of the Kermit request scanner and return
   APIs. It serializes all registered `(mode, channel)` routes in one thread.
 - The portable service registry maps `(mode, channel, command)` to a handler.
@@ -46,9 +47,15 @@ must not contain VitaSDK or PSPSDK platform types.
 
 ## Service rule
 
-Adding input, audio or filesystem requires a service descriptor and handler;
-it must not add a command branch to the Vita transport. Bulk data uses CDRAM
-rings or snapshots. Kermit is the control/doorbell path.
+Before adding input, audio, filesystem or display, audit all related SceCompat
+exports and reverse both Sony endpoints. Reuse a suitable Sony contract first.
+If none exists, add a service descriptor and handler rather than a command
+branch in the Vita transport. Bulk data then uses CDRAM rings or snapshots and
+Kermit acts as control/doorbell. See `scecompat-contracts.md`.
+
+The controller is the first application of this rule: ARM publishes the PSP
+sample through `sceCompatWriteSharedCtrl`, and MIPS consumes Sony's shared-SRAM
+mailbox. It is not routed through the generic service registry.
 
 ## Lifecycle order
 

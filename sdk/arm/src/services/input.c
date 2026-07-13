@@ -56,17 +56,19 @@ uint32_t vitamips_arm_input_map_buttons(uint32_t vita_buttons)
   return psp_buttons;
 }
 
-void vitamips_arm_input_publish(volatile VitaMipsShared *shared,
-                                uint64_t timestamp, uint32_t vita_buttons,
-                                uint8_t lx, uint8_t ly,
-                                uint8_t rx, uint8_t ry)
+void vitamips_arm_input_translate(VitaMipsInputData *output,
+                                  uint64_t timestamp, uint32_t vita_buttons,
+                                  uint8_t lx, uint8_t ly,
+                                  uint8_t rx, uint8_t ry)
 {
-  VitaMipsInputData data;
-  data.timestamp = (uint32_t)timestamp;
-  data.buttons = vitamips_arm_input_map_buttons(vita_buttons);
-  data.lx = lx;
-  data.ly = ly;
-  data.rx = rx;
-  data.ry = ry;
-  vitamips_input_publish(&shared->input, &data);
+  output->timestamp = (uint32_t)timestamp;
+  output->buttons = vitamips_arm_input_map_buttons(vita_buttons);
+  output->lx = lx;
+  output->ly = ly;
+  output->rx = rx;
+  output->ry = ry;
+  output->reserved[0] = 0;
+  output->reserved[1] = 0;
+  output->reserved[2] = 0;
+  output->reserved[3] = 0;
 }

@@ -7,7 +7,7 @@
 #include <vitamips/log.h>
 
 #define VITAMIPS_RPC_MAGIC       0x56525043u
-#define VITAMIPS_RPC_VERSION     7u
+#define VITAMIPS_RPC_VERSION     8u
 #define VITAMIPS_EXTRA_MAGIC     0x56584558u
 #define VITAMIPS_EXTRA_VERSION   1u
 #define VITAMIPS_RPC_DRAW_GXM    1u
@@ -51,8 +51,6 @@ typedef struct VitaMipsShared {
   volatile uint32_t extra_bad_offset_size;
   volatile uint32_t extra_unknown_command;
   volatile int32_t  extra_return_error;
-  VitaMipsInputSnapshot input;
-  volatile uint32_t input_sampling_cycle;
 } VitaMipsShared;
 
 typedef struct VitaMipsKermitRequest {

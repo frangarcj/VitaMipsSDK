@@ -22,8 +22,8 @@ when compatibility requires it.
 | `sceKernelDelayThreadCB` | adapted | Same as delay; callbacks unavailable |
 | `sceCtrlSetSamplingCycle` | compatible subset | 0 selects ~VBlank; accepts Sony's 5555–20000 us range |
 | `sceCtrlSetSamplingMode` | compatible | Digital centers axes; analog exposes both Vita sticks |
-| `sceCtrlPeekBufferPositive` | adapted | Returns the latest atomic snapshot, without consuming it |
-| `sceCtrlReadBufferPositive` | adapted | Waits for an unread snapshot; no MIPS→ARM RPC |
+| `sceCtrlPeekBufferPositive` | adapted | Returns the latest stable SceCompat mailbox sample |
+| `sceCtrlReadBufferPositive` | adapted | Waits for a new mailbox timestamp; no MIPS→ARM RPC |
 
 Delay currently busy-waits on the ARM monotonic snapshot because Allegrex has
 no scheduler and its hardware timers remain stopped. It blocks the sole MIPS
@@ -34,12 +34,18 @@ Capability macros are published by
 `<vitamips/mips/capabilities.h>` so applications can distinguish adaptations
 without probing symbols at runtime.
 
-The current input ABI intentionally stores one latest sample rather than
-Sony's 64-entry internal history. Therefore `Peek/Read` return one record even
-when a larger count is requested. Vita L1/R1 map to PSP L/R triggers; face
-buttons, D-pad, Start, Select, L3/R3 and both sticks are mapped explicitly.
-Timestamps are the low 32 bits of Vita's monotonic microsecond timestamp, which
-matches the wrapping 32-bit time domain exposed in `SceCtrlData` on PSP.
+ARM converts Vita input into `SceCtrlDataPsp` and publishes it with
+`sceCompatWriteSharedCtrl`. MIPS uses Sony's 16-byte shared-SRAM mailbox and
+commit word, rather than a private CDRAM seqlock. The current implementation
+still stores only one latest sample rather than Sony's 64-entry MIPS-side
+history. Therefore `Peek/Read` return one record even when a larger count is
+requested. Vita L1/R1 map to PSP L/R triggers; face buttons, D-pad, Start,
+Select, L3/R3 and both sticks are mapped explicitly. Timestamps retain the low
+32 bits supplied by the Vita controller API.
+
+`sceCtrlSetSamplingCycle` currently validates and stores the PSP setting on
+MIPS, but the reduced latest-sample implementation does not yet use it to build
+history at that cadence. Full ring and wakeup semantics remain a declared gap.
 
 ## Module lifecycle
 
