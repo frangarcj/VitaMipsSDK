@@ -1,0 +1,37 @@
+#!/bin/sh
+set -eu
+
+: "${VITASDK:?Set VITASDK to the VitaSDK directory}"
+: "${PSPDEV:?Set PSPDEV to the PSP toolchain directory}"
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+SAMPLE=${VITAMIPS_SAMPLE:-triangle}
+case "$SAMPLE" in
+  triangle|01-hello-libc|02-libc-heap|03-timer-probe) ;;
+  *) echo "Unknown VITAMIPS_SAMPLE=$SAMPLE" >&2; exit 2 ;;
+esac
+
+make -C "$ROOT" test mips
+make -C "$ROOT/tools/pcbctool" clean all
+make -C "$ROOT/runner/mips" clean all SAMPLE="$SAMPLE"
+PAYLOAD="$ROOT/runner/mips/payload.bin"
+PAYLOAD_SIZE=$(wc -c < "$PAYLOAD" | tr -d ' ')
+if [ "$PAYLOAD_SIZE" -gt 1048576 ]; then
+  echo "MIPS payload is $PAYLOAD_SIZE bytes; PCBC limit is 1 MiB" >&2
+  exit 1
+fi
+"$ROOT/tools/pcbctool/pcbctool" -e "$PAYLOAD"
+cp "$PAYLOAD" "$ROOT/runner/vita/res/payload.bin"
+cmake -S "$ROOT/runner/vita" -B "$ROOT/build/vita" \
+  -DCMAKE_BUILD_TYPE=Release
+cmake --build "$ROOT/build/vita" --parallel
+mkdir -p "$ROOT/dist"
+case "$SAMPLE" in
+  triangle) NAME=VitaMips-GXM ;;
+  01-hello-libc) NAME=VitaMips-hello-libc ;;
+  02-libc-heap) NAME=VitaMips-libc-heap ;;
+  03-timer-probe) NAME=VitaMips-timer-probe ;;
+esac
+cp "$ROOT/build/vita/VitaMips.vpk" "$ROOT/dist/$NAME.vpk"
+shasum -a 256 "$ROOT/dist/$NAME.vpk" > "$ROOT/dist/$NAME.vpk.sha256"
+echo "Built $ROOT/dist/$NAME.vpk (sample=$SAMPLE)"

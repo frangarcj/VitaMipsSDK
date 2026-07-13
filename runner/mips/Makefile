@@ -1,0 +1,34 @@
+release: all
+
+TARGET = payload
+OBJS = start.o main.o
+SDK_ROOT = ../..
+SAMPLE ?= triangle
+
+ifeq ($(SAMPLE),01-hello-libc)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/01-hello-libc/main.c
+else ifeq ($(SAMPLE),02-libc-heap)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/02-libc-heap/main.c
+else ifeq ($(SAMPLE),03-timer-probe)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/03-timer-probe/main.c
+else ifeq ($(SAMPLE),triangle)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
+else
+$(error Unknown SAMPLE '$(SAMPLE)')
+endif
+
+CFLAGS = -Os -G0 -Wall -fno-pic -ffunction-sections -fdata-sections \
+	-I$(SDK_ROOT)/sdk/common/include -I$(SDK_ROOT)/sdk/mips/include
+ASFLAGS = $(CFLAGS)
+LIBS = -L$(SDK_ROOT)/build/mips -lvitamips_mips -lc -lgcc
+LDFLAGS = -nostdlib -Wl,--gc-sections \
+	-T $(SDK_ROOT)/sdk/mips/crt/linker.x
+
+start.o: $(SDK_ROOT)/sdk/mips/crt/start.S
+	$(CC) $(ASFLAGS) -c $< -o $@
+
+main.o: $(SAMPLE_SOURCE)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+PSPSDK = $(shell psp-config --pspsdk-path)
+include build.mak

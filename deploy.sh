@@ -1,0 +1,141 @@
+#!/bin/sh
+set -eu
+
+# Safe VitaMips deploy loop. Every network child is tracked and terminated by
+# cleanup, and a lock prevents concurrent FTP/debug sessions.
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+VITA_IP=${VITA_IP:-192.168.0.30}
+TITLE_ID=${TITLE_ID:-VITAMIPS0}
+FTP_PORT=${FTP_PORT:-1337}
+COMPANION_PORT=${COMPANION_PORT:-1338}
+DEBUG_PORT=${DEBUG_PORT:-8080}
+CAPTURE_SECONDS=${CAPTURE_SECONDS:-15}
+PRELAUNCH_SECONDS=${PRELAUNCH_SECONDS:-12}
+POST_UPLOAD_SECONDS=${POST_UPLOAD_SECONDS:-3}
+BUILD=${BUILD:-1}
+LAUNCH=${LAUNCH:-1}
+STOP_FIRST=${STOP_FIRST:-1}
+EBOOT=${EBOOT:-$ROOT/build/vita/eboot.bin}
+LOG=${LOG:-$ROOT/vita-debug.log}
+LOCK_DIR=${TMPDIR:-/tmp}/vitamips-deploy.lock
+
+FTP_PID=
+LISTENER_PID=
+CMD_PID=
+
+cleanup()
+{
+  trap - EXIT
+  for pid in "$FTP_PID" "$CMD_PID" "$LISTENER_PID"; do
+    [ -n "$pid" ] || continue
+    kill -TERM "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  done
+  rm -rf "$LOCK_DIR"
+}
+on_signal()
+{
+  exit 130
+}
+trap cleanup EXIT
+trap on_signal HUP INT TERM
+
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+  old_pid=$(sed -n '1p' "$LOCK_DIR/pid" 2>/dev/null || true)
+  if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
+    echo "Another VitaMips deployment (pid $old_pid) owns $LOCK_DIR" >&2
+    exit 1
+  fi
+  rm -rf "$LOCK_DIR"
+  if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+    echo "Could not acquire deployment lock $LOCK_DIR" >&2
+    exit 1
+  fi
+fi
+echo $$ > "$LOCK_DIR/pid"
+
+if [ "$BUILD" = 1 ]; then
+  : "${VITASDK:=/usr/local/vitasdk}"
+  : "${PSPDEV:=$HOME/pspdev}"
+  export VITASDK PSPDEV
+  "$ROOT/build.sh"
+fi
+
+if [ ! -f "$EBOOT" ]; then
+  echo "Missing eboot: $EBOOT" >&2
+  exit 1
+fi
+
+if [ "$LAUNCH" = 1 ] && [ "$STOP_FIRST" = 1 ]; then
+  echo "Stopping only $TITLE_ID..."
+  printf 'kill %s\n' "$TITLE_ID" | \
+    nc -w 5 "$VITA_IP" "$COMPANION_PORT" >/dev/null &
+  CMD_PID=$!
+  if ! wait "$CMD_PID"; then
+    CMD_PID=
+    echo "VitaCompanion kill command failed; upload cancelled." >&2
+    exit 1
+  fi
+  CMD_PID=
+  echo "Waiting $PRELAUNCH_SECONDS seconds for SceCompat teardown..."
+  sleep "$PRELAUNCH_SECONDS"
+fi
+
+echo "Uploading $(wc -c < "$EBOOT" | tr -d ' ') bytes to $VITA_IP..."
+# One FTP connection only. No probes, listings, downloads, or retries: the
+# Vita FTP service is serial and a stuck auxiliary connection can block it.
+curl --fail --show-error --silent \
+  --ftp-method nocwd \
+  --connect-timeout 5 --max-time 30 \
+  -T "$EBOOT" \
+  "ftp://$VITA_IP:$FTP_PORT//ux0:/app/$TITLE_ID/eboot.bin" &
+FTP_PID=$!
+if ! wait "$FTP_PID"; then
+  FTP_PID=
+  echo "Upload failed or timed out; nothing will be launched." >&2
+  exit 1
+fi
+FTP_PID=
+echo "Upload completed."
+
+# Give AppMgr/FTP time to close the replaced SELF before launch. Without this,
+# the next start can observe the previous executable generation.
+sleep "$POST_UPLOAD_SECONDS"
+
+if [ "$LAUNCH" != 1 ]; then
+  exit 0
+fi
+
+: > "$LOG"
+# Keep the one managed listener alive across the old CatLog disconnect and the
+# newly launched process connecting. cleanup still owns and terminates it.
+nc -k -l "$DEBUG_PORT" > "$LOG" 2>&1 &
+LISTENER_PID=$!
+sleep 1
+if ! kill -0 "$LISTENER_PID" 2>/dev/null; then
+  echo "Could not start debug listener on port $DEBUG_PORT." >&2
+  exit 1
+fi
+
+echo "Debug listener ready on $DEBUG_PORT; launching $TITLE_ID..."
+printf 'launch %s\n' "$TITLE_ID" | \
+  nc -w 5 "$VITA_IP" "$COMPANION_PORT" &
+CMD_PID=$!
+if ! wait "$CMD_PID"; then
+  CMD_PID=
+  echo "VitaCompanion launch command failed." >&2
+  exit 1
+fi
+CMD_PID=
+
+echo "Capturing debug output for $CAPTURE_SECONDS seconds..."
+sleep "$CAPTURE_SECONDS"
+kill -TERM "$LISTENER_PID" 2>/dev/null || true
+wait "$LISTENER_PID" 2>/dev/null || true
+LISTENER_PID=
+
+echo "Debug log: $LOG"
+if ! rg -a '\[VitaMips\]|\[MIPS\]' "$LOG" 2>/dev/null; then
+  echo "WARNING: launch was accepted, but no VitaMips diagnostics were captured." >&2
+  exit 2
+fi

@@ -1,0 +1,72 @@
+cmake_minimum_required(VERSION 3.10)
+
+if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)
+  if(DEFINED ENV{VITASDK})
+    set(CMAKE_TOOLCHAIN_FILE "$ENV{VITASDK}/share/vita.toolchain.cmake"
+        CACHE PATH "toolchain file")
+  else()
+    message(FATAL_ERROR "Set VITASDK to the VitaSDK directory")
+  endif()
+endif()
+
+project(VitaMipsRunner C)
+include("${VITASDK}/share/vita.cmake" REQUIRED)
+
+set(VITA_APP_NAME "VitaMips")
+set(VITA_TITLEID "VITAMIPS0")
+set(SDK_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wl,-q -Wall -Wextra -O3")
+set(VITA_MAKE_FSELF_FLAGS "${VITA_MAKE_FSELF_FLAGS} -a 0x2800000000000013")
+
+include_directories(
+  ${SDK_ROOT}/sdk/common/include
+  ${SDK_ROOT}/sdk/arm/include
+  ${SDK_ROOT}/sdk/arm/vita/include
+)
+
+function(add_resources out_var)
+  set(result)
+  foreach(ref_f ${ARGN})
+    set(out_f "${CMAKE_CURRENT_BINARY_DIR}/${ref_f}.o")
+    get_filename_component(out_dir ${out_f} DIRECTORY)
+    add_custom_command(OUTPUT ${out_f}
+      COMMAND ${CMAKE_COMMAND} -E make_directory ${out_dir}
+      COMMAND ${CMAKE_LINKER} -r -b binary -o ${out_f} ${ref_f}
+      DEPENDS ${ref_f}
+      WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+      VERBATIM)
+    list(APPEND result ${out_f})
+  endforeach()
+  set(${out_var} "${result}" PARENT_SCOPE)
+endfunction()
+
+add_resources(vitamips_resources
+  res/payload.bin
+  res/license.rif
+  shaders/clear_f.gxp
+  shaders/clear_v.gxp)
+
+add_executable(VitaMipsRunner
+  main.c
+  screen_gxm.c
+  offscreen_gxm.c
+  ${SDK_ROOT}/sdk/arm/src/dispatcher.c
+  ${SDK_ROOT}/sdk/arm/src/service.c
+  ${SDK_ROOT}/sdk/arm/src/services/clock.c
+  ${SDK_ROOT}/sdk/arm/src/services/log.c
+  ${SDK_ROOT}/sdk/arm/src/services/display.c
+  ${SDK_ROOT}/sdk/arm/vita/src/platform.c
+  ${SDK_ROOT}/sdk/arm/vita/src/transport.c
+  ${vitamips_resources})
+
+target_link_libraries(VitaMipsRunner
+  SceCompat_stub
+  SceCtrl_stub
+  SceGxm_stub
+  SceDisplay_stub
+  SceRtc_stub
+  m)
+
+vita_create_self(eboot.bin VitaMipsRunner UNSAFE)
+vita_create_vpk(VitaMips.vpk ${VITA_TITLEID} eboot.bin
+  VERSION 01.00 NAME ${VITA_APP_NAME})

@@ -1,0 +1,153 @@
+#include <psp2/ctrl.h>
+#include <psp2/kernel/threadmgr.h>
+
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <vitamips/arm/service.h>
+#include <vitamips/arm/services/display.h>
+#include <vitamips/arm/services/log.h>
+#include <vitamips/arm/vita/platform.h>
+#include <vitamips/arm/vita/transport.h>
+
+#include "screen_gxm.h"
+
+#define LICENSE_NAME "AA0000-AAAA00000_00-0000000000000000"
+
+extern int sceClibPrintf(const char *format, ...)
+    __attribute__((format(printf, 1, 2)));
+extern uint8_t _binary_res_payload_bin_start;
+extern uint8_t _binary_res_payload_bin_size;
+extern uint8_t _binary_res_license_rif_start;
+extern uint8_t _binary_res_license_rif_size;
+
+typedef struct RunnerBackend {
+  VitaMipsVitaPlatform *platform;
+} RunnerBackend;
+
+static void *map_mips(void *context, uint32_t address, uint32_t size)
+{
+  RunnerBackend *backend = context;
+  return vitamips_vita_map_mips(backend->platform, address, size);
+}
+
+static void *map_offset(void *context, uint32_t offset, uint32_t size)
+{
+  RunnerBackend *backend = context;
+  return vitamips_vita_map_offset(backend->platform, offset, size);
+}
+
+static void invalidate(void *context, void *address, uint32_t size)
+{
+  (void)context;
+  vitamips_vita_cache_invalidate(address, size);
+}
+
+static int draw(void *context, const int32_t *coords, uint32_t vertex_count,
+                uint32_t color)
+{
+  (void)context;
+  return screen_gxm_draw_list(coords, vertex_count, color);
+}
+
+static void log_sink(void *context, const char *data, size_t size)
+{
+  (void)context;
+  sceClibPrintf("[MIPS] %.*s", (int)size, data);
+}
+
+static void reset_arm_metrics(volatile VitaMipsShared *shared)
+{
+  uint32_t channel;
+  for (channel = 0; channel < VITAMIPS_NUM_CHANNELS; channel++) {
+    shared->wk_requests[channel] = 0;
+    shared->wk_returns[channel] = 0;
+    shared->wk_bad[channel] = 0;
+    shared->wk_getreq_fail[channel] = 0;
+  }
+}
+
+int main(void)
+{
+  VitaMipsVitaPlatform platform;
+  VitaMipsVitaPlatformConfig config = {
+    &_binary_res_payload_bin_start,
+    (size_t)&_binary_res_payload_bin_size,
+    &_binary_res_license_rif_start,
+    (size_t)&_binary_res_license_rif_size,
+    LICENSE_NAME
+  };
+  VitaMipsVitaTransport transport;
+  VitaMipsArmDisplayService display;
+  VitaMipsArmService extra_service;
+  RunnerBackend backend;
+  SceCtrlData pad;
+  int result;
+  int ticks = 0;
+
+  sceClibPrintf("[VitaMips] runner starting\n");
+  result = vitamips_vita_platform_start(&platform, &config);
+  if (result < 0) {
+    sceClibPrintf("[VitaMips] platform start failed at %s: %d\n",
+                  vitamips_vita_platform_last_stage(&platform), result);
+    return result;
+  }
+  result = screen_gxm_init();
+  if (result < 0) {
+    sceClibPrintf("[VitaMips] display init failed at %s: %d\n",
+                  screen_gxm_last_stage(), result);
+    vitamips_vita_platform_stop(&platform);
+    vitamips_vita_platform_finish(&platform);
+    return result;
+  }
+
+  reset_arm_metrics(platform.shared);
+  backend.platform = &platform;
+  memset(&display, 0, sizeof(display));
+  display.shared = platform.shared;
+  display.map_mips_address = map_mips;
+  display.map_offset = map_offset;
+  display.invalidate = invalidate;
+  display.draw = draw;
+  display.backend_context = &backend;
+
+  extra_service.name = "display.extra";
+  extra_service.mode = 15;
+  extra_service.channel = 0;
+  extra_service.command = VITAMIPS_RPC_EXTRA_DRAW;
+  extra_service.handle = vitamips_arm_display_handle_extra;
+  extra_service.context = &display;
+
+  vitamips_vita_transport_init(&transport, &platform);
+  result = vitamips_vita_transport_register(&transport, &extra_service);
+  if (result >= 0)
+    result = vitamips_vita_transport_start(&transport);
+  if (result < 0) {
+    sceClibPrintf("[VitaMips] transport start failed: %d\n", result);
+    screen_gxm_fini();
+    vitamips_vita_platform_stop(&platform);
+    vitamips_vita_platform_finish(&platform);
+    return result;
+  }
+
+  memset(&pad, 0, sizeof(pad));
+  while (++ticks < 900) {
+    vitamips_vita_platform_publish_clock(&platform);
+    vitamips_arm_log_drain(platform.shared, log_sink, 0);
+    sceCtrlPeekBufferPositive(0, &pad, 1);
+    if (pad.buttons & SCE_CTRL_START)
+      break;
+    sceKernelDelayThread(10000);
+  }
+
+  sceClibPrintf("[VitaMips] runner stopping: stage=%d requests=%u bad=%u\n",
+                platform.shared->last_error, platform.shared->wk_requests[0],
+                platform.shared->wk_bad[0]);
+  vitamips_vita_transport_request_stop(&transport);
+  vitamips_vita_platform_stop(&platform);
+  vitamips_vita_transport_join(&transport);
+  screen_gxm_fini();
+  vitamips_vita_platform_finish(&platform);
+  return 0;
+}
