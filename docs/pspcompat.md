@@ -20,6 +20,10 @@ when compatibility requires it.
 | `sceKernelExitGame` | adapted | Runs fini/module stop and exits the payload |
 | `sceKernelDelayThread` | adapted | Waits at least the requested microseconds |
 | `sceKernelDelayThreadCB` | adapted | Same as delay; callbacks unavailable |
+| `sceCtrlSetSamplingCycle` | compatible subset | 0 selects ~VBlank; accepts Sony's 5555–20000 us range |
+| `sceCtrlSetSamplingMode` | compatible | Digital centers axes; analog exposes both Vita sticks |
+| `sceCtrlPeekBufferPositive` | adapted | Returns the latest atomic snapshot, without consuming it |
+| `sceCtrlReadBufferPositive` | adapted | Waits for an unread snapshot; no MIPS→ARM RPC |
 
 Delay currently busy-waits on the ARM monotonic snapshot because Allegrex has
 no scheduler and its hardware timers remain stopped. It blocks the sole MIPS
@@ -29,6 +33,13 @@ is source-compatible but not yet equivalent to Sony ThreadMan scheduling.
 Capability macros are published by
 `<vitamips/mips/capabilities.h>` so applications can distinguish adaptations
 without probing symbols at runtime.
+
+The current input ABI intentionally stores one latest sample rather than
+Sony's 64-entry internal history. Therefore `Peek/Read` return one record even
+when a larger count is requested. Vita L1/R1 map to PSP L/R triggers; face
+buttons, D-pad, Start, Select, L3/R3 and both sticks are mapped explicitly.
+Timestamps are the low 32 bits of Vita's monotonic microsecond timestamp, which
+matches the wrapping 32-bit time domain exposed in `SceCtrlData` on PSP.
 
 ## Module lifecycle
 

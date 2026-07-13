@@ -33,6 +33,7 @@ make hello-libc           # unmodified PSPSDK-style Hello World
 make libc-heap            # malloc/formatting/errno/time conformance
 make timer-probe          # read-only Allegrex system timer probe
 make pspsdk-template      # original PSPSDK ELF template
+make controller           # PSPSDK controller snapshot sample
 make regression-mips      # build the extracted triangle payload
 make                      # both
 ```
@@ -45,6 +46,13 @@ VITAMIPS_SAMPLE=01-hello-libc ./build.sh
 VITAMIPS_SAMPLE=02-libc-heap ./build.sh
 VITAMIPS_SAMPLE=03-timer-probe ./build.sh
 VITAMIPS_SAMPLE=04-pspsdk-template ./build.sh
+VITAMIPS_SAMPLE=05-controller ./build.sh
+```
+
+Hardware deployment takes a sample name and enforces a stop/teardown delay:
+
+```sh
+./deploy.sh 05-controller
 ```
 
 No PSP kernel libraries are part of the MIPS runtime. New ARM services are

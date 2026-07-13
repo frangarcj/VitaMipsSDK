@@ -18,3 +18,8 @@ whether a timer can later be reserved by the runtime.
 `04-pspsdk-template` is the original PSPSDK `template/elf_template/main.c`.
 It uses the real PSPSDK headers unchanged and links its debug symbols from
 `libvitamips_pspcompat.a`; hardware produced `[MIPS] Hello World`.
+
+`05-controller` is the first callback-free variant of the PSPSDK controller
+sample. ARM publishes a seqlock snapshot at the requested PSP sampling cycle;
+MIPS reads buttons and both sticks without a synchronous RPC. On hardware it
+completed 180 reads with `requests=0`, `bad=0` and runner stage 256.
