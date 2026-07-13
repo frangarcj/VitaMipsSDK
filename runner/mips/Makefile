@@ -11,6 +11,9 @@ else ifeq ($(SAMPLE),02-libc-heap)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/02-libc-heap/main.c
 else ifeq ($(SAMPLE),03-timer-probe)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/03-timer-probe/main.c
+else ifeq ($(SAMPLE),04-pspsdk-template)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/04-pspsdk-template/main.c
+PSPCOMPAT_LIBS = -lvitamips_pspcompat
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else
@@ -20,7 +23,8 @@ endif
 CFLAGS = -Os -G0 -Wall -fno-pic -ffunction-sections -fdata-sections \
 	-I$(SDK_ROOT)/sdk/common/include -I$(SDK_ROOT)/sdk/mips/include
 ASFLAGS = $(CFLAGS)
-LIBS = -L$(SDK_ROOT)/build/mips -lvitamips_mips -lc -lgcc
+LIBS = -L$(SDK_ROOT)/build/mips $(PSPCOMPAT_LIBS) \
+	-lvitamips_mips -lc -lgcc
 LDFLAGS = -nostdlib -Wl,--gc-sections \
 	-T $(SDK_ROOT)/sdk/mips/crt/linker.x
 

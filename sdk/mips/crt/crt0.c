@@ -1,9 +1,42 @@
 #include <stdint.h>
 
 #include <vitamips/mips/runtime.h>
+#include <vitamips/mips/module.h>
 
 extern uint8_t __bss_start[];
 extern uint8_t __bss_end[];
+typedef void (*InitFunction)(void);
+extern InitFunction __preinit_array_start[];
+extern InitFunction __preinit_array_end[];
+extern InitFunction __init_array_start[];
+extern InitFunction __init_array_end[];
+extern InitFunction __fini_array_start[];
+extern InitFunction __fini_array_end[];
+
+static int g_exiting;
+
+static void run_forward(InitFunction *begin, InitFunction *end)
+{
+  while (begin < end)
+    (*begin++)();
+}
+
+static void run_reverse(InitFunction *begin, InitFunction *end)
+{
+  while (end > begin)
+    (*--end)();
+}
+
+void vitamips_mips_exit(int status)
+{
+  extern void _exit(int status) __attribute__((noreturn));
+  if (!g_exiting) {
+    g_exiting = 1;
+    run_reverse(__fini_array_start, __fini_array_end);
+    vitamips_mips_stop_linked_modules();
+  }
+  _exit(status);
+}
 
 void _vitamips_crt_start(void)
 {
@@ -13,12 +46,15 @@ void _vitamips_crt_start(void)
 
   if (vitamips_mips_init(0) != VITAMIPS_MIPS_OK)
     for (;;) { }
+  if (vitamips_mips_start_linked_modules() < 0)
+    vitamips_mips_exit(127);
+  run_forward(__preinit_array_start, __preinit_array_end);
+  run_forward(__init_array_start, __init_array_end);
   vitamips_mips_shared()->last_error = 40;
 
   {
     extern int main(int argc, char **argv);
     int status = main(0, (char **)0);
-    extern void _exit(int status) __attribute__((noreturn));
-    _exit(status);
+    vitamips_mips_exit(status);
   }
 }

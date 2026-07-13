@@ -24,6 +24,7 @@ typedef struct VitaMipsMipsConfig {
 } VitaMipsMipsConfig;
 
 int vitamips_mips_init(const VitaMipsMipsConfig *config);
+void vitamips_mips_exit(int status) __attribute__((noreturn));
 volatile VitaMipsShared *vitamips_mips_shared(void);
 void vitamips_cache_writeback_all(void);
 void vitamips_cache_invalidate_instruction_all(void);

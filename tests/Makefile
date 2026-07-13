@@ -12,8 +12,9 @@ MEMORY_TARGET := $(BUILD_DIR)/test_memory
 CLOCK_TARGET := $(BUILD_DIR)/test_clock
 SERVICE_TARGET := $(BUILD_DIR)/test_service
 TIMER_TARGET := $(BUILD_DIR)/test_timer
+MODULE_TARGET := $(BUILD_DIR)/test_module
 TARGETS := $(RPC_TARGET) $(DISPATCH_TARGET) $(LOG_TARGET) $(MEMORY_TARGET) \
-           $(CLOCK_TARGET) $(SERVICE_TARGET) $(TIMER_TARGET)
+           $(CLOCK_TARGET) $(SERVICE_TARGET) $(TIMER_TARGET) $(MODULE_TARGET)
 SOURCE := test_rpc.c
 
 .PHONY: all test clean
@@ -57,6 +58,13 @@ $(TIMER_TARGET): test_timer.c \
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) -I../sdk/mips/include $(CFLAGS) $(SANITIZERS) $< -o $@
 
+$(MODULE_TARGET): test_module.c ../sdk/mips/src/module.c \
+                  ../sdk/mips/include/vitamips/mips/module.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) -I../sdk/mips/include \
+		-DVITAMIPS_MODULE_REGISTRY_ONLY $(CFLAGS) $(SANITIZERS) \
+		test_module.c ../sdk/mips/src/module.c -o $@
+
 test: $(TARGETS)
 	ASAN_OPTIONS=abort_on_error=1 $(RPC_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(DISPATCH_TARGET)
@@ -65,6 +73,7 @@ test: $(TARGETS)
 	ASAN_OPTIONS=abort_on_error=1 $(CLOCK_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(SERVICE_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(TIMER_TARGET)
+	ASAN_OPTIONS=abort_on_error=1 $(MODULE_TARGET)
 
 clean:
 	rm -rf $(BUILD_DIR)

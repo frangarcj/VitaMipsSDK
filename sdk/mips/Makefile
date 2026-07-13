@@ -2,22 +2,29 @@ SDK_ROOT ?= $(abspath ../..)
 COMMON_INCLUDE := $(SDK_ROOT)/sdk/common/include
 MIPS_INCLUDE := $(SDK_ROOT)/sdk/mips/include
 BUILD_DIR := $(SDK_ROOT)/build/mips
+PSPSDK := $(shell psp-config --pspsdk-path)
 TARGET := $(BUILD_DIR)/libvitamips_mips.a
+PSPCOMPAT_TARGET := $(BUILD_DIR)/libvitamips_pspcompat.a
 OBJS := $(BUILD_DIR)/runtime.o $(BUILD_DIR)/interrupt.o \
         $(BUILD_DIR)/crt0.o $(BUILD_DIR)/libcglue.o $(BUILD_DIR)/time.o \
-        $(BUILD_DIR)/timer.o
+        $(BUILD_DIR)/timer.o $(BUILD_DIR)/module.o
+PSPCOMPAT_OBJS := $(BUILD_DIR)/pspcompat_debug.o \
+                  $(BUILD_DIR)/pspcompat_lifecycle.o
 
 MIPS_CC ?= psp-gcc
 MIPS_AR ?= psp-ar
 CFLAGS := -Os -G0 -Wall -Wextra -fno-pic -ffreestanding \
-          -I$(COMMON_INCLUDE) -I$(MIPS_INCLUDE)
+          -I$(COMMON_INCLUDE) -I$(MIPS_INCLUDE) -I$(PSPSDK)/include
 ASFLAGS := $(CFLAGS)
 
 .PHONY: all clean
 
-all: $(TARGET)
+all: $(TARGET) $(PSPCOMPAT_TARGET)
 
 $(TARGET): $(OBJS)
+	$(MIPS_AR) rcs $@ $^
+
+$(PSPCOMPAT_TARGET): $(PSPCOMPAT_OBJS)
 	$(MIPS_AR) rcs $@ $^
 
 $(BUILD_DIR)/runtime.o: src/runtime.c include/vitamips/mips/runtime.h \
@@ -43,6 +50,18 @@ $(BUILD_DIR)/time.o: src/time.c include/vitamips/mips/time.h
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/timer.o: src/timer.c include/vitamips/mips/timer.h
+	@mkdir -p $(BUILD_DIR)
+	$(MIPS_CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/module.o: src/module.c include/vitamips/mips/module.h
+	@mkdir -p $(BUILD_DIR)
+	$(MIPS_CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/pspcompat_debug.o: src/pspcompat_debug.c
+	@mkdir -p $(BUILD_DIR)
+	$(MIPS_CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/pspcompat_lifecycle.o: src/pspcompat_lifecycle.c
 	@mkdir -p $(BUILD_DIR)
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
 
