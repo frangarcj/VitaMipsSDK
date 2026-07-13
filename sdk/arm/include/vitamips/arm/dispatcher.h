@@ -22,13 +22,16 @@ typedef struct VitaMipsDispatchChannel {
 } VitaMipsDispatchChannel;
 
 typedef struct VitaMipsArmDispatcher {
-  VitaMipsDispatchChannel channel[VITAMIPS_NUM_CHANNELS];
+  VitaMipsDispatchChannel route[VITAMIPS_NUM_MODES][VITAMIPS_NUM_CHANNELS];
 } VitaMipsArmDispatcher;
 
 void vitamips_arm_dispatcher_init(VitaMipsArmDispatcher *dispatcher);
 enum VitaMipsDispatchResult vitamips_arm_dispatcher_accept(
-    VitaMipsArmDispatcher *dispatcher, uint32_t channel,
+    VitaMipsArmDispatcher *dispatcher, uint32_t mode, uint32_t channel,
     const VitaMipsKermitRequest *request, uint64_t *response);
+void vitamips_arm_dispatcher_complete(VitaMipsArmDispatcher *dispatcher,
+                                      uint32_t mode, uint32_t channel,
+                                      uint64_t response);
 
 #ifdef __cplusplus
 }

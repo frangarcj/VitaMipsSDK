@@ -1,0 +1,33 @@
+#ifndef VITAMIPS_ARM_VITA_TRANSPORT_H
+#define VITAMIPS_ARM_VITA_TRANSPORT_H
+
+#include <psp2/kernel/threadmgr.h>
+
+#include <vitamips/arm/dispatcher.h>
+#include <vitamips/arm/service.h>
+#include <vitamips/arm/vita/platform.h>
+
+typedef struct VitaMipsVitaRoute {
+  uint32_t mode;
+  uint32_t channel;
+} VitaMipsVitaRoute;
+
+typedef struct VitaMipsVitaTransport {
+  VitaMipsVitaPlatform *platform;
+  VitaMipsArmServiceRegistry registry;
+  VitaMipsArmDispatcher dispatcher;
+  VitaMipsVitaRoute routes[VITAMIPS_ARM_MAX_SERVICES];
+  uint32_t route_count;
+  volatile int running;
+  SceUID thread;
+} VitaMipsVitaTransport;
+
+void vitamips_vita_transport_init(VitaMipsVitaTransport *transport,
+                                  VitaMipsVitaPlatform *platform);
+int vitamips_vita_transport_register(VitaMipsVitaTransport *transport,
+                                     const VitaMipsArmService *service);
+int vitamips_vita_transport_start(VitaMipsVitaTransport *transport);
+void vitamips_vita_transport_request_stop(VitaMipsVitaTransport *transport);
+void vitamips_vita_transport_join(VitaMipsVitaTransport *transport);
+
+#endif

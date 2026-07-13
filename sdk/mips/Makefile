@@ -4,7 +4,8 @@ MIPS_INCLUDE := $(SDK_ROOT)/sdk/mips/include
 BUILD_DIR := $(SDK_ROOT)/build/mips
 TARGET := $(BUILD_DIR)/libvitamips_mips.a
 OBJS := $(BUILD_DIR)/runtime.o $(BUILD_DIR)/interrupt.o \
-        $(BUILD_DIR)/crt0.o $(BUILD_DIR)/libcglue.o $(BUILD_DIR)/time.o
+        $(BUILD_DIR)/crt0.o $(BUILD_DIR)/libcglue.o $(BUILD_DIR)/time.o \
+        $(BUILD_DIR)/timer.o
 
 MIPS_CC ?= psp-gcc
 MIPS_AR ?= psp-ar
@@ -38,6 +39,10 @@ $(BUILD_DIR)/libcglue.o: src/libcglue.c include/vitamips/mips/runtime.h \
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/time.o: src/time.c include/vitamips/mips/time.h
+	@mkdir -p $(BUILD_DIR)
+	$(MIPS_CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/timer.o: src/timer.c include/vitamips/mips/timer.h
 	@mkdir -p $(BUILD_DIR)
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
 

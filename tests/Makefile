@@ -1,6 +1,6 @@
 CC ?= cc
 SDK_ROOT := $(abspath ..)
-CPPFLAGS += -I$(SDK_ROOT)/sdk/common/include -I../../research
+CPPFLAGS += -I$(SDK_ROOT)/sdk/common/include
 CFLAGS ?= -O1 -g
 CFLAGS += -std=c11 -Wall -Wextra -Werror -pedantic
 SANITIZERS ?= -fsanitize=address,undefined
@@ -10,9 +10,11 @@ DISPATCH_TARGET := $(BUILD_DIR)/test_dispatcher
 LOG_TARGET := $(BUILD_DIR)/test_log
 MEMORY_TARGET := $(BUILD_DIR)/test_memory
 CLOCK_TARGET := $(BUILD_DIR)/test_clock
+SERVICE_TARGET := $(BUILD_DIR)/test_service
+TIMER_TARGET := $(BUILD_DIR)/test_timer
 TARGETS := $(RPC_TARGET) $(DISPATCH_TARGET) $(LOG_TARGET) $(MEMORY_TARGET) \
-           $(CLOCK_TARGET)
-SOURCE := ../../VitaMips/tests/test_rpc.c
+           $(CLOCK_TARGET) $(SERVICE_TARGET) $(TIMER_TARGET)
+SOURCE := test_rpc.c
 
 .PHONY: all test clean
 
@@ -20,7 +22,7 @@ all: $(TARGETS)
 
 $(RPC_TARGET): $(SOURCE) $(SDK_ROOT)/sdk/common/include/vitamips/rpc.h \
            $(SDK_ROOT)/sdk/common/include/vitamips/rpc_contract.h \
-           ../../research/kermit_protocol.h
+           kermit_protocol_reference.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) $< -o $@
 
@@ -42,12 +44,27 @@ $(CLOCK_TARGET): test_clock.c ../sdk/common/include/vitamips/clock.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) $< -o $@
 
+$(SERVICE_TARGET): test_service.c ../sdk/arm/src/service.c \
+                   ../sdk/arm/src/services/display.c \
+                   ../sdk/arm/include/vitamips/arm/service.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) -I../sdk/arm/include $(CFLAGS) $(SANITIZERS) \
+		test_service.c ../sdk/arm/src/service.c \
+		../sdk/arm/src/services/display.c -o $@
+
+$(TIMER_TARGET): test_timer.c \
+                 ../sdk/mips/include/vitamips/mips/timer.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) -I../sdk/mips/include $(CFLAGS) $(SANITIZERS) $< -o $@
+
 test: $(TARGETS)
 	ASAN_OPTIONS=abort_on_error=1 $(RPC_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(DISPATCH_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(LOG_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(MEMORY_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(CLOCK_TARGET)
+	ASAN_OPTIONS=abort_on_error=1 $(SERVICE_TARGET)
+	ASAN_OPTIONS=abort_on_error=1 $(TIMER_TARGET)
 
 clean:
 	rm -rf $(BUILD_DIR)
