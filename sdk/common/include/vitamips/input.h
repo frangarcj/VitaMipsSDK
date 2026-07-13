@@ -27,4 +27,25 @@ typedef struct VitaMipsInputData {
 _Static_assert(sizeof(VitaMipsInputData) == 0x10,
                "SceCompat controller sample must be 16 bytes");
 
+static inline int
+vitamips_input_try_read_committed(const volatile uint32_t *commit,
+                                  const volatile VitaMipsInputData *mailbox,
+                                  VitaMipsInputData *output)
+{
+  uint32_t expected = *commit;
+  __asm__ volatile("" ::: "memory");
+  output->timestamp = mailbox->timestamp;
+  output->buttons = mailbox->buttons;
+  output->lx = mailbox->lx;
+  output->ly = mailbox->ly;
+  output->rx = mailbox->rx;
+  output->ry = mailbox->ry;
+  output->reserved[0] = mailbox->reserved[0];
+  output->reserved[1] = mailbox->reserved[1];
+  output->reserved[2] = mailbox->reserved[2];
+  output->reserved[3] = mailbox->reserved[3];
+  __asm__ volatile("" ::: "memory");
+  return output->timestamp == expected;
+}
+
 #endif

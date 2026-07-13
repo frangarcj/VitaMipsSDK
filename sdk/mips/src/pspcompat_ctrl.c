@@ -18,22 +18,11 @@ static uint32_t read_scecompat_sample(VitaMipsInputData *input)
       (const volatile VitaMipsInputData *)VITAMIPS_PSP_CTRL_SAMPLE_ADDR;
   const volatile uint32_t *commit =
       (const volatile uint32_t *)VITAMIPS_PSP_CTRL_COMMIT_ADDR;
-  uint32_t expected;
-
   /* This is the same ordering used by kermit_ctrl.prx: snapshot the commit
      word, copy the 16-byte mailbox, then accept only a matching timestamp. */
-  do {
-    expected = *commit;
-    __asm__ volatile("" ::: "memory");
-    input->timestamp = mailbox->timestamp;
-    input->buttons = mailbox->buttons;
-    input->lx = mailbox->lx;
-    input->ly = mailbox->ly;
-    input->rx = mailbox->rx;
-    input->ry = mailbox->ry;
-    __asm__ volatile("" ::: "memory");
-  } while (input->timestamp != expected);
-  return expected;
+  while (!vitamips_input_try_read_committed(commit, mailbox, input))
+    ;
+  return input->timestamp;
 }
 
 static int copy_latest(SceCtrlData *pad_data, int count, int wait_for_update)
