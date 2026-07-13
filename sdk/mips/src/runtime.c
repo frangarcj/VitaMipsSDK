@@ -1,6 +1,7 @@
 #include <stdint.h>
 
 #include <vitamips/mips/runtime.h>
+#include <vitamips/mips/time.h>
 
 #define REG32(address) (*(volatile uint32_t *)(address))
 #define MAX_VIRTUAL_HANDLERS 14u
@@ -240,6 +241,7 @@ int vitamips_mips_init(const VitaMipsMipsConfig *config)
     if (config->timeout_spins)
       g_timeout_spins = config->timeout_spins;
   }
+  vitamips_time_init();
   for (i = 0; i < MAX_VIRTUAL_HANDLERS; i++)
     g_virtual_handlers[i] = 0;
   for (i = 0; i < VITAMIPS_NUM_CHANNELS; i++) {
@@ -261,17 +263,24 @@ int vitamips_mips_init(const VitaMipsMipsConfig *config)
   __asm__ volatile ("sync" ::: "memory");
   REG32(0xBC100050) |= 0x4080u;
 
-  special_request();
   g_shared->magic = VITAMIPS_RPC_MAGIC;
   g_shared->version = VITAMIPS_RPC_VERSION;
   g_shared->interrupt_count = 0;
   g_shared->dbg_last_pending = 0;
   vitamips_log_init(&g_shared->log);
+  g_shared->arm_ready = 0;
+  g_shared->monotonic_clock.sequence = 0;
+  g_shared->monotonic_clock.microseconds_lo = 0;
+  g_shared->monotonic_clock.microseconds_hi = 0;
+  g_shared->realtime_clock.sequence = 0;
+  g_shared->realtime_clock.microseconds_lo = 0;
+  g_shared->realtime_clock.microseconds_hi = 0;
   for (i = 0; i < VITAMIPS_NUM_CHANNELS; i++) {
     g_shared->mips_request[i] = 0;
     g_shared->mips_heartbeat[i] = 0;
     g_shared->dbg_response_seen[i] = 0;
   }
+  special_request();
   g_shared->last_error = 1;
   init_compat_interrupts();
   g_shared->last_error = 2;

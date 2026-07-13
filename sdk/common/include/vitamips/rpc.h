@@ -2,10 +2,11 @@
 #define VITAMIPS_RPC_H
 
 #include <stdint.h>
+#include <vitamips/clock.h>
 #include <vitamips/log.h>
 
 #define VITAMIPS_RPC_MAGIC       0x56525043u
-#define VITAMIPS_RPC_VERSION     3u
+#define VITAMIPS_RPC_VERSION     6u
 #define VITAMIPS_EXTRA_MAGIC     0x56584558u
 #define VITAMIPS_EXTRA_VERSION   1u
 #define VITAMIPS_RPC_DRAW_GXM    1u
@@ -39,6 +40,9 @@ typedef struct VitaMipsShared {
   volatile uint32_t wk_bad[VITAMIPS_NUM_CHANNELS];
   volatile uint32_t wk_getreq_fail[VITAMIPS_NUM_CHANNELS];
   VitaMipsLogRing log;
+  volatile uint32_t arm_ready;
+  VitaMipsClockSnapshot monotonic_clock;
+  VitaMipsClockSnapshot realtime_clock;
   volatile uint32_t extra_bad_magic;
   volatile uint32_t extra_bad_version_size;
   volatile uint32_t extra_bad_packet_seq;

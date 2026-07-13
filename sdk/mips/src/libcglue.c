@@ -6,11 +6,12 @@
 #include <sys/types.h>
 
 #include <vitamips/log.h>
+#include <vitamips/memory.h>
 #include <vitamips/mips/runtime.h>
 
 extern char __heap_start[];
 extern char __heap_end[];
-static char *g_heap_cursor;
+static VitaMipsBumpHeap g_heap;
 
 struct __lock {
   int unused;
@@ -54,24 +55,16 @@ ssize_t _write(int fd, const void *buffer, size_t size)
 
 void *_sbrk(ptrdiff_t increment)
 {
-  char *previous;
-  uintptr_t current;
-  uintptr_t next;
-  if (!g_heap_cursor)
-    g_heap_cursor = __heap_start;
-  previous = g_heap_cursor;
-  current = (uintptr_t)g_heap_cursor;
-  if (increment >= 0) {
-    if ((uintptr_t)increment > (uintptr_t)__heap_end - current) {
-      errno = ENOMEM;
-      return (void *)-1;
-    }
-  } else if ((uintptr_t)(-increment) > current - (uintptr_t)__heap_start) {
-    errno = EINVAL;
+  void *previous;
+  if (g_heap.end == 0 && !vitamips_bump_heap_init(
+          &g_heap, (uintptr_t)__heap_start, (uintptr_t)__heap_end)) {
+    errno = ENOMEM;
     return (void *)-1;
   }
-  next = current + increment;
-  g_heap_cursor = (char *)next;
+  if (!vitamips_bump_sbrk(&g_heap, increment, &previous)) {
+    errno = increment < 0 ? EINVAL : ENOMEM;
+    return (void *)-1;
+  }
   return previous;
 }
 

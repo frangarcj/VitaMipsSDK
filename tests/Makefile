@@ -8,7 +8,10 @@ BUILD_DIR := .build
 RPC_TARGET := $(BUILD_DIR)/test_rpc
 DISPATCH_TARGET := $(BUILD_DIR)/test_dispatcher
 LOG_TARGET := $(BUILD_DIR)/test_log
-TARGETS := $(RPC_TARGET) $(DISPATCH_TARGET) $(LOG_TARGET)
+MEMORY_TARGET := $(BUILD_DIR)/test_memory
+CLOCK_TARGET := $(BUILD_DIR)/test_clock
+TARGETS := $(RPC_TARGET) $(DISPATCH_TARGET) $(LOG_TARGET) $(MEMORY_TARGET) \
+           $(CLOCK_TARGET)
 SOURCE := ../../VitaMips/tests/test_rpc.c
 
 .PHONY: all test clean
@@ -31,10 +34,20 @@ $(LOG_TARGET): test_log.c ../sdk/common/include/vitamips/log.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) $< -o $@
 
+$(MEMORY_TARGET): test_memory.c ../sdk/common/include/vitamips/memory.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) $< -o $@
+
+$(CLOCK_TARGET): test_clock.c ../sdk/common/include/vitamips/clock.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) $< -o $@
+
 test: $(TARGETS)
 	ASAN_OPTIONS=abort_on_error=1 $(RPC_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(DISPATCH_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(LOG_TARGET)
+	ASAN_OPTIONS=abort_on_error=1 $(MEMORY_TARGET)
+	ASAN_OPTIONS=abort_on_error=1 $(CLOCK_TARGET)
 
 clean:
 	rm -rf $(BUILD_DIR)

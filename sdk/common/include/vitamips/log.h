@@ -4,7 +4,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define VITAMIPS_LOG_CAPACITY 112u
+/* Must divide 2^32 so modulo addressing remains continuous when the monotonic
+   head/tail counters wrap. */
+#define VITAMIPS_LOG_CAPACITY 64u
 
 /* Single-producer (MIPS), single-consumer (ARM) lossy byte ring. Both sides
    access it through uncached CDRAM mappings. Indices are monotonic uint32_t
