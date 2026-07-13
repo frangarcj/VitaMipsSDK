@@ -1,0 +1,64 @@
+# Sony MSFS contract
+
+The filesystem boundary is not a VitaMips-specific RPC. Sony's
+`kermit_msfs.elf` registers the PSP `ms0:` device and sends its operations over
+Kermit mode 3/channel 0. `kermit_flashfs.elf` uses the same operation worker on
+mode 4 for flash devices.
+
+Primary evidence comes from both endpoints:
+
+- MIPS producers `pcff_elf/kd/kermit_msfs.elf` and
+  `pcff_elf/kd/kermit_flashfs.elf`;
+- the mode 3/4 worker at `pspemu_eboot.elf:0x810081a0`;
+- Vita imports for `sceIoOpen/Close/Read/Write/Lseek`, directory and metadata
+  operations.
+
+## Command map
+
+The ARM worker subtracts `0xC5D` and branches through a 19-entry table. Its
+function-table offsets and argument shapes correlate the commands exactly:
+
+| Command | Operation | Request arguments |
+|---:|---|---|
+| `C5D` | chstat | path buffer, stat buffer, bits |
+| `C5E` | read | handle, output buffer, size |
+| `C5F` | dopen | path buffer |
+| `C60` | devctl | device, command, input buffer/size, output buffer/size |
+| `C61` | rmdir | path buffer |
+| `C62` | lseek | handle, signed 64-bit offset, whence |
+| `C63` | device init | device argument |
+| `C64` | dclose | directory handle |
+| `C65` | dread | directory handle, 0x160-byte output |
+| `C66` | mkdir | path buffer, mode |
+| `C67` | open | path buffer, flags, mode |
+| `C68` | rename | old path buffer, new path buffer |
+| `C69` | getstat | path buffer, 0x58-byte output |
+| `C6A` | write | handle, input buffer, size |
+| `C6B` | close | handle |
+| `C6C` | remove | path buffer |
+| `C6D` | chdir | path buffer |
+| `C6E` | device exit | device argument |
+| `C6F` | ioctl | handle, command, input buffer/size, output buffer/size |
+
+Arguments occupy the low word of successive 64-bit Kermit argument slots,
+except the signed seek offset, which occupies its complete slot. The producer
+uses `sceKermitMemorySetArgument` for every pointer: CDRAM buffers are published
+as PSP physical addresses and tagged input/output for cache ownership. Sony's
+ARM worker caps ordinary mapped path/data buffers at `0x4000`, stat at `0x58`
+and directory entries at `0x160`.
+
+## VitaMips policy
+
+VitaMips will reproduce mode 3 and these command numbers. `sceIo*` compatibility
+and Newlib hooks will call one MIPS client, while one ARM provider translates
+`ms0:/` beneath a configured Vita root. Paths must remain inside that root;
+absolute Vita paths, extra device prefixes, backslashes and `..` components are
+rejected before calling Vita I/O.
+
+Handles remain opaque across the boundary. The ARM provider owns a bounded
+handle table rather than exposing arbitrary Vita descriptors. Synchronous I/O
+comes first; Sony's PSP `IoFileMgr` supplies its own asynchronous/threading
+layer, which VitaMips cannot reproduce until a MIPS scheduler exists.
+
+This design deliberately does not reuse mode 15 for files. It preserves Sony's
+service split and lets future PSP-compatible code use the same command ABI.

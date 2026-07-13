@@ -67,6 +67,11 @@ API state, pending/active flips and rasterization. `sceDisplay` remains PSP
 480x272; an explicit VitaMips extension permits a 960x544 surface without
 changing PSPSDK semantics.
 
+Filesystem follows Sony rather than EXTRA: `kermit_msfs` mode 3 carries the
+`C5D..C6F` operation family to a Vita I/O worker. VitaMips keeps those command
+layouts and confines `ms0:` below an application-owned root. See
+`kermit-msfs.md`.
+
 ## Lifecycle order
 
 Startup is platform, display/backend, service registration, then transport.
