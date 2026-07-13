@@ -8,6 +8,11 @@
 /* Exported by SceCompat but omitted from the public VitaSDK header. */
 int sceCompatReturnValueEx(int channel, const uint64_t *value);
 
+typedef struct VitaMipsVitaThreadArg {
+  VitaMipsVitaTransport *transport;
+  uint32_t route_index;
+} VitaMipsVitaThreadArg;
+
 static int route_exists(const VitaMipsVitaTransport *transport, uint32_t mode,
                         uint32_t channel)
 {
@@ -21,9 +26,11 @@ static int route_exists(const VitaMipsVitaTransport *transport, uint32_t mode,
 
 static int transport_thread(SceSize argc, void *argument)
 {
-  VitaMipsVitaRoute *route = argument;
-  VitaMipsVitaTransport *transport = route->owner;
+  const VitaMipsVitaThreadArg *thread_arg = argument;
+  VitaMipsVitaTransport *transport = thread_arg->transport;
+  VitaMipsVitaRoute *route = &transport->routes[thread_arg->route_index];
   (void)argc;
+  route->ready = 1;
   while (transport->running)
   {
     uint32_t mode = route->mode;
@@ -101,6 +108,7 @@ int vitamips_vita_transport_register(VitaMipsVitaTransport *transport,
     transport->routes[transport->route_count].mode = service->mode;
     transport->routes[transport->route_count].channel = service->channel;
     transport->routes[transport->route_count].thread = -1;
+    transport->routes[transport->route_count].ready = 0;
     transport->route_count++;
   }
   return 0;
@@ -133,15 +141,18 @@ int vitamips_vita_transport_start(VitaMipsVitaTransport *transport)
   }
   for (i = 0; i < transport->route_count; i++)
   {
+    VitaMipsVitaThreadArg argument = {transport, i};
     result = sceKernelStartThread(transport->routes[i].thread,
-                                  sizeof(transport->routes[i]),
-                                  &transport->routes[i]);
+                                  sizeof(argument), &argument);
     if (result < 0)
     {
       transport->running = 0;
       return result;
     }
   }
+  for (i = 0; i < transport->route_count; i++)
+    while (!transport->routes[i].ready)
+      sceKernelDelayThread(100);
   return 0;
 }
 

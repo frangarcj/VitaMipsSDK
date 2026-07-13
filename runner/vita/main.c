@@ -152,6 +152,7 @@ int main(void)
     vitamips_vita_platform_finish(&platform);
     return result;
   }
+  platform.shared->arm_ready = 1;
 
   memset(&pad, 0, sizeof(pad));
   sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
@@ -224,9 +225,23 @@ int main(void)
     sceKernelDelayThread(1000);
   }
 
-  sceClibPrintf("[VitaMips] runner stopping: stage=%d requests=%u bad=%u\n",
-                platform.shared->last_error, platform.shared->wk_requests[0],
-                platform.shared->wk_bad[0]);
+  {
+    volatile uint32_t *commands = (volatile uint32_t *)
+        vitamips_vita_map_offset(&platform, 0x800u, 0x18u);
+    sceClibPrintf("[VitaMips] runner stopping: stage=%d arm=%d "
+                  "mips=%u/%u worker=%u/%u/%u irq=%u pending=%08x "
+                  "slot=%08x/%08x\n",
+                  platform.shared->last_error, platform.shared->arm_ready,
+                  platform.shared->mips_request[0],
+                  platform.shared->mips_heartbeat[0],
+                  platform.shared->wk_requests[0],
+                  platform.shared->wk_returns[0],
+                  platform.shared->wk_getreq_fail[0],
+                  platform.shared->interrupt_count,
+                  platform.shared->dbg_last_pending,
+                  commands ? commands[0] : 0u,
+                  commands ? commands[1] : 0u);
+  }
   vitamips_vita_transport_request_stop(&transport);
   vitamips_vita_platform_stop(&platform);
   vitamips_vita_transport_join(&transport);

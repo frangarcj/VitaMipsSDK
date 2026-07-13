@@ -71,7 +71,6 @@ int vitamips_vita_platform_start(VitaMipsVitaPlatform *platform,
     goto fail;
   platform->shared = (volatile VitaMipsShared *)platform->cdram.uncached_cdram;
   vitamips_vita_platform_publish_clock(platform);
-  platform->shared->arm_ready = 1;
   platform->last_stage = "running";
   return 0;
 

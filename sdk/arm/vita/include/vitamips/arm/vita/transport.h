@@ -14,6 +14,7 @@ typedef struct VitaMipsVitaRoute {
   uint32_t mode;
   uint32_t channel;
   SceUID thread;
+  volatile int ready;
 } VitaMipsVitaRoute;
 
 typedef struct VitaMipsVitaTransport {

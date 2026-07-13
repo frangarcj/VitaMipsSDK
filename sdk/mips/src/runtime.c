@@ -210,6 +210,12 @@ int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
       request == 0 || response == 0)
     return VITAMIPS_MIPS_ERR_ARGUMENT;
 
+  for (spin = 0; !g_shared->arm_ready; spin++) {
+    if (spin > g_timeout_spins)
+      return VITAMIPS_MIPS_ERR_TIMEOUT;
+    __asm__ volatile ("nop");
+  }
+
   request_bit = 1u << (channel + 4u);
   g_response_ready[channel] = 0;
   request->command = command;
