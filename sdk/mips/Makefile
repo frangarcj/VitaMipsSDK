@@ -74,6 +74,7 @@ $(BUILD_DIR)/pspcompat_lifecycle.o: src/pspcompat_lifecycle.c
 
 $(BUILD_DIR)/pspcompat_display.o: src/pspcompat_display.c \
                                   $(COMMON_INCLUDE)/vitamips/display.h \
+                                  $(COMMON_INCLUDE)/vitamips/display_model.h \
                                   include/vitamips/mips/display.h \
                                   include/vitamips/mips/time.h
 	@mkdir -p $(BUILD_DIR)

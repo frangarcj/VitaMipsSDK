@@ -3,6 +3,7 @@
 #include <stdint.h>
 
 #include <vitamips/display.h>
+#include <vitamips/display_model.h>
 #include <vitamips/mips/display.h>
 #include <vitamips/mips/runtime.h>
 #include <vitamips/mips/time.h>
@@ -14,13 +15,13 @@
 /* kermit_display keeps an active and a pending framebuffer.  The latter is
    committed by the display interrupt at VBlank; VitaMips publishes the same
    activation point for the ARM presenter. */
-static VitaMipsDisplayConfig g_active = {
-  0, PSP_DISPLAY_MODE_LCD, VITAMIPS_DISPLAY_WIDTH,
-  VITAMIPS_DISPLAY_HEIGHT, 0, PSP_DISPLAY_PIXEL_FORMAT_8888,
-  PSP_DISPLAY_SETBUF_NEXTVSYNC, 0
+static VitaMipsDisplayModel g_display = {
+  { 0, PSP_DISPLAY_MODE_LCD, VITAMIPS_DISPLAY_WIDTH,
+    VITAMIPS_DISPLAY_HEIGHT, 0, PSP_DISPLAY_PIXEL_FORMAT_8888,
+    PSP_DISPLAY_SETBUF_NEXTVSYNC, 0 },
+  { 0 },
+  0
 };
-static VitaMipsDisplayConfig g_pending;
-static int g_pending_valid;
 static int32_t g_hcount_adjust;
 
 static int read_timing(VitaMipsDisplayTiming *timing)
@@ -30,21 +31,13 @@ static int read_timing(VitaMipsDisplayTiming *timing)
   return 1;
 }
 
-static int vcount_reached(uint32_t now, uint32_t target)
-{
-  return (int32_t)(now - target) >= 0;
-}
-
 static void commit_pending(void)
 {
   VitaMipsDisplayTiming timing;
-  if (!g_pending_valid)
+  if (!g_display.pending_valid)
     return;
   read_timing(&timing);
-  if (vcount_reached(timing.count, g_pending.activate_vcount)) {
-    g_active = g_pending;
-    g_pending_valid = 0;
-  }
+  vitamips_display_model_commit(&g_display, timing.count);
 }
 
 static uint32_t current_hcount(const VitaMipsDisplayTiming *timing)
@@ -102,13 +95,7 @@ static int set_framebuffer(void *topaddr, uint32_t width, uint32_t height,
   config.activate_vcount = timing.count +
       (sync == PSP_DISPLAY_SETBUF_NEXTVSYNC ? 1u : 0u);
 
-  if (sync == PSP_DISPLAY_SETBUF_NEXTVSYNC) {
-    g_pending = config;
-    g_pending_valid = 1;
-  } else {
-    g_active = config;
-    g_pending_valid = 0;
-  }
+  vitamips_display_model_set(&g_display, &config);
   vitamips_display_publish(vitamips_display_state(), &config);
   return 0;
 }
@@ -159,8 +146,7 @@ int sceDisplayGetFrameBuf(void **topaddr, int *bufferwidth, int *pixelformat,
       sync != PSP_DISPLAY_SETBUF_NEXTVSYNC)
     return PSP_ERROR_ARGUMENT;
   commit_pending();
-  config = sync == PSP_DISPLAY_SETBUF_NEXTVSYNC && g_pending_valid ?
-           &g_pending : &g_active;
+  config = vitamips_display_model_get(&g_display, (unsigned)sync);
   *topaddr = (void *)(uintptr_t)config->framebuffer;
   *bufferwidth = (int)config->buffer_width;
   *pixelformat = (int)config->pixel_format;

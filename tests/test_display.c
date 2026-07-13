@@ -2,6 +2,7 @@
 #include <stdio.h>
 
 #include <vitamips/display.h>
+#include <vitamips/display_model.h>
 
 #define CHECK(value) do { if (!(value)) return __LINE__; } while (0)
 
@@ -14,6 +15,8 @@ int main(void)
   };
   VitaMipsDisplayConfig output = {0};
   VitaMipsDisplayTiming timing = {0};
+  VitaMipsDisplayModel model = {0};
+  const VitaMipsDisplayConfig *selected;
 
   CHECK(!vitamips_display_read(&state, &output));
   vitamips_display_publish(&state, &input);
@@ -35,6 +38,36 @@ int main(void)
   vitamips_display_publish(&state, &input);
   CHECK(vitamips_display_read(&state, &output));
   CHECK(output.width == 960 && output.height == 544);
+
+  input.framebuffer = 0xa8200000u;
+  input.sync = 0;
+  input.activate_vcount = 100;
+  vitamips_display_model_set(&model, &input);
+  CHECK(model.active.framebuffer == 0xa8200000u);
+  CHECK(!model.pending_valid);
+
+  input.framebuffer = 0xa8300000u;
+  input.sync = 1;
+  input.activate_vcount = 101;
+  vitamips_display_model_set(&model, &input);
+  CHECK(model.active.framebuffer == 0xa8200000u);
+  CHECK(model.pending_valid);
+  selected = vitamips_display_model_get(&model, 0);
+  CHECK(selected->framebuffer == 0xa8200000u);
+  selected = vitamips_display_model_get(&model, 1);
+  CHECK(selected->framebuffer == 0xa8300000u);
+  CHECK(!vitamips_display_model_commit(&model, 100));
+  CHECK(vitamips_display_model_commit(&model, 101));
+  CHECK(model.active.framebuffer == 0xa8300000u);
+  CHECK(!model.pending_valid);
+
+  /* uint32 VCount wrap follows the same signed-distance rule as Sony-style
+     monotonic counters. */
+  input.framebuffer = 0xa8400000u;
+  input.activate_vcount = 1;
+  vitamips_display_model_set(&model, &input);
+  CHECK(!vitamips_display_model_commit(&model, 0xffffffffu));
+  CHECK(vitamips_display_model_commit(&model, 1));
   puts("ok: PSP/native display config and atomic VBlank timing");
   return 0;
 }

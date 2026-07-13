@@ -75,7 +75,8 @@ $(INPUT_TARGET): test_input.c ../sdk/arm/src/services/input.c \
 	$(CC) $(CPPFLAGS) -I../sdk/arm/include $(CFLAGS) $(SANITIZERS) \
 		test_input.c ../sdk/arm/src/services/input.c -o $@
 
-$(DISPLAY_TARGET): test_display.c ../sdk/common/include/vitamips/display.h
+$(DISPLAY_TARGET): test_display.c ../sdk/common/include/vitamips/display.h \
+                   ../sdk/common/include/vitamips/display_model.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) $< -o $@
 
