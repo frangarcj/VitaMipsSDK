@@ -13,6 +13,7 @@ void _vitamips_crt_start(void)
 
   if (vitamips_mips_init(0) != VITAMIPS_MIPS_OK)
     for (;;) { }
+  vitamips_mips_shared()->last_error = 40;
 
   {
     extern int main(int argc, char **argv);

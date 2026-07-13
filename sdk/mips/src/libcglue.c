@@ -44,6 +44,8 @@ ssize_t _write(int fd, const void *buffer, size_t size)
     return -1;
   }
   shared = vitamips_mips_shared();
+  if (shared->last_error == 40)
+    shared->last_error = 41;
   (void)vitamips_log_write(&shared->log, (const char *)buffer, size);
   /* stdout is deliberately lossy/non-blocking: report consumption to Newlib
      and expose overflow through log.dropped instead of stalling Allegrex. */

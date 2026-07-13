@@ -8,11 +8,20 @@ SECTIONS
   __executable_start = .;
   .text.start : { KEEP(*(.text.start)) }
   .text : { *(.text) *(.text.*) }
-  .rodata : { *(.rodata) *(.rodata.*) }
-  .data : { *(.data) *(.data.*) }
+  .rodata : {
+    *(.rodata) *(.rodata.*)
+    *(.sdata2) *(.sdata2.*)
+  }
+  . = ALIGN(16);
+  _gp = . + 0x7ff0;
+  .data : {
+    *(.data) *(.data.*)
+    *(.sdata) *(.sdata.*)
+  }
   .bss : {
     __bss_start = .;
     *(.bss) *(.bss.*) *(COMMON)
+    *(.sbss) *(.sbss.*) *(.scommon)
     . = ALIGN(16);
     __bss_end = .;
   }
@@ -27,5 +36,4 @@ SECTIONS
   __lib_ent_top = .;
   __lib_stub_bottom = .;
   __lib_stub_top = .;
-  _gp = ALIGN(16);
 }

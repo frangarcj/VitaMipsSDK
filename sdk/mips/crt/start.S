@@ -10,6 +10,7 @@ _start:
   and   $k0, $k0, $k1
   move  $k1, $0
   mtc0  $k0, $12
+  la    $gp, _gp
   lui   $sp, 0x8880
   addiu $sp, $sp, -64
   la    $v0, _vitamips_crt_start
