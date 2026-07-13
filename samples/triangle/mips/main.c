@@ -35,8 +35,6 @@ int main(void)
     requests[channel] = (volatile VitaMipsKermitRequest *)(
         VITAMIPS_REQUEST_BASE + channel * VITAMIPS_REQUEST_STRIDE);
   }
-  if (vitamips_mips_init(0) != VITAMIPS_MIPS_OK)
-    for (;;) { }
   shared = vitamips_mips_shared();
 
   for (;;) {

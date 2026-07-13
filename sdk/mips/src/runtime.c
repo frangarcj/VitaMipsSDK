@@ -266,6 +266,7 @@ int vitamips_mips_init(const VitaMipsMipsConfig *config)
   g_shared->version = VITAMIPS_RPC_VERSION;
   g_shared->interrupt_count = 0;
   g_shared->dbg_last_pending = 0;
+  vitamips_log_init(&g_shared->log);
   for (i = 0; i < VITAMIPS_NUM_CHANNELS; i++) {
     g_shared->mips_request[i] = 0;
     g_shared->mips_heartbeat[i] = 0;

@@ -2,9 +2,10 @@
 #define VITAMIPS_RPC_H
 
 #include <stdint.h>
+#include <vitamips/log.h>
 
 #define VITAMIPS_RPC_MAGIC       0x56525043u
-#define VITAMIPS_RPC_VERSION     2u
+#define VITAMIPS_RPC_VERSION     3u
 #define VITAMIPS_EXTRA_MAGIC     0x56584558u
 #define VITAMIPS_EXTRA_VERSION   1u
 #define VITAMIPS_RPC_DRAW_GXM    1u
@@ -37,6 +38,7 @@ typedef struct VitaMipsShared {
   volatile uint32_t wk_returns[VITAMIPS_NUM_CHANNELS];
   volatile uint32_t wk_bad[VITAMIPS_NUM_CHANNELS];
   volatile uint32_t wk_getreq_fail[VITAMIPS_NUM_CHANNELS];
+  VitaMipsLogRing log;
   volatile uint32_t extra_bad_magic;
   volatile uint32_t extra_bad_version_size;
   volatile uint32_t extra_bad_packet_seq;
@@ -68,5 +70,7 @@ _Static_assert(sizeof(VitaMipsKermitRequest) == 0x80,
                "Kermit request must be 0x80 bytes");
 _Static_assert(sizeof(VitaMipsExtraDraw) == 0x40,
                "EXTRA draw packet must be 0x40 bytes");
+_Static_assert(sizeof(VitaMipsShared) <= 0x100,
+               "shared ABI must not overlap channel 0 request");
 
 #endif

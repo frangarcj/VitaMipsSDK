@@ -12,7 +12,7 @@ _start:
   mtc0  $k0, $12
   lui   $sp, 0x8880
   addiu $sp, $sp, -64
-  la    $v0, main
+  la    $v0, _vitamips_crt_start
   jr    $v0
   nop
 

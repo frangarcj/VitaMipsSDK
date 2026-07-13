@@ -5,9 +5,27 @@ ENTRY(_start)
 SECTIONS
 {
   . = 0x88600000;
+  __executable_start = .;
   .text.start : { KEEP(*(.text.start)) }
   .text : { *(.text) *(.text.*) }
   .rodata : { *(.rodata) *(.rodata.*) }
   .data : { *(.data) *(.data.*) }
-  .bss : { *(.bss) *(.bss.*) *(COMMON) }
+  .bss : {
+    __bss_start = .;
+    *(.bss) *(.bss.*) *(COMMON)
+    . = ALIGN(16);
+    __bss_end = .;
+  }
+  __heap_start = __bss_end;
+  __heap_end = 0x887e0000;
+  __stack_top = 0x88800000;
+
+  /* PSPSDK metadata refers to these symbols. The sections are discarded by
+     --gc-sections for bare-metal applications, but defining the boundaries
+     lets unmodified PSPSDK sources link cleanly. */
+  __lib_ent_bottom = .;
+  __lib_ent_top = .;
+  __lib_stub_bottom = .;
+  __lib_stub_top = .;
+  _gp = ALIGN(16);
 }
