@@ -152,6 +152,11 @@ void vitamips_vita_cache_invalidate(void *address, uint32_t size)
   sceCompatCache(SCE_COMPAT_CACHE_INVALIDATE, address, size);
 }
 
+void vitamips_vita_cache_writeback(void *address, uint32_t size)
+{
+  sceCompatCache(SCE_COMPAT_CACHE_WRITEBACK, address, size);
+}
+
 const char *vitamips_vita_platform_last_stage(
     const VitaMipsVitaPlatform *platform)
 {

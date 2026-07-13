@@ -35,13 +35,15 @@ enum VitaMipsDispatchResult vitamips_arm_dispatcher_accept(
     *response = UINT64_MAX;
     return VITAMIPS_DISPATCH_INVALID;
   }
-  sequence = vitamips_request_sequence(request);
-  if (sequence == state->last_sequence) {
-    *response = state->last_response;
-    return VITAMIPS_DISPATCH_DUPLICATE;
+  if (vitamips_request_is_sequenced(request->command)) {
+    sequence = vitamips_request_sequence(request);
+    if (sequence == state->last_sequence) {
+      *response = state->last_response;
+      return VITAMIPS_DISPATCH_DUPLICATE;
+    }
+    state->last_sequence = sequence;
   }
   state->completed++;
-  state->last_sequence = sequence;
   state->last_response = (uint64_t)state->completed << 32;
   *response = state->last_response;
   return VITAMIPS_DISPATCH_NEW;

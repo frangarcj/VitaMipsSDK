@@ -36,6 +36,7 @@ void *vitamips_vita_map_mips_uncached(VitaMipsVitaPlatform *platform,
 void *vitamips_vita_map_offset(VitaMipsVitaPlatform *platform,
                                uint32_t offset, uint32_t size);
 void vitamips_vita_cache_invalidate(void *address, uint32_t size);
+void vitamips_vita_cache_writeback(void *address, uint32_t size);
 const char *vitamips_vita_platform_last_stage(
     const VitaMipsVitaPlatform *platform);
 

@@ -1,5 +1,6 @@
 #include <psp2/ctrl.h>
 #include <psp2/display.h>
+#include <psp2/io/stat.h>
 #include <psp2/kernel/threadmgr.h>
 
 #include <stdint.h>
@@ -10,9 +11,12 @@
 #include <vitamips/arm/services/display.h>
 #include <vitamips/arm/services/input.h>
 #include <vitamips/arm/services/log.h>
+#include <vitamips/arm/services/msfs.h>
 #include <vitamips/arm/vita/platform.h>
 #include <vitamips/arm/vita/controller.h>
+#include <vitamips/arm/vita/msfs.h>
 #include <vitamips/arm/vita/transport.h>
+#include <vitamips/msfs.h>
 
 #include "screen_gxm.h"
 
@@ -94,6 +98,12 @@ int main(void)
   VitaMipsVitaTransport transport;
   VitaMipsArmDisplayService display;
   VitaMipsArmService extra_service;
+  VitaMipsVitaMsfs msfs;
+  VitaMipsArmService msfs_services[5];
+  static const uint32_t msfs_commands[5] = {
+    VITAMIPS_MSFS_OPEN, VITAMIPS_MSFS_CLOSE, VITAMIPS_MSFS_READ,
+    VITAMIPS_MSFS_WRITE, VITAMIPS_MSFS_LSEEK
+  };
   RunnerBackend backend;
   SceCtrlData pad;
   VitaMipsInputData input;
@@ -139,8 +149,37 @@ int main(void)
   extra_service.handle = vitamips_arm_display_handle_extra;
   extra_service.context = &display;
 
+  sceIoMkdir("ux0:data/VitaMips", 0777);
+  sceIoMkdir("ux0:data/VitaMips/ms0", 0777);
+  result = vitamips_vita_msfs_init(&msfs, &platform,
+                                   "ux0:data/VitaMips/ms0");
+  if (result < 0) {
+    sceClibPrintf("[VitaMips] MSFS init failed: %d\n", result);
+    screen_gxm_fini();
+    vitamips_vita_platform_stop(&platform);
+    vitamips_vita_platform_finish(&platform);
+    return result;
+  }
+  {
+    uint32_t index;
+    for (index = 0; index < 5u; index++) {
+      msfs_services[index].name = "msfs";
+      msfs_services[index].mode = VITAMIPS_MSFS_MODE;
+      msfs_services[index].channel = VITAMIPS_MSFS_CHANNEL;
+      msfs_services[index].command = msfs_commands[index];
+      msfs_services[index].handle = vitamips_arm_msfs_handle;
+      msfs_services[index].context = &msfs.service;
+    }
+  }
+
   vitamips_vita_transport_init(&transport, &platform);
   result = vitamips_vita_transport_register(&transport, &extra_service);
+  {
+    uint32_t index;
+    for (index = 0; result >= 0 && index < 5u; index++)
+      result = vitamips_vita_transport_register(&transport,
+                                                &msfs_services[index]);
+  }
   if (result >= 0)
     result = vitamips_vita_transport_start(&transport);
   if (result < 0) {
@@ -148,6 +187,7 @@ int main(void)
     vitamips_vita_transport_request_stop(&transport);
     vitamips_vita_platform_stop(&platform);
     vitamips_vita_transport_join(&transport);
+    vitamips_vita_msfs_finish(&msfs);
     screen_gxm_fini();
     vitamips_vita_platform_finish(&platform);
     return result;
@@ -245,6 +285,7 @@ int main(void)
   vitamips_vita_transport_request_stop(&transport);
   vitamips_vita_platform_stop(&platform);
   vitamips_vita_transport_join(&transport);
+  vitamips_vita_msfs_finish(&msfs);
   screen_gxm_fini();
   vitamips_vita_platform_finish(&platform);
   return 0;

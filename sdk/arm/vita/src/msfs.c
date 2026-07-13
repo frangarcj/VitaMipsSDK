@@ -1,0 +1,152 @@
+#include <psp2/io/fcntl.h>
+
+#include <stdio.h>
+#include <string.h>
+
+#include <vitamips/arm/vita/msfs.h>
+#include <vitamips/msfs.h>
+
+#define MSFS_EMFILE (-24)
+#define MSFS_EBADF  (-9)
+
+static VitaMipsVitaMsfs *backend(void *context)
+{
+  return context;
+}
+
+static void *map_mips(void *context, uint32_t address, uint32_t size)
+{
+  return vitamips_vita_map_mips(backend(context)->platform, address, size);
+}
+
+static void prepare_input(void *context, void *address, uint32_t size)
+{
+  (void)context;
+  vitamips_vita_cache_invalidate(address, size);
+}
+
+static void publish_output(void *context, void *address, uint32_t size)
+{
+  (void)context;
+  vitamips_vita_cache_writeback(address, size);
+}
+
+static int vita_flags(uint32_t flags)
+{
+  int result;
+  switch (flags & VITAMIPS_PSP_O_RDWR) {
+  case VITAMIPS_PSP_O_RDONLY: result = SCE_O_RDONLY; break;
+  case VITAMIPS_PSP_O_WRONLY: result = SCE_O_WRONLY; break;
+  case VITAMIPS_PSP_O_RDWR: result = SCE_O_RDWR; break;
+  default: return -1;
+  }
+  if (flags & VITAMIPS_PSP_O_NBLOCK) result |= SCE_O_NBLOCK;
+  if (flags & VITAMIPS_PSP_O_APPEND) result |= SCE_O_APPEND;
+  if (flags & VITAMIPS_PSP_O_CREAT) result |= SCE_O_CREAT;
+  if (flags & VITAMIPS_PSP_O_TRUNC) result |= SCE_O_TRUNC;
+  if (flags & VITAMIPS_PSP_O_EXCL) result |= SCE_O_EXCL;
+  return result;
+}
+
+static int native_handle(VitaMipsVitaMsfs *msfs, int handle)
+{
+  uint32_t index;
+  if (handle < 3)
+    return MSFS_EBADF;
+  index = (uint32_t)(handle - 3);
+  if (index >= VITAMIPS_VITA_MSFS_MAX_HANDLES || !msfs->handles[index].used)
+    return MSFS_EBADF;
+  return msfs->handles[index].fd;
+}
+
+static int msfs_open(void *context, const char *relative_path,
+                     uint32_t flags, uint32_t mode)
+{
+  VitaMipsVitaMsfs *msfs = backend(context);
+  char path[512];
+  SceUID fd;
+  uint32_t index;
+  int translated = vita_flags(flags);
+  int length;
+  if (translated < 0)
+    return translated;
+  length = snprintf(path, sizeof(path), "%s/%s", msfs->root, relative_path);
+  if (length < 0 || (size_t)length >= sizeof(path))
+    return -36;
+  fd = sceIoOpen(path, translated, (SceMode)mode);
+  if (fd < 0)
+    return fd;
+  for (index = 0; index < VITAMIPS_VITA_MSFS_MAX_HANDLES; index++)
+    if (!msfs->handles[index].used) {
+      msfs->handles[index].used = 1;
+      msfs->handles[index].fd = fd;
+      return (int)index + 3;
+    }
+  sceIoClose(fd);
+  return MSFS_EMFILE;
+}
+
+static int msfs_close(void *context, int handle)
+{
+  VitaMipsVitaMsfs *msfs = backend(context);
+  int fd = native_handle(msfs, handle);
+  int result;
+  if (fd < 0)
+    return fd;
+  result = sceIoClose(fd);
+  if (result >= 0)
+    msfs->handles[(uint32_t)(handle - 3)].used = 0;
+  return result;
+}
+
+static int msfs_read(void *context, int handle, void *buffer, uint32_t size)
+{
+  int fd = native_handle(backend(context), handle);
+  return fd < 0 ? fd : sceIoRead(fd, buffer, size);
+}
+
+static int msfs_write(void *context, int handle, const void *buffer,
+                      uint32_t size)
+{
+  int fd = native_handle(backend(context), handle);
+  return fd < 0 ? fd : sceIoWrite(fd, buffer, size);
+}
+
+static int64_t msfs_lseek(void *context, int handle, int64_t offset, int whence)
+{
+  int fd = native_handle(backend(context), handle);
+  return fd < 0 ? fd : sceIoLseek(fd, offset, whence);
+}
+
+int vitamips_vita_msfs_init(VitaMipsVitaMsfs *msfs,
+                            VitaMipsVitaPlatform *platform,
+                            const char *root)
+{
+  if (!msfs || !platform || !root)
+    return -1;
+  memset(msfs, 0, sizeof(*msfs));
+  msfs->platform = platform;
+  msfs->root = root;
+  msfs->service.map_mips = map_mips;
+  msfs->service.prepare_input = prepare_input;
+  msfs->service.publish_output = publish_output;
+  msfs->service.ops.open = msfs_open;
+  msfs->service.ops.close = msfs_close;
+  msfs->service.ops.read = msfs_read;
+  msfs->service.ops.write = msfs_write;
+  msfs->service.ops.lseek = msfs_lseek;
+  msfs->service.backend_context = msfs;
+  return 0;
+}
+
+void vitamips_vita_msfs_finish(VitaMipsVitaMsfs *msfs)
+{
+  uint32_t index;
+  if (!msfs)
+    return;
+  for (index = 0; index < VITAMIPS_VITA_MSFS_MAX_HANDLES; index++)
+    if (msfs->handles[index].used) {
+      sceIoClose(msfs->handles[index].fd);
+      msfs->handles[index].used = 0;
+    }
+}

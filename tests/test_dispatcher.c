@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include <vitamips/arm/dispatcher.h>
+#include <vitamips/msfs.h>
 
 #define CHECK(value) do { if (!(value)) return __LINE__; } while (0)
 
@@ -53,6 +54,17 @@ int main(void)
   CHECK(vitamips_arm_dispatcher_accept(&dispatcher, 14, 0, &request,
                                        &response) == VITAMIPS_DISPATCH_NEW);
   CHECK(response == ((uint64_t)1u << 32));
+
+  /* Sony contracts do not carry VitaMips' private sequence field. Identical
+     handles/paths must never suppress a real filesystem operation. */
+  request.command = VITAMIPS_MSFS_CLOSE;
+  request.args[0] = 7;
+  CHECK(vitamips_arm_dispatcher_accept(&dispatcher, VITAMIPS_MSFS_MODE, 0,
+                                       &request, &response) ==
+        VITAMIPS_DISPATCH_NEW);
+  CHECK(vitamips_arm_dispatcher_accept(&dispatcher, VITAMIPS_MSFS_MODE, 0,
+                                       &request, &response) ==
+        VITAMIPS_DISPATCH_NEW);
 
   puts("ok: ARM dispatcher state machine");
   return 0;
