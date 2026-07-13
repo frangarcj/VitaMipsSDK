@@ -8,8 +8,8 @@
 /* Exported by SceCompat but omitted from the public VitaSDK header. */
 int sceCompatReturnValueEx(int channel, const uint64_t *value);
 
-static int route_exists(const VitaMipsVitaTransport *transport,
-                        uint32_t mode, uint32_t channel)
+static int route_exists(const VitaMipsVitaTransport *transport, uint32_t mode,
+                        uint32_t channel)
 {
   uint32_t i;
   for (i = 0; i < transport->route_count; i++)
@@ -21,56 +21,59 @@ static int route_exists(const VitaMipsVitaTransport *transport,
 
 static int transport_thread(SceSize argc, void *argument)
 {
-  VitaMipsVitaTransport *transport = *(VitaMipsVitaTransport **)argument;
+  VitaMipsVitaRoute *route = *(VitaMipsVitaRoute **)argument;
+  VitaMipsVitaTransport *transport = route->owner;
   (void)argc;
-  while (transport->running) {
-    uint32_t i;
-    int handled = 0;
-    for (i = 0; i < transport->route_count; i++) {
-      uint32_t mode = transport->routes[i].mode;
-      uint32_t channel = transport->routes[i].channel;
-      int token = sceCompatWaitAndGetRequest(mode, channel);
-      VitaMipsKermitRequest *request;
-      const VitaMipsArmService *service;
-      enum VitaMipsDispatchResult dispatch;
-      uint64_t response = UINT64_MAX;
-      int result;
-      if (token < 0) {
+  while (transport->running)
+  {
+    uint32_t mode = route->mode;
+    uint32_t channel = route->channel;
+    int token = sceCompatWaitAndGetRequest(mode, channel);
+    VitaMipsKermitRequest *request;
+    const VitaMipsArmService *service;
+    enum VitaMipsDispatchResult dispatch;
+    uint64_t response = UINT64_MAX;
+    int result;
+    if (token < 0)
+    {
+      if (transport->platform->shared)
+        transport->platform->shared->wk_getreq_fail[channel]++;
+      if (transport->running)
+        sceKernelDelayThread(1000);
+      continue;
+    }
+    request = vitamips_vita_map_token(transport->platform, token);
+    if (request)
+      vitamips_vita_cache_invalidate(request, sizeof(*request));
+    service = request ? vitamips_arm_service_find(&transport->registry, mode,
+                                                  channel, request->command)
+                      : 0;
+    dispatch = vitamips_arm_dispatcher_accept(&transport->dispatcher, mode,
+                                              channel, request, &response);
+    if (dispatch == VITAMIPS_DISPATCH_NEW)
+    {
+      if (service && service->handle(service->context, request, &response) == 0)
+      {
         if (transport->platform->shared)
-          transport->platform->shared->wk_getreq_fail[channel]++;
-        continue;
+          transport->platform->shared->wk_requests[channel]++;
       }
-      handled = 1;
-      request = vitamips_vita_map_token(transport->platform, token);
-      if (request)
-        vitamips_vita_cache_invalidate(request, sizeof(*request));
-      service = request ? vitamips_arm_service_find(
-                              &transport->registry, mode, channel,
-                              request->command) : 0;
-      dispatch = vitamips_arm_dispatcher_accept(
-          &transport->dispatcher, mode, channel, request, &response);
-      if (dispatch == VITAMIPS_DISPATCH_NEW) {
-        if (service && service->handle(service->context, request, &response) == 0) {
-          if (transport->platform->shared)
-            transport->platform->shared->wk_requests[channel]++;
-        } else {
-          response = UINT64_MAX;
-          if (transport->platform->shared)
-            transport->platform->shared->wk_bad[channel]++;
-        }
-        vitamips_arm_dispatcher_complete(&transport->dispatcher, mode,
-                                         channel, response);
-      }
-      result = sceCompatReturnValueEx(channel, &response);
-      if (transport->platform->shared) {
-        if (result >= 0)
-          transport->platform->shared->wk_returns[channel]++;
-        else
+      else
+      {
+        response = UINT64_MAX;
+        if (transport->platform->shared)
           transport->platform->shared->wk_bad[channel]++;
       }
+      vitamips_arm_dispatcher_complete(&transport->dispatcher, mode, channel,
+                                       response);
     }
-    if (!handled)
-      sceKernelDelayThread(1000);
+    result = sceCompatReturnValueEx(channel, &response);
+    if (transport->platform->shared)
+    {
+      if (result >= 0)
+        transport->platform->shared->wk_returns[channel]++;
+      else
+        transport->platform->shared->wk_bad[channel]++;
+    }
   }
   return 0;
 }
@@ -80,7 +83,6 @@ void vitamips_vita_transport_init(VitaMipsVitaTransport *transport,
 {
   memset(transport, 0, sizeof(*transport));
   transport->platform = platform;
-  transport->thread = -1;
   vitamips_arm_service_registry_init(&transport->registry);
   vitamips_arm_dispatcher_init(&transport->dispatcher);
 }
@@ -91,11 +93,14 @@ int vitamips_vita_transport_register(VitaMipsVitaTransport *transport,
   int result = vitamips_arm_service_register(&transport->registry, service);
   if (result < 0)
     return result;
-  if (!route_exists(transport, service->mode, service->channel)) {
+  if (!route_exists(transport, service->mode, service->channel))
+  {
     if (transport->route_count >= VITAMIPS_ARM_MAX_SERVICES)
       return -3;
+    transport->routes[transport->route_count].owner = transport;
     transport->routes[transport->route_count].mode = service->mode;
     transport->routes[transport->route_count].channel = service->channel;
+    transport->routes[transport->route_count].thread = -1;
     transport->route_count++;
   }
   return 0;
@@ -103,17 +108,41 @@ int vitamips_vita_transport_register(VitaMipsVitaTransport *transport,
 
 int vitamips_vita_transport_start(VitaMipsVitaTransport *transport)
 {
-  VitaMipsVitaTransport *argument = transport;
+  uint32_t i;
+  int result;
   if (!transport || !transport->platform || !transport->route_count)
     return -1;
   transport->running = 1;
-  transport->thread = sceKernelCreateThread(
-      "VitaMipsTransport", transport_thread, 0x10000100, 0x10000, 0, 0, 0);
-  if (transport->thread < 0) {
-    transport->running = 0;
-    return transport->thread;
+  for (i = 0; i < transport->route_count; i++)
+  {
+    transport->routes[i].thread =
+        sceKernelCreateThread("VitaMipsTransportRoute", transport_thread,
+                              0x10000100, 0x10000, 0, 0, 0);
+    if (transport->routes[i].thread < 0)
+    {
+      result = transport->routes[i].thread;
+      transport->running = 0;
+      while (i > 0)
+      {
+        i--;
+        sceKernelDeleteThread(transport->routes[i].thread);
+        transport->routes[i].thread = -1;
+      }
+      return result;
+    }
   }
-  return sceKernelStartThread(transport->thread, sizeof(argument), &argument);
+  for (i = 0; i < transport->route_count; i++)
+  {
+    VitaMipsVitaRoute *argument = &transport->routes[i];
+    result = sceKernelStartThread(transport->routes[i].thread, sizeof(argument),
+                                  &argument);
+    if (result < 0)
+    {
+      transport->running = 0;
+      return result;
+    }
+  }
+  return 0;
 }
 
 void vitamips_vita_transport_request_stop(VitaMipsVitaTransport *transport)
@@ -124,10 +153,16 @@ void vitamips_vita_transport_request_stop(VitaMipsVitaTransport *transport)
 
 void vitamips_vita_transport_join(VitaMipsVitaTransport *transport)
 {
-  SceUInt timeout = 500000;
-  if (!transport || transport->thread < 0)
+  uint32_t i;
+  if (!transport)
     return;
-  if (sceKernelWaitThreadEnd(transport->thread, 0, &timeout) >= 0)
-    sceKernelDeleteThread(transport->thread);
-  transport->thread = -1;
+  for (i = 0; i < transport->route_count; i++)
+  {
+    SceUInt timeout = 500000;
+    if (transport->routes[i].thread < 0)
+      continue;
+    if (sceKernelWaitThreadEnd(transport->routes[i].thread, 0, &timeout) >= 0)
+      sceKernelDeleteThread(transport->routes[i].thread);
+    transport->routes[i].thread = -1;
+  }
 }

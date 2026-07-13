@@ -145,8 +145,10 @@ int main(void)
     result = vitamips_vita_transport_start(&transport);
   if (result < 0) {
     sceClibPrintf("[VitaMips] transport start failed: %d\n", result);
-    screen_gxm_fini();
+    vitamips_vita_transport_request_stop(&transport);
     vitamips_vita_platform_stop(&platform);
+    vitamips_vita_transport_join(&transport);
+    screen_gxm_fini();
     vitamips_vita_platform_finish(&platform);
     return result;
   }

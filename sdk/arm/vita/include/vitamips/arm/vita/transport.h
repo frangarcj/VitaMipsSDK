@@ -7,9 +7,13 @@
 #include <vitamips/arm/service.h>
 #include <vitamips/arm/vita/platform.h>
 
+struct VitaMipsVitaTransport;
+
 typedef struct VitaMipsVitaRoute {
+  struct VitaMipsVitaTransport *owner;
   uint32_t mode;
   uint32_t channel;
+  SceUID thread;
 } VitaMipsVitaRoute;
 
 typedef struct VitaMipsVitaTransport {
@@ -19,7 +23,6 @@ typedef struct VitaMipsVitaTransport {
   VitaMipsVitaRoute routes[VITAMIPS_ARM_MAX_SERVICES];
   uint32_t route_count;
   volatile int running;
-  SceUID thread;
 } VitaMipsVitaTransport;
 
 void vitamips_vita_transport_init(VitaMipsVitaTransport *transport,

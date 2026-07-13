@@ -29,7 +29,9 @@ must not contain VitaSDK or PSPSDK platform types.
   Vita clock acquisition. Specialized Vita adapters are the only other callers
   of dedicated SceCompat contracts such as `sceCompatWriteSharedCtrl`.
 - `transport/vita` is the only caller of the Kermit request scanner and return
-  APIs. It serializes all registered `(mode, channel)` routes in one thread.
+  APIs. Because Sony's wait blocks per mode, it owns one worker per registered
+  `(mode, channel)` route; the single MIPS execution context keeps requests on
+  a shared physical response channel serialized.
 - The portable service registry maps `(mode, channel, command)` to a handler.
   Duplicate suppression is maintained independently for every route.
 - Services validate their own ABI and use injected backends. Display does not
