@@ -26,6 +26,7 @@ tests/                        offline ABI/provider-model tests
 make test                 # host tests with ASan/UBSan
 make mips                 # libvitamips_mips.a (requires PSPDEV)
 make hello-libc           # unmodified PSPSDK-style Hello World
+make libc-heap            # malloc/formatting/errno/time conformance
 make regression-mips      # build the extracted triangle payload
 make                      # both
 ```
@@ -44,3 +45,6 @@ VITAMIPS_SAMPLE=01-hello-libc ../VitaMips/build.sh
 Overflow is counted instead of stalling Allegrex. The sample link uses Newlib
 directly and fails its `check` target if unresolved symbols or PSP import stubs
 appear.
+
+The current libc surface and its IRQ restrictions are documented in
+[`docs/libc.md`](docs/libc.md).
