@@ -5,19 +5,23 @@ inside the PS Vita compatibility processor. MIPS code uses a small native
 runtime and Kermit transport; ARM code owns platform services such as display,
 input, audio and files.
 
-Current version: **0.1.0-dev**. This first extraction deliberately keeps the
-existing `../VitaMips` launcher and triangle application as the hardware
-regression sample while moving reusable code out of its payload.
+Current version: **0.1.0-dev**. The active build is self-contained in this
+tree. The separately cloned upstream `VitaMips` PoC is retained only as
+historical reference and is not a build dependency.
 
 ## Tree
 
 ```text
 sdk/common/include/vitamips/  shared, versioned wire ABI
 sdk/mips/include/vitamips/    Allegrex public API
-sdk/mips/src/                 IRQ, cache, MMIO and Kermit transport
-sdk/arm/                      provider-side dispatcher state machine
-samples/triangle/             extracted MIPS regression application
+sdk/mips/                     CRT, HAL, libc glue and MIPS transport
+sdk/arm/                      portable registry, dispatcher and services
+sdk/arm/vita/                 SceCompat platform and Kermit provider
+runner/vita/                  thin Vita composition root and GXM backend
+runner/mips/                  sample payload packager
+samples/                      MIPS conformance and regression applications
 tests/                        offline ABI/provider-model tests
+tools/pcbctool/                self-contained PCBC packaging tool
 ```
 
 ## Build
@@ -27,18 +31,27 @@ make test                 # host tests with ASan/UBSan
 make mips                 # libvitamips_mips.a (requires PSPDEV)
 make hello-libc           # unmodified PSPSDK-style Hello World
 make libc-heap            # malloc/formatting/errno/time conformance
+make timer-probe          # read-only Allegrex system timer probe
 make regression-mips      # build the extracted triangle payload
 make                      # both
 ```
 
-The complete Vita regression build remains `../VitaMips/build.sh`; it builds
-and links this SDK before producing the VPK. No PSP kernel libraries are part
-of the MIPS runtime.
-
-To package the libc sample in the ARM launcher:
+The complete Vita build is also self-contained:
 
 ```sh
-VITAMIPS_SAMPLE=01-hello-libc ../VitaMips/build.sh
+./build.sh
+VITAMIPS_SAMPLE=01-hello-libc ./build.sh
+VITAMIPS_SAMPLE=02-libc-heap ./build.sh
+VITAMIPS_SAMPLE=03-timer-probe ./build.sh
+```
+
+No PSP kernel libraries are part of the MIPS runtime. New ARM services are
+registered by `(mode, channel, command)` and do not modify the Kermit transport.
+
+To package the libc sample in the Vita runner:
+
+```sh
+VITAMIPS_SAMPLE=01-hello-libc ./build.sh
 ```
 
 `printf`/`puts` reaches ARM through a non-blocking SPSC ring in shared CDRAM.
@@ -48,3 +61,6 @@ appear.
 
 The current libc surface and its IRQ restrictions are documented in
 [`docs/libc.md`](docs/libc.md).
+Architecture and ownership rules are in
+[`docs/architecture.md`](docs/architecture.md). Phase 3 is gated on the Newlib
+discussion recorded in [`docs/newlib-boundary.md`](docs/newlib-boundary.md).
