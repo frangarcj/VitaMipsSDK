@@ -1,0 +1,280 @@
+#include <stdint.h>
+
+#include <vitamips/mips/runtime.h>
+
+#define REG32(address) (*(volatile uint32_t *)(address))
+#define MAX_VIRTUAL_HANDLERS 14u
+
+typedef struct VitaMipsInterruptSlot {
+  uint32_t flag;
+  uint32_t pad;
+} VitaMipsInterruptSlot;
+
+typedef struct VitaMipsCommandSlot {
+  uint32_t command;
+  uint32_t request;
+} VitaMipsCommandSlot;
+
+typedef struct VitaMipsResponseSlot {
+  uint64_t value;
+  uint32_t unused[6];
+} VitaMipsResponseSlot;
+
+static volatile VitaMipsShared *g_shared =
+    (volatile VitaMipsShared *)VITAMIPS_SHARED_ADDR;
+static uint32_t g_timeout_spins = VITAMIPS_MIPS_DEFAULT_TIMEOUT;
+static VitaMipsVirtualInterruptHandler
+    g_virtual_handlers[MAX_VIRTUAL_HANDLERS];
+static volatile uint32_t g_response_ready[VITAMIPS_NUM_CHANNELS];
+static volatile uint64_t g_response_value[VITAMIPS_NUM_CHANNELS];
+
+extern void mips_interrupt_entry(void);
+
+void vitamips_cache_invalidate_instruction_all(void)
+{
+  __asm__ volatile ("\
+    .word 0x40088000; .word 0x24091000; .word 0x7D081240;\
+    .word 0x01094804; .word 0x4080E000; .word 0x4080E800;\
+    .word 0x00004021; .word 0xBD010000; .word 0xBD030000;\
+    .word 0x25080040; .word 0x1509FFFC; .word 0x00000000;" ::: "memory");
+}
+
+void vitamips_cache_writeback_all(void)
+{
+  __asm__ volatile ("\
+    .word 0x40088000; .word 0x24090800; .word 0x7D081180;\
+    .word 0x01094804; .word 0x00004021; .word 0xBD140000;\
+    .word 0xBD140000; .word 0x25080040; .word 0x1509FFFC;\
+    .word 0x00000000; .word 0x0000000F; .word 0x00000000;" ::: "memory");
+}
+
+static uint32_t suspend_interrupts(void)
+{
+  uint32_t state;
+  __asm__ volatile ("mfic %0, $0" : "=r"(state));
+  __asm__ volatile ("mtic $0, $0; sync" ::: "memory");
+  return state;
+}
+
+static void resume_interrupts(uint32_t state)
+{
+  __asm__ volatile ("sync; mtic %0, $0; sync" :: "r"(state) : "memory");
+}
+
+static void raise_compat_interrupt(uint32_t bits)
+{
+  uint32_t state = suspend_interrupts();
+  uint32_t old = REG32(0xBC300050);
+  REG32(0xBC300050) = old & ~bits;
+  (void)REG32(0xBC300050);
+  REG32(0xBC300050) = old | bits;
+  (void)REG32(0xBC300050);
+  resume_interrupts(state);
+}
+
+static void wait_compat_ready(void)
+{
+  __asm__ volatile ("sync" ::: "memory");
+  REG32(0xBD000004) = 0xf;
+  while (REG32(0xBD000004) != 0) { }
+  while (REG32(0xBD000000) != 0xf) { }
+}
+
+static void handle_virtual_interrupts(uint16_t bits)
+{
+  volatile VitaMipsInterruptSlot *slots =
+      (volatile VitaMipsInterruptSlot *)0xBFC008C0;
+  uint32_t i;
+  for (i = 0; i < 16u; i++) {
+    if (bits & (1u << i)) {
+      if (i < MAX_VIRTUAL_HANDLERS && g_virtual_handlers[i])
+        g_virtual_handlers[i]();
+      slots[i].flag = 0;
+    }
+  }
+}
+
+void mips_interrupt_dispatch(void)
+{
+  volatile VitaMipsResponseSlot *responses =
+      (volatile VitaMipsResponseSlot *)0xBFC00840;
+  uint32_t bits;
+  uint32_t i;
+
+  g_shared->interrupt_count++;
+  bits = REG32(0xBC300030) & ~0x4002u;
+  REG32(0xBC300030) = bits;
+  __asm__ volatile ("sync" ::: "memory");
+  g_shared->dbg_last_pending = bits;
+
+  if (bits >> 16)
+    handle_virtual_interrupts((uint16_t)(bits >> 16));
+  for (i = 0; i < VITAMIPS_NUM_CHANNELS; i++) {
+    if (bits & (1u << (i + 7u))) {
+      g_response_value[i] = responses[i].value;
+      g_response_ready[i] = 1;
+      g_shared->dbg_response_seen[i]++;
+      raise_compat_interrupt(1u << (i + 7u));
+    }
+  }
+}
+
+static void init_compat_interrupts(void)
+{
+  REG32(0xBC300040) = 0xffffffffu;
+  REG32(0xBC300044) = 0;
+  REG32(0xBC300048) = 0xffffffffu;
+  REG32(0xBC30004C) = 0;
+  REG32(0xBC300050) = 0;
+  REG32(0xBC300038) = (REG32(0xBC300038) & 0x4002u) | 0xffff07f0u;
+}
+
+static void install_interrupt_vector(void)
+{
+  uint32_t status;
+  g_shared->last_error = 30;
+  REG32(0xBC300008) |= 0x2000000fu | (1u << 31);
+  __asm__ volatile ("sync" ::: "memory");
+  g_shared->last_error = 31;
+  __asm__ volatile ("mtc0 %0, $25; sync" :: "r"(mips_interrupt_entry));
+  g_shared->last_error = 34;
+  __asm__ volatile ("mfc0 %0, $12" : "=r"(status));
+  status = (status | 0xff01u) & ~2u;
+  __asm__ volatile ("mtc0 %0, $12; sync" :: "r"(status) : "memory");
+  status = 1;
+  __asm__ volatile ("mtic %0, $0; sync" :: "r"(status) : "memory");
+  g_shared->last_error = 35;
+}
+
+static void special_request(void)
+{
+  static const uint8_t bytes[0x40] = {
+    0x59,0xAD,0x29,0xD3,0xE6,0x62,0x79,0xF1,
+    0xAF,0x53,0x2C,0x62,0x79,0x92,0xDE,0xCB,
+    0x56,0xA8,0xB9,0x9C,0x68,0xA5,0x09,0x58,
+    0x18,0xF3,0x52,0xDC,0x9B,0xC7,0xFB,0x8F,
+    0x3D,0x43,0x70,0x7D,0x2F,0xBB,0x72,0x3C,
+    0x12,0x36,0x0C,0x8E,0x81,0xBE,0x03,0x1E,
+    0x01,0x2F,0x20,0xD2,0x68,0xDA,0x7C,0xCD,
+    0x20,0x21,0xD5,0x56,0x0F,0xE6,0x27,0x02
+  };
+  volatile uint8_t *mailbox = (volatile uint8_t *)0xBFC00FC0;
+  uint32_t i;
+  for (i = 0; i < sizeof(bytes); i++)
+    mailbox[i] = bytes[i];
+  __asm__ volatile ("sync" ::: "memory");
+  REG32(0xABD78000) = 1;
+  while (REG32(0xABD78000) != 2) { }
+  REG32(0xABD78000) = 3;
+  while (REG32(0xABD78000) != 0) { }
+  for (i = 0; i < sizeof(bytes); i++)
+    mailbox[i] = 0;
+  __asm__ volatile ("sync" ::: "memory");
+}
+
+volatile VitaMipsShared *vitamips_mips_shared(void)
+{
+  return g_shared;
+}
+
+int vitamips_register_virtual_interrupt(
+    uint32_t code, VitaMipsVirtualInterruptHandler handler)
+{
+  if (code >= MAX_VIRTUAL_HANDLERS)
+    return VITAMIPS_MIPS_ERR_ARGUMENT;
+  g_virtual_handlers[code] = handler;
+  return VITAMIPS_MIPS_OK;
+}
+
+int vitamips_raise_virtual_interrupt(uint32_t code)
+{
+  if (code >= 32u)
+    return VITAMIPS_MIPS_ERR_ARGUMENT;
+  wait_compat_ready();
+  REG32(0xBC300038) |= 1u << code;
+  raise_compat_interrupt(1u << code);
+  return VITAMIPS_MIPS_OK;
+}
+
+int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
+                            volatile VitaMipsKermitRequest *request,
+                            uint64_t *response)
+{
+  volatile VitaMipsCommandSlot *commands =
+      (volatile VitaMipsCommandSlot *)0xBFC00800;
+  uint32_t request_bit;
+  uint32_t spin;
+
+  if (mode >= VITAMIPS_NUM_MODES || channel >= VITAMIPS_NUM_CHANNELS ||
+      request == 0 || response == 0)
+    return VITAMIPS_MIPS_ERR_ARGUMENT;
+
+  request_bit = 1u << (channel + 4u);
+  g_response_ready[channel] = 0;
+  request->command = command;
+  request->response_addr = (uint32_t)request;
+  commands[channel].command = (mode << 16) | (uint16_t)command;
+  commands[channel].request = (uint32_t)request;
+  vitamips_cache_writeback_all();
+  wait_compat_ready();
+  raise_compat_interrupt(request_bit);
+
+  for (spin = 0; !g_response_ready[channel]; spin++) {
+    if (spin > g_timeout_spins) {
+      REG32(0xBC300050) &= ~request_bit;
+      return VITAMIPS_MIPS_ERR_TIMEOUT;
+    }
+    __asm__ volatile ("nop");
+  }
+  *response = g_response_value[channel];
+  REG32(0xBC300050) &= ~request_bit;
+  return VITAMIPS_MIPS_OK;
+}
+
+int vitamips_mips_init(const VitaMipsMipsConfig *config)
+{
+  uint32_t i;
+  if (config) {
+    if (config->shared)
+      g_shared = config->shared;
+    if (config->timeout_spins)
+      g_timeout_spins = config->timeout_spins;
+  }
+  for (i = 0; i < MAX_VIRTUAL_HANDLERS; i++)
+    g_virtual_handlers[i] = 0;
+  for (i = 0; i < VITAMIPS_NUM_CHANNELS; i++) {
+    g_response_ready[i] = 0;
+    g_response_value[i] = 0;
+  }
+
+  REG32(0xBC000000) = 0xccccccccu;
+  REG32(0xBC000004) = 0xccccccccu;
+  REG32(0xBC000008) = 0xccccccccu;
+  REG32(0xBC00000c) = 0xccccccccu;
+  REG32(0xBC000030) = 0;
+  REG32(0xBC000034) = 0;
+  REG32(0xBC000038) = 0;
+  REG32(0xBC00003c) = 0;
+  REG32(0xBC000040) = 0;
+  REG32(0xBC000044) &= 0xffffff9fu;
+  REG32(0xBC100040) |= 2u;
+  __asm__ volatile ("sync" ::: "memory");
+  REG32(0xBC100050) |= 0x4080u;
+
+  special_request();
+  g_shared->magic = VITAMIPS_RPC_MAGIC;
+  g_shared->version = VITAMIPS_RPC_VERSION;
+  g_shared->interrupt_count = 0;
+  g_shared->dbg_last_pending = 0;
+  for (i = 0; i < VITAMIPS_NUM_CHANNELS; i++) {
+    g_shared->mips_request[i] = 0;
+    g_shared->mips_heartbeat[i] = 0;
+    g_shared->dbg_response_seen[i] = 0;
+  }
+  g_shared->last_error = 1;
+  init_compat_interrupts();
+  g_shared->last_error = 2;
+  install_interrupt_vector();
+  g_shared->last_error = 4;
+  return VITAMIPS_MIPS_OK;
+}

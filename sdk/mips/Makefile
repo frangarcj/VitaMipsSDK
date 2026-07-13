@@ -1,0 +1,31 @@
+SDK_ROOT ?= $(abspath ../..)
+COMMON_INCLUDE := $(SDK_ROOT)/sdk/common/include
+MIPS_INCLUDE := $(SDK_ROOT)/sdk/mips/include
+BUILD_DIR := $(SDK_ROOT)/build/mips
+TARGET := $(BUILD_DIR)/libvitamips_mips.a
+OBJS := $(BUILD_DIR)/runtime.o $(BUILD_DIR)/interrupt.o
+
+MIPS_CC ?= psp-gcc
+MIPS_AR ?= psp-ar
+CFLAGS := -Os -G0 -Wall -Wextra -fno-pic -ffreestanding \
+          -I$(COMMON_INCLUDE) -I$(MIPS_INCLUDE)
+ASFLAGS := $(CFLAGS)
+
+.PHONY: all clean
+
+all: $(TARGET)
+
+$(TARGET): $(OBJS)
+	$(MIPS_AR) rcs $@ $^
+
+$(BUILD_DIR)/runtime.o: src/runtime.c include/vitamips/mips/runtime.h \
+                        $(COMMON_INCLUDE)/vitamips/rpc.h
+	@mkdir -p $(BUILD_DIR)
+	$(MIPS_CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/interrupt.o: src/interrupt.S
+	@mkdir -p $(BUILD_DIR)
+	$(MIPS_CC) $(ASFLAGS) -c $< -o $@
+
+clean:
+	rm -rf $(BUILD_DIR)

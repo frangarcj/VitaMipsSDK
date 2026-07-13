@@ -1,0 +1,72 @@
+#ifndef VITAMIPS_RPC_H
+#define VITAMIPS_RPC_H
+
+#include <stdint.h>
+
+#define VITAMIPS_RPC_MAGIC       0x56525043u
+#define VITAMIPS_RPC_VERSION     2u
+#define VITAMIPS_EXTRA_MAGIC     0x56584558u
+#define VITAMIPS_EXTRA_VERSION   1u
+#define VITAMIPS_RPC_DRAW_GXM    1u
+#define VITAMIPS_RPC_DRAW_LIST   2u
+#define VITAMIPS_RPC_AUDIO_PROBE 0x3E4u
+#define VITAMIPS_RPC_ME_EXEC     0xC60u
+#define VITAMIPS_RPC_EXTRA_DRAW  0xE001u
+
+/* SceCompat has 16 equivalent mode queues and three physical response slots.
+   This array is only the routing policy used by the regression application. */
+#define VITAMIPS_NUM_MODES       16u
+#define VITAMIPS_NUM_CHANNELS    3u
+#define VITAMIPS_CHANNEL_MODES   { 15, 5, 6 }
+#define VITAMIPS_CH_MASK         0x1u
+
+#define VITAMIPS_SHARED_ADDR     0xA8000000u
+#define VITAMIPS_REQUEST_BASE    0xA8000100u
+#define VITAMIPS_REQUEST_STRIDE  0x100u
+
+typedef struct VitaMipsShared {
+  volatile uint32_t magic;
+  volatile uint32_t version;
+  volatile int32_t  last_error;
+  volatile uint32_t interrupt_count;
+  volatile uint32_t dbg_last_pending;
+  volatile uint32_t mips_request[VITAMIPS_NUM_CHANNELS];
+  volatile uint32_t mips_heartbeat[VITAMIPS_NUM_CHANNELS];
+  volatile uint32_t dbg_response_seen[VITAMIPS_NUM_CHANNELS];
+  volatile uint32_t wk_requests[VITAMIPS_NUM_CHANNELS];
+  volatile uint32_t wk_returns[VITAMIPS_NUM_CHANNELS];
+  volatile uint32_t wk_bad[VITAMIPS_NUM_CHANNELS];
+  volatile uint32_t wk_getreq_fail[VITAMIPS_NUM_CHANNELS];
+  volatile uint32_t extra_bad_magic;
+  volatile uint32_t extra_bad_version_size;
+  volatile uint32_t extra_bad_packet_seq;
+  volatile uint32_t extra_bad_request_seq;
+  volatile uint32_t extra_bad_offset_size;
+  volatile uint32_t extra_unknown_command;
+  volatile int32_t  extra_return_error;
+} VitaMipsShared;
+
+typedef struct VitaMipsKermitRequest {
+  uint32_t command;
+  int32_t  semaphore_id;
+  uint32_t response_addr;
+  uint32_t state;
+  uint64_t args[14];
+} VitaMipsKermitRequest;
+
+typedef struct VitaMipsExtraDraw {
+  uint32_t magic;
+  uint16_t version;
+  uint16_t size;
+  uint32_t sequence;
+  uint32_t color;
+  int32_t  coords[6];
+  uint32_t reserved[6];
+} VitaMipsExtraDraw;
+
+_Static_assert(sizeof(VitaMipsKermitRequest) == 0x80,
+               "Kermit request must be 0x80 bytes");
+_Static_assert(sizeof(VitaMipsExtraDraw) == 0x40,
+               "EXTRA draw packet must be 0x40 bytes");
+
+#endif

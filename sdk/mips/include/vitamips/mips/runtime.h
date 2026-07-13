@@ -1,0 +1,41 @@
+#ifndef VITAMIPS_MIPS_RUNTIME_H
+#define VITAMIPS_MIPS_RUNTIME_H
+
+#include <stdint.h>
+#include <vitamips/rpc.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define VITAMIPS_MIPS_DEFAULT_TIMEOUT 10000000u
+
+enum VitaMipsMipsError {
+  VITAMIPS_MIPS_OK = 0,
+  VITAMIPS_MIPS_ERR_ARGUMENT = -1,
+  VITAMIPS_MIPS_ERR_TIMEOUT = -2
+};
+
+typedef void (*VitaMipsVirtualInterruptHandler)(void);
+
+typedef struct VitaMipsMipsConfig {
+  volatile VitaMipsShared *shared;
+  uint32_t timeout_spins;
+} VitaMipsMipsConfig;
+
+int vitamips_mips_init(const VitaMipsMipsConfig *config);
+volatile VitaMipsShared *vitamips_mips_shared(void);
+void vitamips_cache_writeback_all(void);
+void vitamips_cache_invalidate_instruction_all(void);
+int vitamips_register_virtual_interrupt(
+    uint32_t code, VitaMipsVirtualInterruptHandler handler);
+int vitamips_raise_virtual_interrupt(uint32_t code);
+int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
+                            volatile VitaMipsKermitRequest *request,
+                            uint64_t *response);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
