@@ -20,6 +20,11 @@ It uses the real PSPSDK headers unchanged and links its debug symbols from
 `libvitamips_pspcompat.a`; hardware produced `[MIPS] Hello World`.
 
 `05-controller` is the first callback-free variant of the PSPSDK controller
-sample. ARM publishes a seqlock snapshot at the requested PSP sampling cycle;
-MIPS reads buttons and both sticks without a synchronous RPC. On hardware it
-completed 180 reads with `requests=0`, `bad=0` and runner stage 256.
+sample. ARM publishes through `sceCompatWriteSharedCtrl`; MIPS reads Sony's
+shared-SRAM mailbox and commit word without a synchronous RPC. On hardware the
+earlier transport completed 180 reads with `requests=0`, `bad=0`; the same
+regression is retained for the SceCompat-backed implementation.
+
+`06-display-vblank` initializes the PSPSDK debug framebuffer, waits for three
+real Vita display VBlank pulses through the MIPS `sceDisplay` compatibility
+layer, and prints the observed counter delta both on screen and to the ARM log.

@@ -12,11 +12,15 @@ when compatibility requires it.
 
 | API | Status | VitaMips behavior |
 |---|---|---|
-| `pspDebugScreenInit` | adapted | Initializes MIPS cursor and ARM log backend |
-| `pspDebugScreenPrintf` | adapted | Formats in MIPS Newlib and streams to ARM |
-| `pspDebugScreenPrintData/Puts` | adapted | Streams bytes without sharing `FILE` state |
+| `pspDebugScreenInit` | adapted | Initializes a 480x272 CDRAM framebuffer and PSP display state |
+| `pspDebugScreenPrintf` | adapted | Rasterizes the PSPSDK font and mirrors text to the ARM log |
+| `pspDebugScreenPrintData/Puts` | adapted | Draws pixels and streams bytes without sharing `FILE` state |
 | cursor getters/setter | compatible | MIPS-local cursor state |
-| `pspDebugScreenClear` | adapted | Resets cursor; no VRAM clear yet |
+| `pspDebugScreenClear` | compatible subset | Clears pixels and resets the cursor |
+| `sceDisplaySet/GetMode` | compatible subset | LCD 480x272 mode |
+| `sceDisplaySet/GetFrameBuf` | adapted | Publishes a CDRAM framebuffer to the ARM scaler |
+| `sceDisplayGetVcount` | adapted | Exposes the real Vita display VBlank counter |
+| `sceDisplayWaitVblank*` | adapted | Busy-waits for ARM-published VBlank; CB aliases have no callbacks |
 | `sceKernelExitGame` | adapted | Runs fini/module stop and exits the payload |
 | `sceKernelDelayThread` | adapted | Waits at least the requested microseconds |
 | `sceKernelDelayThreadCB` | adapted | Same as delay; callbacks unavailable |
@@ -46,6 +50,23 @@ Select, L3/R3 and both sticks are mapped explicitly. Timestamps retain the low
 `sceCtrlSetSamplingCycle` currently validates and stores the PSP setting on
 MIPS, but the reduced latest-sample implementation does not yet use it to build
 history at that cadence. Full ring and wakeup semantics remain a declared gap.
+
+## Display and debug screen
+
+The default debug framebuffer lives at MIPS uncached address `0xA8200000`,
+uses a 512-pixel stride and is reserved independently from the RPC arena and
+payload. The original BSD-licensed PSPSDK 8x8 font is built into the MIPS
+compatibility library. Text remains mirrored to the ARM log for headless use.
+
+ARM publishes Vita's real `sceDisplayGetVcount()` at `0xA8101000`. MIPS VBlank
+waits observe that counter rather than approximating a frame with a timer. ARM
+reads the stable PSP framebuffer configuration, invalidates its cached view and
+scales 480x272 to 960x544 for presentation.
+
+This is classified as adapted. It provides the PSP API needed by
+`pspDebugScreen` without claiming that the event flags, HSync counters,
+interrupts or internal buffering of Sony's `kermit_display.prx` are reproduced.
+Callback variants currently behave like their non-callback counterparts.
 
 ## Module lifecycle
 

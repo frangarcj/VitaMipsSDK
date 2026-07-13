@@ -37,7 +37,7 @@ CDRAM rings remain suitable for bulk data when Sony provides no reusable path.
 | Controller | `WriteSharedCtrl` | Use the Sony mailbox contract |
 | Shared SRAM | `ReadShared32`, `WriteShared32` | Use only after assigning known locations and side effects |
 | Interrupts | `Interrupt`, `WaitIntr` | Reverse interrupt codes and ownership before use |
-| Display | `FrameBufferInit`, `LCDCSync`, `SetDisplayConfig`, `GetPrimaryHead` | Audit before fixing the public display API |
+| Display | `FrameBufferInit`, `LCDCSync`, `SetDisplayConfig`, `GetPrimaryHead` | PSP API subset adapted; native Sony path still under audit |
 | Power/peripherals | `GetPeripheralState`, `GetStatus`, `GetUpdateState`, `SetUpdateState` | Candidate platform services; reverse semantics first |
 | Suspend | `SuspendResume`, `SetSuspendSema` | Candidate lifecycle integration |
 | Licensing | `SetRif` | Used during platform startup |
@@ -72,3 +72,16 @@ callback-free `05-controller` bring-up sample.
 
 The peripheral call with NID `0x9EF7501D` and the word at `0xBFC00188` remain
 unresolved. They must not be guessed into the implementation.
+
+## Display contract: partial
+
+Sony initializes compat display resources with `sceCompatFrameBufferInit` and
+uses `sceCompatLCDCSync`, while `kermit_display.prx` supplies the PSP-side
+Display API, buffering and event behavior. The exact argument contract and all
+shared state are not yet sufficiently understood to reuse that path safely.
+
+For bring-up, VitaMips labels its display implementation as adapted: MIPS
+publishes a stable framebuffer configuration in CDRAM, ARM publishes the real
+Vita VBlank count, and the runner scales the PSP surface for presentation.
+This is sufficient for `pspDebugScreen` and measurable VBlank waits, but it is
+not evidence that the complete Sony display contract has been implemented.
