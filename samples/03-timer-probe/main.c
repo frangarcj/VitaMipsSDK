@@ -37,11 +37,13 @@ int main(int argc, char **argv)
     vitamips_timer_snapshot(timer, &after[timer]);
     a = before[timer].current & VITAMIPS_TIMER_COUNTER_MASK;
     b = after[timer].current & VITAMIPS_TIMER_COUNTER_MASK;
-    printf("T%u ctl=%08x base=%08x n=%08x d=%08x now=%06x->%06x %s\n",
+    printf("T%u ctl=%08x base=%08x n=%08x d=%08x\n",
            (unsigned int)timer, (unsigned int)before[timer].control,
            (unsigned int)before[timer].base_count,
            (unsigned int)before[timer].prescale_numerator,
-           (unsigned int)before[timer].prescale_denominator,
+           (unsigned int)before[timer].prescale_denominator);
+    wait_log_drain(shared);
+    printf("T%u now=%06x->%06x %s\n", (unsigned int)timer,
            (unsigned int)a, (unsigned int)b,
            a == b ? "STATIC" : "RUNNING");
     wait_log_drain(shared);
