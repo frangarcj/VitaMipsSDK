@@ -7,7 +7,7 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 SAMPLE=${VITAMIPS_SAMPLE:-triangle}
 case "$SAMPLE" in
-  triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller|06-display-vblank) ;;
+  triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller|06-display-vblank|07-vita-native-display) ;;
   *) echo "Unknown VITAMIPS_SAMPLE=$SAMPLE" >&2; exit 2 ;;
 esac
 
@@ -34,6 +34,7 @@ case "$SAMPLE" in
   04-pspsdk-template) NAME=VitaMips-pspsdk-template ;;
   05-controller) NAME=VitaMips-controller ;;
   06-display-vblank) NAME=VitaMips-display-vblank ;;
+  07-vita-native-display) NAME=VitaMips-vita-native-display ;;
 esac
 cp "$ROOT/build/vita/VitaMips.vpk" "$ROOT/dist/$NAME.vpk"
 shasum -a 256 "$ROOT/dist/$NAME.vpk" > "$ROOT/dist/$NAME.vpk.sha256"

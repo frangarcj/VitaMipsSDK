@@ -277,7 +277,13 @@ int vitamips_mips_init(const VitaMipsMipsConfig *config)
   g_shared->realtime_clock.microseconds_hi = 0;
   vitamips_display_state()->sequence = 0;
   vitamips_display_state()->framebuffer = 0;
+  /* CDRAM survives SceCompat payload generations. Invalidate the ARM-owned
+     timing snapshot so the new payload cannot consume the previous run's
+     VCount before ARM publishes this generation. */
+  vitamips_display_state()->vblank_sequence = 0;
   vitamips_display_state()->vblank_count = 0;
+  vitamips_display_state()->vblank_time_lo = 0;
+  vitamips_display_state()->vblank_time_hi = 0;
   for (i = 0; i < VITAMIPS_NUM_CHANNELS; i++) {
     g_shared->mips_request[i] = 0;
     g_shared->mips_heartbeat[i] = 0;

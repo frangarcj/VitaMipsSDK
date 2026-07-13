@@ -29,7 +29,7 @@ if [ "$#" -gt 1 ]; then
   exit 2
 fi
 case "$SAMPLE" in
-  triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller|06-display-vblank) ;;
+  triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller|06-display-vblank|07-vita-native-display) ;;
   *)
     echo "Unknown sample '$SAMPLE'; pass a sample name, not a VPK path." >&2
     exit 2

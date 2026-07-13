@@ -35,6 +35,7 @@ make timer-probe          # read-only Allegrex system timer probe
 make pspsdk-template      # original PSPSDK ELF template
 make controller           # PSPSDK controller snapshot sample
 make display-vblank       # visible pspDebugScreen + real VBlank sample
+make vita-native-display  # opt-in 960x544 framebuffer sample
 make regression-mips      # build the extracted triangle payload
 make                      # both
 ```
@@ -49,6 +50,7 @@ VITAMIPS_SAMPLE=03-timer-probe ./build.sh
 VITAMIPS_SAMPLE=04-pspsdk-template ./build.sh
 VITAMIPS_SAMPLE=05-controller ./build.sh
 VITAMIPS_SAMPLE=06-display-vblank ./build.sh
+VITAMIPS_SAMPLE=07-vita-native-display ./build.sh
 ```
 
 Hardware deployment takes a sample name and enforces a stop/teardown delay:

@@ -57,11 +57,13 @@ The controller is the first application of this rule: ARM publishes the PSP
 sample through `sceCompatWriteSharedCtrl`, and MIPS consumes Sony's shared-SRAM
 mailbox. It is not routed through the generic service registry.
 
-The initial display is an explicitly adapted boundary while the complete Sony
-contract is reversed. CDRAM offset `0x101000` stores display state and
+Display is an explicitly adapted boundary based on the server-side
+`kermit_display` state machine. CDRAM offset `0x101000` stores display state and
 `0x200000` stores the default 512x272 debug framebuffer; the payload remains at
 `0x600000`. ARM owns VBlank publication and presentation, while MIPS owns PSP
-API state and rasterization.
+API state, pending/active flips and rasterization. `sceDisplay` remains PSP
+480x272; an explicit VitaMips extension permits a 960x544 surface without
+changing PSPSDK semantics.
 
 ## Lifecycle order
 

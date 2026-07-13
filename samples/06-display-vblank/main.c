@@ -20,7 +20,8 @@ int main(void)
   after = sceDisplayGetVcount();
   pspDebugScreenPrintf("vblank before=%u after=%u delta=%u %s\n",
                        before, after, after - before,
-                       after - before >= 3 ? "PASS" : "FAIL");
+                       after - before >= 3 && after - before < 10 ?
+                       "PASS" : "FAIL");
   sceKernelExitGame();
   return 0;
 }

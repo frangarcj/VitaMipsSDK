@@ -529,19 +529,27 @@ static uint32_t psp_pixel(const void *pixels, uint32_t index, uint32_t format) {
   }
 }
 
-int screen_gxm_blit_psp(const void *pixels, uint32_t stride,
-                        uint32_t pixel_format) {
+int screen_gxm_blit_linear(const void *pixels, uint32_t width,
+                           uint32_t height, uint32_t stride,
+                           uint32_t pixel_format) {
   SceDisplayFrameBuf fb;
-  uint32_t x, y;
-  if (!g.initialized || !pixels || stride < 480 || pixel_format > 3)
+  uint32_t x, y, scale;
+  if (!g.initialized || !pixels || stride < width || pixel_format > 3 ||
+      !((width == 480 && height == 272) ||
+        (width == FB_WIDTH && height == FB_HEIGHT)))
     return -1;
-  for (y = 0; y < 272; y++) {
-    uint32_t *line0 = g.framebuffer + (y * 2u) * FB_STRIDE;
+  scale = width == 480 ? 2u : 1u;
+  for (y = 0; y < height; y++) {
+    uint32_t *line0 = g.framebuffer + (y * scale) * FB_STRIDE;
     uint32_t *line1 = line0 + FB_STRIDE;
-    for (x = 0; x < 480; x++) {
+    for (x = 0; x < width; x++) {
       uint32_t color = psp_pixel(pixels, y * stride + x, pixel_format);
-      line0[x * 2u] = line0[x * 2u + 1u] = color;
-      line1[x * 2u] = line1[x * 2u + 1u] = color;
+      if (scale == 2u) {
+        line0[x * 2u] = line0[x * 2u + 1u] = color;
+        line1[x * 2u] = line1[x * 2u + 1u] = color;
+      } else {
+        line0[x] = color;
+      }
     }
   }
   memset(&fb, 0, sizeof(fb));
@@ -553,6 +561,11 @@ int screen_gxm_blit_psp(const void *pixels, uint32_t stride,
   fb.height = FB_HEIGHT;
   g_display_res = sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
   return g_display_res;
+}
+
+int screen_gxm_blit_psp(const void *pixels, uint32_t stride,
+                        uint32_t pixel_format) {
+  return screen_gxm_blit_linear(pixels, 480, 272, stride, pixel_format);
 }
 
 const char *screen_gxm_last_stage(void) { return g_last_stage; }

@@ -8,7 +8,7 @@
 #include <vitamips/log.h>
 
 #define VITAMIPS_RPC_MAGIC       0x56525043u
-#define VITAMIPS_RPC_VERSION     9u
+#define VITAMIPS_RPC_VERSION     10u
 #define VITAMIPS_EXTRA_MAGIC     0x56584558u
 #define VITAMIPS_EXTRA_VERSION   1u
 #define VITAMIPS_RPC_DRAW_GXM    1u

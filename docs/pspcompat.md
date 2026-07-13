@@ -21,6 +21,9 @@ when compatibility requires it.
 | `sceDisplaySet/GetFrameBuf` | adapted | Publishes a CDRAM framebuffer to the ARM scaler |
 | `sceDisplayGetVcount` | adapted | Exposes the real Vita display VBlank counter |
 | `sceDisplayWaitVblank*` | adapted | Busy-waits for ARM-published VBlank; CB aliases have no callbacks |
+| `sceDisplayGet*Hcount` | adapted | Derives Sony's 286-line phase from the Vita VBlank timestamp |
+| `sceDisplayIsVblank/GetVblankRest/IsVsync` | adapted | Uses Sony's 14-line VBlank interval |
+| `vitamipsDisplaySetFrameBuf` | native extension | Opt-in 960x544 surface without the 2x scaling pass |
 | `sceKernelExitGame` | adapted | Runs fini/module stop and exits the payload |
 | `sceKernelDelayThread` | adapted | Waits at least the requested microseconds |
 | `sceKernelDelayThreadCB` | adapted | Same as delay; callbacks unavailable |
@@ -58,15 +61,18 @@ uses a 512-pixel stride and is reserved independently from the RPC arena and
 payload. The original BSD-licensed PSPSDK 8x8 font is built into the MIPS
 compatibility library. Text remains mirrored to the ARM log for headless use.
 
-ARM publishes Vita's real `sceDisplayGetVcount()` at `0xA8101000`. MIPS VBlank
-waits observe that counter rather than approximating a frame with a timer. ARM
-reads the stable PSP framebuffer configuration, invalidates its cached view and
-scales 480x272 to 960x544 for presentation.
+ARM atomically publishes Vita's real `sceDisplayGetVcount()` and VBlank
+timestamp at `0xA8101000`. MIPS VBlank waits observe that counter rather than
+approximating a frame with a timer. The active/pending framebuffer model and
+NEXTVSYNC activation follow the reversed server-side `kermit_display` state
+machine. ARM reads the stable configuration, invalidates its cached view and
+either scales PSP 480x272 by 2 or copies an opt-in 960x544 surface 1:1.
 
-This is classified as adapted. It provides the PSP API needed by
-`pspDebugScreen` without claiming that the event flags, HSync counters,
-interrupts or internal buffering of Sony's `kermit_display.prx` are reproduced.
-Callback variants currently behave like their non-callback counterparts.
+This is classified as adapted. HCount and internal buffering are now modeled,
+but the Sony event flags, KTLS, interrupt handler and LCDC/DMA/GE operations are
+not executed. Callback variants currently behave like their non-callback
+counterparts. The reverse evidence and precise remaining gap are in
+[`kermit-display.md`](kermit-display.md).
 
 ## Module lifecycle
 

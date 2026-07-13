@@ -167,8 +167,10 @@ int main(void)
     sceClibPrintf("[VitaMips] display state mapping failed\n");
   }
   last_vblank = (uint32_t)sceDisplayGetVcount();
-  if (psp_display)
-    psp_display->vblank_count = last_vblank;
+  if (psp_display) {
+    psp_display->vblank_sequence = 0;
+    vitamips_display_publish_vblank(psp_display, last_vblank, now);
+  }
   next_clock = now;
   next_input = now;
   stop_at = now + 9000000ull;
@@ -176,7 +178,9 @@ int main(void)
     uint32_t vblank = (uint32_t)sceDisplayGetVcount();
     if (now >= next_clock) {
       vitamips_vita_platform_publish_clock(&platform);
-      next_clock = now + 10000u;
+      /* kermit_display exposes scanline phase, so the MIPS monotonic clock
+         needs substantially finer granularity than the old libc-only path. */
+      next_clock = now + 1000u;
     }
     if (now >= next_input) {
       sceCtrlPeekBufferPositive(0, &pad, 1);
@@ -188,22 +192,27 @@ int main(void)
     if (psp_display && vblank != last_vblank) {
       VitaMipsDisplayConfig config_display;
       last_vblank = vblank;
-      psp_display->vblank_count = vblank;
+      vitamips_display_publish_vblank(psp_display, vblank, now);
       if (vitamips_display_read(psp_display, &config_display) &&
           config_display.framebuffer &&
-          config_display.width == VITAMIPS_DISPLAY_WIDTH &&
-          config_display.height == VITAMIPS_DISPLAY_HEIGHT &&
+          (int32_t)(vblank - config_display.activate_vcount) >= 0 &&
+          ((config_display.width == VITAMIPS_DISPLAY_WIDTH &&
+            config_display.height == VITAMIPS_DISPLAY_HEIGHT) ||
+           (config_display.width == VITAMIPS_VITA_WIDTH &&
+            config_display.height == VITAMIPS_VITA_HEIGHT)) &&
           config_display.pixel_format <= 3u) {
         uint32_t bytes_per_pixel = config_display.pixel_format == 3u ? 4u : 2u;
         uint32_t bytes = config_display.buffer_width *
-                         VITAMIPS_DISPLAY_HEIGHT * bytes_per_pixel;
+                         config_display.height * bytes_per_pixel;
         void *pixels = vitamips_vita_map_mips(&platform,
                                               config_display.framebuffer,
                                               bytes);
         if (pixels) {
           vitamips_vita_cache_invalidate(pixels, bytes);
-          screen_gxm_blit_psp(pixels, config_display.buffer_width,
-                              config_display.pixel_format);
+          screen_gxm_blit_linear(pixels, config_display.width,
+                                 config_display.height,
+                                 config_display.buffer_width,
+                                 config_display.pixel_format);
         }
       }
     }

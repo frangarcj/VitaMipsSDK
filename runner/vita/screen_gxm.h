@@ -28,6 +28,12 @@ int screen_gxm_draw_list(const int32_t *coords, uint32_t vcount,
 int screen_gxm_blit_psp(const void *pixels, uint32_t stride,
                         uint32_t pixel_format);
 
+/* Present either the PSP 480x272 surface (integer 2x scale) or a native Vita
+   960x544 surface (1:1 copy). */
+int screen_gxm_blit_linear(const void *pixels, uint32_t width,
+                           uint32_t height, uint32_t stride,
+                           uint32_t pixel_format);
+
 const char *screen_gxm_last_stage(void);
 
 /* Return code of the last sceDisplaySetFrameBuf flip (0 == ok). */
