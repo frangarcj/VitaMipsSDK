@@ -15,6 +15,7 @@ POST_UPLOAD_SECONDS=${POST_UPLOAD_SECONDS:-3}
 BUILD=${BUILD:-1}
 LAUNCH=${LAUNCH:-1}
 STOP_FIRST=${STOP_FIRST:-1}
+SAMPLE=${1:-${VITAMIPS_SAMPLE:-triangle}}
 EBOOT=${EBOOT:-$ROOT/build/vita/eboot.bin}
 LOG=${LOG:-$ROOT/vita-debug.log}
 LOCK_DIR=${TMPDIR:-/tmp}/vitamips-deploy.lock
@@ -22,6 +23,18 @@ LOCK_DIR=${TMPDIR:-/tmp}/vitamips-deploy.lock
 FTP_PID=
 LISTENER_PID=
 CMD_PID=
+
+if [ "$#" -gt 1 ]; then
+  echo "usage: $0 [sample-name]" >&2
+  exit 2
+fi
+case "$SAMPLE" in
+  triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller) ;;
+  *)
+    echo "Unknown sample '$SAMPLE'; pass a sample name, not a VPK path." >&2
+    exit 2
+    ;;
+esac
 
 cleanup()
 {
@@ -58,7 +71,8 @@ if [ "$BUILD" = 1 ]; then
   : "${VITASDK:=/usr/local/vitasdk}"
   : "${PSPDEV:=$HOME/pspdev}"
   export VITASDK PSPDEV
-  "$ROOT/build.sh"
+  echo "Building sample $SAMPLE..."
+  VITAMIPS_SAMPLE="$SAMPLE" "$ROOT/build.sh"
 fi
 
 if [ ! -f "$EBOOT" ]; then
