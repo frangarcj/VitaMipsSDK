@@ -23,6 +23,8 @@ PSPCOMPAT_LIBS = -lvitamips_pspcompat
 else ifeq ($(SAMPLE),07-vita-native-display)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/07-vita-native-display/main.c
 PSPCOMPAT_LIBS = -lvitamips_pspcompat
+else ifeq ($(SAMPLE),08-msfs)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/08-msfs/main.c
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else

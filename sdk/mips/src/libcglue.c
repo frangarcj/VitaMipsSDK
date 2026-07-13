@@ -1,4 +1,5 @@
 #include <errno.h>
+#include <fcntl.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/lock.h>
@@ -8,6 +9,7 @@
 #include <vitamips/log.h>
 #include <vitamips/memory.h>
 #include <vitamips/mips/runtime.h>
+#include <vitamips/mips/msfs.h>
 
 extern char __heap_start[];
 extern char __heap_end[];
@@ -41,8 +43,9 @@ ssize_t _write(int fd, const void *buffer, size_t size)
 {
   volatile VitaMipsShared *shared;
   if (fd != 1 && fd != 2) {
-    errno = EBADF;
-    return -1;
+    int result = vitamips_msfs_write(fd, buffer, (uint32_t)size);
+    if (result < 0) errno = EIO;
+    return result;
   }
   shared = vitamips_mips_shared();
   if (shared->last_error == 40)
@@ -68,14 +71,42 @@ void *_sbrk(ptrdiff_t increment)
   return previous;
 }
 
-int _close(int fd) { (void)fd; errno = ENOSYS; return -1; }
+int _open(const char *path, int flags, int mode)
+{
+  uint32_t psp_flags;
+  switch (flags & O_ACCMODE) {
+  case O_RDONLY: psp_flags = VITAMIPS_PSP_O_RDONLY; break;
+  case O_WRONLY: psp_flags = VITAMIPS_PSP_O_WRONLY; break;
+  case O_RDWR: psp_flags = VITAMIPS_PSP_O_RDWR; break;
+  default: errno = EINVAL; return -1;
+  }
+  if (flags & O_APPEND) psp_flags |= VITAMIPS_PSP_O_APPEND;
+  if (flags & O_CREAT) psp_flags |= VITAMIPS_PSP_O_CREAT;
+  if (flags & O_TRUNC) psp_flags |= VITAMIPS_PSP_O_TRUNC;
+  if (flags & O_EXCL) psp_flags |= VITAMIPS_PSP_O_EXCL;
+  {
+    int result = vitamips_msfs_open(path, psp_flags, (uint32_t)mode);
+    if (result < 0) errno = EIO;
+    return result;
+  }
+}
+int _close(int fd)
+{
+  int result = vitamips_msfs_close(fd);
+  if (result < 0) errno = EBADF;
+  return result;
+}
 ssize_t _read(int fd, void *buffer, size_t size)
 {
-  (void)fd; (void)buffer; (void)size; errno = ENOSYS; return -1;
+  int result = vitamips_msfs_read(fd, buffer, (uint32_t)size);
+  if (result < 0) errno = fd < 3 ? EBADF : EIO;
+  return result;
 }
 off_t _lseek(int fd, off_t offset, int whence)
 {
-  (void)fd; (void)offset; (void)whence; errno = ENOSYS; return (off_t)-1;
+  int64_t result = vitamips_msfs_lseek(fd, offset, whence);
+  if (result < 0) { errno = EIO; return (off_t)-1; }
+  return (off_t)result;
 }
 int _fstat(int fd, struct stat *st)
 {

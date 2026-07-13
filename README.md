@@ -51,6 +51,7 @@ VITAMIPS_SAMPLE=04-pspsdk-template ./build.sh
 VITAMIPS_SAMPLE=05-controller ./build.sh
 VITAMIPS_SAMPLE=06-display-vblank ./build.sh
 VITAMIPS_SAMPLE=07-vita-native-display ./build.sh
+VITAMIPS_SAMPLE=08-msfs ./build.sh
 ```
 
 Hardware deployment takes a sample name and enforces a stop/teardown delay:

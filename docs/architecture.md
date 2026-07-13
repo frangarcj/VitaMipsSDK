@@ -33,7 +33,8 @@ must not contain VitaSDK or PSPSDK platform types.
   `(mode, channel)` route; the single MIPS execution context keeps requests on
   a shared physical response channel serialized.
 - The portable service registry maps `(mode, channel, command)` to a handler.
-  Duplicate suppression is maintained independently for every route.
+  Duplicate suppression applies only to VitaMips RPCs that explicitly carry a
+  sequence; Sony contracts such as MSFS execute every dequeued operation.
 - Services validate their own ABI and use injected backends. Display does not
   poll Kermit and Kermit does not call GXM directly.
 - `runner/vita/main.c` is the composition root. It selects services and owns the

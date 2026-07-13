@@ -1,6 +1,6 @@
 SDK_ROOT := $(abspath .)
 
-.PHONY: all mips test hello-libc libc-heap timer-probe pspsdk-template controller display-vblank vita-native-display \
+.PHONY: all mips test hello-libc libc-heap timer-probe pspsdk-template controller display-vblank vita-native-display msfs \
         regression-mips clean
 
 all: test mips
@@ -32,6 +32,9 @@ display-vblank: mips
 vita-native-display: mips
 	$(MAKE) -C samples/07-vita-native-display
 
+msfs: mips
+	$(MAKE) -C samples/08-msfs
+
 regression-mips: mips
 	$(MAKE) -C runner/mips clean all SAMPLE=triangle
 
@@ -44,5 +47,6 @@ clean:
 	$(MAKE) -C samples/05-controller clean
 	$(MAKE) -C samples/06-display-vblank clean
 	$(MAKE) -C samples/07-vita-native-display clean
+	$(MAKE) -C samples/08-msfs clean
 	$(MAKE) -C runner/mips clean
 	$(MAKE) -C tests clean

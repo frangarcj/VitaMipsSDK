@@ -7,7 +7,7 @@ TARGET := $(BUILD_DIR)/libvitamips_mips.a
 PSPCOMPAT_TARGET := $(BUILD_DIR)/libvitamips_pspcompat.a
 OBJS := $(BUILD_DIR)/runtime.o $(BUILD_DIR)/interrupt.o \
         $(BUILD_DIR)/crt0.o $(BUILD_DIR)/libcglue.o $(BUILD_DIR)/time.o \
-        $(BUILD_DIR)/timer.o $(BUILD_DIR)/module.o
+        $(BUILD_DIR)/timer.o $(BUILD_DIR)/module.o $(BUILD_DIR)/msfs.o
 PSPCOMPAT_OBJS := $(BUILD_DIR)/pspcompat_debug.o \
                   $(BUILD_DIR)/pspdebug_font.o \
                   $(BUILD_DIR)/pspcompat_lifecycle.o \
@@ -57,6 +57,11 @@ $(BUILD_DIR)/timer.o: src/timer.c include/vitamips/mips/timer.h
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/module.o: src/module.c include/vitamips/mips/module.h
+	@mkdir -p $(BUILD_DIR)
+	$(MIPS_CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/msfs.o: src/msfs.c include/vitamips/mips/msfs.h \
+                      $(COMMON_INCLUDE)/vitamips/msfs.h
 	@mkdir -p $(BUILD_DIR)
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
 
