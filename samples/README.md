@@ -14,3 +14,7 @@ realloc/free, formatting, parsing, errno, monotonic time and Vita RTC time.
 `03-timer-probe` reads two snapshots from all four Allegrex system timers. It
 does not write control, prescaler or compare registers; hardware results decide
 whether a timer can later be reserved by the runtime.
+
+`04-pspsdk-template` is the original PSPSDK `template/elf_template/main.c`.
+It uses the real PSPSDK headers unchanged and links its debug symbols from
+`libvitamips_pspcompat.a`; hardware produced `[MIPS] Hello World`.

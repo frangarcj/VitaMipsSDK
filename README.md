@@ -32,6 +32,7 @@ make mips                 # libvitamips_mips.a (requires PSPDEV)
 make hello-libc           # unmodified PSPSDK-style Hello World
 make libc-heap            # malloc/formatting/errno/time conformance
 make timer-probe          # read-only Allegrex system timer probe
+make pspsdk-template      # original PSPSDK ELF template
 make regression-mips      # build the extracted triangle payload
 make                      # both
 ```
@@ -43,6 +44,7 @@ The complete Vita build is also self-contained:
 VITAMIPS_SAMPLE=01-hello-libc ./build.sh
 VITAMIPS_SAMPLE=02-libc-heap ./build.sh
 VITAMIPS_SAMPLE=03-timer-probe ./build.sh
+VITAMIPS_SAMPLE=04-pspsdk-template ./build.sh
 ```
 
 No PSP kernel libraries are part of the MIPS runtime. New ARM services are
@@ -61,6 +63,9 @@ appear.
 
 The current libc surface and its IRQ restrictions are documented in
 [`docs/libc.md`](docs/libc.md).
+The implemented PSPSDK surface and adaptations are listed in
+[`docs/pspcompat.md`](docs/pspcompat.md).
 Architecture and ownership rules are in
-[`docs/architecture.md`](docs/architecture.md). Phase 3 is gated on the Newlib
-discussion recorded in [`docs/newlib-boundary.md`](docs/newlib-boundary.md).
+[`docs/architecture.md`](docs/architecture.md). The agreed Newlib boundary and
+remaining deferred decisions are recorded in
+[`docs/newlib-boundary.md`](docs/newlib-boundary.md).
