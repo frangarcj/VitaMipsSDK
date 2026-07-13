@@ -1,6 +1,6 @@
 SDK_ROOT := $(abspath .)
 
-.PHONY: all mips test hello-libc libc-heap timer-probe pspsdk-template \
+.PHONY: all mips test hello-libc libc-heap timer-probe pspsdk-template controller \
         regression-mips clean
 
 all: test mips
@@ -23,6 +23,9 @@ timer-probe: mips
 pspsdk-template: mips
 	$(MAKE) -C samples/04-pspsdk-template
 
+controller: mips
+	$(MAKE) -C samples/05-controller
+
 regression-mips: mips
 	$(MAKE) -C runner/mips clean all SAMPLE=triangle
 
@@ -32,5 +35,6 @@ clean:
 	$(MAKE) -C samples/02-libc-heap clean
 	$(MAKE) -C samples/03-timer-probe clean
 	$(MAKE) -C samples/04-pspsdk-template clean
+	$(MAKE) -C samples/05-controller clean
 	$(MAKE) -C runner/mips clean
 	$(MAKE) -C tests clean

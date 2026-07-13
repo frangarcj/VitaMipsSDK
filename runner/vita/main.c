@@ -7,6 +7,7 @@
 
 #include <vitamips/arm/service.h>
 #include <vitamips/arm/services/display.h>
+#include <vitamips/arm/services/input.h>
 #include <vitamips/arm/services/log.h>
 #include <vitamips/arm/vita/platform.h>
 #include <vitamips/arm/vita/transport.h>
@@ -24,6 +25,7 @@ extern uint8_t _binary_res_license_rif_size;
 
 typedef struct RunnerBackend {
   VitaMipsVitaPlatform *platform;
+  int log_line_start;
 } RunnerBackend;
 
 static void *map_mips(void *context, uint32_t address, uint32_t size)
@@ -53,8 +55,17 @@ static int draw(void *context, const int32_t *coords, uint32_t vertex_count,
 
 static void log_sink(void *context, const char *data, size_t size)
 {
-  (void)context;
-  sceClibPrintf("[MIPS] %.*s", (int)size, data);
+  RunnerBackend *backend = context;
+  while (size) {
+    const char *newline = memchr(data, '\n', size);
+    size_t chunk = newline ? (size_t)(newline - data) + 1u : size;
+    if (backend->log_line_start)
+      sceClibPrintf("[MIPS] ");
+    sceClibPrintf("%.*s", (int)chunk, data);
+    backend->log_line_start = newline != 0;
+    data += chunk;
+    size -= chunk;
+  }
 }
 
 static void reset_arm_metrics(volatile VitaMipsShared *shared)
@@ -84,7 +95,10 @@ int main(void)
   RunnerBackend backend;
   SceCtrlData pad;
   int result;
-  int ticks = 0;
+  uint64_t now;
+  uint64_t next_clock;
+  uint64_t next_input;
+  uint64_t stop_at;
 
   sceClibPrintf("[VitaMips] runner starting\n");
   result = vitamips_vita_platform_start(&platform, &config);
@@ -104,6 +118,7 @@ int main(void)
 
   reset_arm_metrics(platform.shared);
   backend.platform = &platform;
+  backend.log_line_start = 1;
   memset(&display, 0, sizeof(display));
   display.shared = platform.shared;
   display.map_mips_address = map_mips;
@@ -132,13 +147,31 @@ int main(void)
   }
 
   memset(&pad, 0, sizeof(pad));
-  while (++ticks < 900) {
-    vitamips_vita_platform_publish_clock(&platform);
-    vitamips_arm_log_drain(platform.shared, log_sink, 0);
-    sceCtrlPeekBufferPositive(0, &pad, 1);
+  sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
+  sceCtrlPeekBufferPositive(0, &pad, 1);
+  vitamips_arm_input_publish(platform.shared, pad.timeStamp, pad.buttons,
+                             pad.lx, pad.ly, pad.rx, pad.ry);
+  now = sceKernelGetSystemTimeWide();
+  next_clock = now;
+  next_input = now;
+  stop_at = now + 9000000ull;
+  while ((now = sceKernelGetSystemTimeWide()) < stop_at) {
+    uint32_t input_cycle = platform.shared->input_sampling_cycle;
+    if (now >= next_clock) {
+      vitamips_vita_platform_publish_clock(&platform);
+      next_clock = now + 10000u;
+    }
+    if (now >= next_input) {
+      sceCtrlPeekBufferPositive(0, &pad, 1);
+      vitamips_arm_input_publish(platform.shared, pad.timeStamp, pad.buttons,
+                                 pad.lx, pad.ly, pad.rx, pad.ry);
+      next_input = now + (input_cycle ? input_cycle :
+                          VITAMIPS_INPUT_DEFAULT_CYCLE_US);
+    }
+    vitamips_arm_log_drain(platform.shared, log_sink, &backend);
     if (pad.buttons & SCE_CTRL_START)
       break;
-    sceKernelDelayThread(10000);
+    sceKernelDelayThread(1000);
   }
 
   sceClibPrintf("[VitaMips] runner stopping: stage=%d requests=%u bad=%u\n",

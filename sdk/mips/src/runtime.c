@@ -275,6 +275,14 @@ int vitamips_mips_init(const VitaMipsMipsConfig *config)
   g_shared->realtime_clock.sequence = 0;
   g_shared->realtime_clock.microseconds_lo = 0;
   g_shared->realtime_clock.microseconds_hi = 0;
+  g_shared->input.sequence = 0;
+  g_shared->input.data.timestamp = 0;
+  g_shared->input.data.buttons = 0;
+  g_shared->input.data.lx = VITAMIPS_INPUT_ANALOG_CENTER;
+  g_shared->input.data.ly = VITAMIPS_INPUT_ANALOG_CENTER;
+  g_shared->input.data.rx = VITAMIPS_INPUT_ANALOG_CENTER;
+  g_shared->input.data.ry = VITAMIPS_INPUT_ANALOG_CENTER;
+  g_shared->input_sampling_cycle = 0;
   for (i = 0; i < VITAMIPS_NUM_CHANNELS; i++) {
     g_shared->mips_request[i] = 0;
     g_shared->mips_heartbeat[i] = 0;

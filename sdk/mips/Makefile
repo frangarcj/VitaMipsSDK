@@ -9,7 +9,8 @@ OBJS := $(BUILD_DIR)/runtime.o $(BUILD_DIR)/interrupt.o \
         $(BUILD_DIR)/crt0.o $(BUILD_DIR)/libcglue.o $(BUILD_DIR)/time.o \
         $(BUILD_DIR)/timer.o $(BUILD_DIR)/module.o
 PSPCOMPAT_OBJS := $(BUILD_DIR)/pspcompat_debug.o \
-                  $(BUILD_DIR)/pspcompat_lifecycle.o
+                  $(BUILD_DIR)/pspcompat_lifecycle.o \
+                  $(BUILD_DIR)/pspcompat_ctrl.o
 
 MIPS_CC ?= psp-gcc
 MIPS_AR ?= psp-ar
@@ -62,6 +63,11 @@ $(BUILD_DIR)/pspcompat_debug.o: src/pspcompat_debug.c
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/pspcompat_lifecycle.o: src/pspcompat_lifecycle.c
+	@mkdir -p $(BUILD_DIR)
+	$(MIPS_CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/pspcompat_ctrl.o: src/pspcompat_ctrl.c \
+                               $(COMMON_INCLUDE)/vitamips/input.h
 	@mkdir -p $(BUILD_DIR)
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
 

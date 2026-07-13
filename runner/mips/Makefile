@@ -14,6 +14,9 @@ SAMPLE_SOURCE = $(SDK_ROOT)/samples/03-timer-probe/main.c
 else ifeq ($(SAMPLE),04-pspsdk-template)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/04-pspsdk-template/main.c
 PSPCOMPAT_LIBS = -lvitamips_pspcompat
+else ifeq ($(SAMPLE),05-controller)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/05-controller/main.c
+PSPCOMPAT_LIBS = -lvitamips_pspcompat
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else

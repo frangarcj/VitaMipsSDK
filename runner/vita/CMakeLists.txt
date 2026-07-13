@@ -55,6 +55,7 @@ add_executable(VitaMipsRunner
   ${SDK_ROOT}/sdk/arm/src/services/clock.c
   ${SDK_ROOT}/sdk/arm/src/services/log.c
   ${SDK_ROOT}/sdk/arm/src/services/display.c
+  ${SDK_ROOT}/sdk/arm/src/services/input.c
   ${SDK_ROOT}/sdk/arm/vita/src/platform.c
   ${SDK_ROOT}/sdk/arm/vita/src/transport.c
   ${vitamips_resources})
