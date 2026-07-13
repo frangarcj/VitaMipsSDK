@@ -1,0 +1,32 @@
+#ifndef VITAMIPS_ARM_SERVICES_MSFS_H
+#define VITAMIPS_ARM_SERVICES_MSFS_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include <vitamips/rpc.h>
+
+typedef struct VitaMipsArmMsfsOps {
+  int (*open)(void *context, const char *relative_path,
+              uint32_t flags, uint32_t mode);
+  int (*close)(void *context, int handle);
+  int (*read)(void *context, int handle, void *buffer, uint32_t size);
+  int (*write)(void *context, int handle, const void *buffer, uint32_t size);
+  int64_t (*lseek)(void *context, int handle, int64_t offset, int whence);
+} VitaMipsArmMsfsOps;
+
+typedef struct VitaMipsArmMsfsService {
+  void *(*map_mips)(void *context, uint32_t address, uint32_t size);
+  void (*prepare_input)(void *context, void *address, uint32_t size);
+  void (*publish_output)(void *context, void *address, uint32_t size);
+  VitaMipsArmMsfsOps ops;
+  void *backend_context;
+} VitaMipsArmMsfsService;
+
+int vitamips_arm_msfs_normalize_path(const char *path, size_t capacity,
+                                     const char **relative_path);
+int vitamips_arm_msfs_handle(void *context,
+                             const VitaMipsKermitRequest *request,
+                             uint64_t *response);
+
+#endif

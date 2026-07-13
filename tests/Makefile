@@ -15,9 +15,10 @@ TIMER_TARGET := $(BUILD_DIR)/test_timer
 MODULE_TARGET := $(BUILD_DIR)/test_module
 INPUT_TARGET := $(BUILD_DIR)/test_input
 DISPLAY_TARGET := $(BUILD_DIR)/test_display
+MSFS_TARGET := $(BUILD_DIR)/test_msfs
 TARGETS := $(RPC_TARGET) $(DISPATCH_TARGET) $(LOG_TARGET) $(MEMORY_TARGET) \
            $(CLOCK_TARGET) $(SERVICE_TARGET) $(TIMER_TARGET) $(MODULE_TARGET) \
-           $(INPUT_TARGET) $(DISPLAY_TARGET)
+           $(INPUT_TARGET) $(DISPLAY_TARGET) $(MSFS_TARGET)
 SOURCE := test_rpc.c
 
 .PHONY: all test clean
@@ -80,6 +81,13 @@ $(DISPLAY_TARGET): test_display.c ../sdk/common/include/vitamips/display.h \
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) $< -o $@
 
+$(MSFS_TARGET): test_msfs.c ../sdk/arm/src/services/msfs.c \
+                ../sdk/arm/include/vitamips/arm/services/msfs.h \
+                ../sdk/common/include/vitamips/msfs.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) -I../sdk/arm/include $(CFLAGS) $(SANITIZERS) \
+		test_msfs.c ../sdk/arm/src/services/msfs.c -o $@
+
 test: $(TARGETS)
 	ASAN_OPTIONS=abort_on_error=1 $(RPC_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(DISPATCH_TARGET)
@@ -91,6 +99,7 @@ test: $(TARGETS)
 	ASAN_OPTIONS=abort_on_error=1 $(MODULE_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(INPUT_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(DISPLAY_TARGET)
+	ASAN_OPTIONS=abort_on_error=1 $(MSFS_TARGET)
 
 clean:
 	rm -rf $(BUILD_DIR)

@@ -1,0 +1,41 @@
+#ifndef VITAMIPS_MSFS_H
+#define VITAMIPS_MSFS_H
+
+#include <stdint.h>
+
+#define VITAMIPS_MSFS_MODE             3u
+#define VITAMIPS_MSFS_CHANNEL          0u
+#define VITAMIPS_MSFS_MAX_TRANSFER     0x4000u
+#define VITAMIPS_MSFS_MAX_PATH         0x4000u
+
+#define VITAMIPS_MSFS_CHSTAT           0xC5Du
+#define VITAMIPS_MSFS_READ             0xC5Eu
+#define VITAMIPS_MSFS_DOPEN            0xC5Fu
+#define VITAMIPS_MSFS_DEVCTL           0xC60u
+#define VITAMIPS_MSFS_RMDIR            0xC61u
+#define VITAMIPS_MSFS_LSEEK            0xC62u
+#define VITAMIPS_MSFS_INIT             0xC63u
+#define VITAMIPS_MSFS_DCLOSE           0xC64u
+#define VITAMIPS_MSFS_DREAD            0xC65u
+#define VITAMIPS_MSFS_MKDIR            0xC66u
+#define VITAMIPS_MSFS_OPEN             0xC67u
+#define VITAMIPS_MSFS_RENAME           0xC68u
+#define VITAMIPS_MSFS_GETSTAT          0xC69u
+#define VITAMIPS_MSFS_WRITE            0xC6Au
+#define VITAMIPS_MSFS_CLOSE            0xC6Bu
+#define VITAMIPS_MSFS_REMOVE           0xC6Cu
+#define VITAMIPS_MSFS_CHDIR            0xC6Du
+#define VITAMIPS_MSFS_EXIT             0xC6Eu
+#define VITAMIPS_MSFS_IOCTL            0xC6Fu
+
+/* PSP open flags used by IoFileMgr and Sony's mode-3 producer. */
+#define VITAMIPS_PSP_O_RDONLY          0x0001u
+#define VITAMIPS_PSP_O_WRONLY          0x0002u
+#define VITAMIPS_PSP_O_RDWR            0x0003u
+#define VITAMIPS_PSP_O_NBLOCK          0x0004u
+#define VITAMIPS_PSP_O_APPEND          0x0100u
+#define VITAMIPS_PSP_O_CREAT           0x0200u
+#define VITAMIPS_PSP_O_TRUNC           0x0400u
+#define VITAMIPS_PSP_O_EXCL            0x0800u
+
+#endif
