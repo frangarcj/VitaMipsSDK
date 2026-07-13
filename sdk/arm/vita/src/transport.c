@@ -21,7 +21,7 @@ static int route_exists(const VitaMipsVitaTransport *transport, uint32_t mode,
 
 static int transport_thread(SceSize argc, void *argument)
 {
-  VitaMipsVitaRoute *route = *(VitaMipsVitaRoute **)argument;
+  VitaMipsVitaRoute *route = argument;
   VitaMipsVitaTransport *transport = route->owner;
   (void)argc;
   while (transport->running)
@@ -133,9 +133,9 @@ int vitamips_vita_transport_start(VitaMipsVitaTransport *transport)
   }
   for (i = 0; i < transport->route_count; i++)
   {
-    VitaMipsVitaRoute *argument = &transport->routes[i];
-    result = sceKernelStartThread(transport->routes[i].thread, sizeof(argument),
-                                  &argument);
+    result = sceKernelStartThread(transport->routes[i].thread,
+                                  sizeof(transport->routes[i]),
+                                  &transport->routes[i]);
     if (result < 0)
     {
       transport->running = 0;
