@@ -57,6 +57,9 @@ int main(void)
   VitaMipsArmService duplicate = {
     "duplicate", 15, 0, 0xe100u, handle, &marker
   };
+  VitaMipsArmService same_route = {
+    "same-route", 15, 0, 0xe101u, handle, &marker
+  };
   VitaMipsArmService other_channel = {
     "other", 15, 1, 0xe100u, handle, &marker
   };
@@ -69,8 +72,11 @@ int main(void)
   assert(registry.count == 0);
   assert(vitamips_arm_service_register(&registry, &first) == 0);
   assert(vitamips_arm_service_register(&registry, &duplicate) == -2);
+  assert(vitamips_arm_service_register(&registry, &same_route) == 0);
   assert(vitamips_arm_service_register(&registry, &other_channel) == 0);
   assert(vitamips_arm_service_find(&registry, 15, 0, 0xe100u) == &first);
+  assert(vitamips_arm_service_find(&registry, 15, 0, 0xe101u) ==
+         &same_route);
   assert(vitamips_arm_service_find(&registry, 15, 1, 0xe100u) ==
          &other_channel);
   assert(vitamips_arm_service_find(&registry, 14, 0, 0xe100u) == 0);

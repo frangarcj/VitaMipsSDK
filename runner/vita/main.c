@@ -35,6 +35,7 @@ typedef struct RunnerBackend {
   int log_line_start;
 } RunnerBackend;
 
+#ifndef VITAMIPS_MSFS_SAMPLE
 static int ping(void *context, const VitaMipsKermitRequest *request,
                 uint64_t *response)
 {
@@ -68,6 +69,7 @@ static int draw(void *context, const int32_t *coords, uint32_t vertex_count,
   (void)context;
   return screen_gxm_draw_list(coords, vertex_count, color);
 }
+#endif
 
 static void log_sink(void *context, const char *data, size_t size)
 {
@@ -106,15 +108,18 @@ int main(void)
     LICENSE_NAME
   };
   VitaMipsVitaTransport transport;
-  VitaMipsArmDisplayService display;
-  VitaMipsArmService ping_service;
-  VitaMipsArmService extra_service;
+#ifdef VITAMIPS_MSFS_SAMPLE
   VitaMipsVitaMsfs msfs;
   VitaMipsArmService msfs_services[5];
   static const uint32_t msfs_commands[5] = {
     VITAMIPS_MSFS_OPEN, VITAMIPS_MSFS_CLOSE, VITAMIPS_MSFS_READ,
     VITAMIPS_MSFS_WRITE, VITAMIPS_MSFS_LSEEK
   };
+#else
+  VitaMipsArmDisplayService display;
+  VitaMipsArmService ping_service;
+  VitaMipsArmService extra_service;
+#endif
   RunnerBackend backend;
   SceCtrlData pad;
   VitaMipsInputData input;
@@ -145,6 +150,7 @@ int main(void)
   reset_arm_metrics(platform.shared);
   backend.platform = &platform;
   backend.log_line_start = 1;
+#ifndef VITAMIPS_MSFS_SAMPLE
   memset(&display, 0, sizeof(display));
   display.shared = platform.shared;
   display.map_mips_address = map_mips;
@@ -154,8 +160,8 @@ int main(void)
   display.backend_context = &backend;
 
   ping_service.name = "kermit.ping";
-  ping_service.mode = 5;
-  ping_service.channel = 1;
+  ping_service.mode = 15;
+  ping_service.channel = 0;
   ping_service.command = VITAMIPS_RPC_PING;
   ping_service.handle = ping;
   ping_service.context = 0;
@@ -166,7 +172,9 @@ int main(void)
   extra_service.command = VITAMIPS_RPC_EXTRA_DRAW;
   extra_service.handle = vitamips_arm_display_handle_extra;
   extra_service.context = &display;
+#endif
 
+#ifdef VITAMIPS_MSFS_SAMPLE
   sceIoMkdir("ux0:data/VitaMips", 0777);
   sceIoMkdir("ux0:data/VitaMips/ms0", 0777);
   result = vitamips_vita_msfs_init(&msfs, &platform,
@@ -189,17 +197,22 @@ int main(void)
       msfs_services[index].context = &msfs.service;
     }
   }
+#endif
 
   vitamips_vita_transport_init(&transport, &platform);
-  result = vitamips_vita_transport_register(&transport, &ping_service);
-  if (result >= 0)
-    result = vitamips_vita_transport_register(&transport, &extra_service);
+#ifdef VITAMIPS_MSFS_SAMPLE
+  result = 0;
   {
     uint32_t index;
     for (index = 0; result >= 0 && index < 5u; index++)
       result = vitamips_vita_transport_register(&transport,
                                                 &msfs_services[index]);
   }
+#else
+  result = vitamips_vita_transport_register(&transport, &ping_service);
+  if (result >= 0)
+    result = vitamips_vita_transport_register(&transport, &extra_service);
+#endif
   if (result >= 0)
     result = vitamips_vita_transport_start(&transport);
   if (result < 0) {
@@ -207,7 +220,9 @@ int main(void)
     vitamips_vita_transport_request_stop(&transport);
     vitamips_vita_platform_stop(&platform);
     vitamips_vita_transport_join(&transport);
+#ifdef VITAMIPS_MSFS_SAMPLE
     vitamips_vita_msfs_finish(&msfs);
+#endif
     screen_gxm_fini();
     vitamips_vita_platform_finish(&platform);
     return result;
@@ -310,7 +325,9 @@ int main(void)
   vitamips_vita_transport_request_stop(&transport);
   vitamips_vita_platform_stop(&platform);
   vitamips_vita_transport_join(&transport);
+#ifdef VITAMIPS_MSFS_SAMPLE
   vitamips_vita_msfs_finish(&msfs);
+#endif
   screen_gxm_fini();
   vitamips_vita_platform_finish(&platform);
   return 0;

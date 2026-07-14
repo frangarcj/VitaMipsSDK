@@ -15,8 +15,7 @@ static void clear_request(volatile VitaMipsKermitRequest *request)
 int main(void)
 {
   volatile VitaMipsKermitRequest *request =
-      (volatile VitaMipsKermitRequest *)(VITAMIPS_REQUEST_BASE +
-                                         VITAMIPS_REQUEST_STRIDE);
+      (volatile VitaMipsKermitRequest *)VITAMIPS_REQUEST_BASE;
   volatile VitaMipsShared *shared = vitamips_mips_shared();
   uint64_t response;
   int announced = 0;
@@ -24,12 +23,15 @@ int main(void)
   for (;;) {
     int result;
     clear_request(request);
-    shared->mips_request[1]++;
+    shared->mips_request[0]++;
     shared->last_error = 5;
-    result = vitamips_kermit_request(5, VITAMIPS_RPC_PING, 1,
+    /* First preserve the proven monolithic path: EXTRA_2 maps to physical
+       channel 0 in Sony's pspemu client.  Audio/channel 1 is a later,
+       independent contract regression. */
+    result = vitamips_kermit_request(15, VITAMIPS_RPC_PING, 0,
                                      request, &response);
     if (result == VITAMIPS_MIPS_OK && response == VITAMIPS_RPC_PING_REPLY) {
-      shared->mips_heartbeat[1]++;
+      shared->mips_heartbeat[0]++;
       if (!announced) {
         static const char pass[] = "Kermit ping PASS\n";
         vitamips_log_write(&shared->log, pass, sizeof(pass) - 1u);

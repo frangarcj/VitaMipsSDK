@@ -69,6 +69,10 @@ if(VITAMIPS_SAMPLE STREQUAL "10-upstream-interrupt")
   target_compile_definitions(VitaMipsRunner PRIVATE
     VITAMIPS_UPSTREAM_INTERRUPT_SAMPLE=1)
 endif()
+if(VITAMIPS_SAMPLE STREQUAL "08-msfs")
+  target_compile_definitions(VitaMipsRunner PRIVATE
+    VITAMIPS_MSFS_SAMPLE=1)
+endif()
 
 target_link_libraries(VitaMipsRunner
   SceCompat_stub
