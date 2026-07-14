@@ -19,8 +19,15 @@ typedef struct VitaMipsCommandSlot {
 
 typedef struct VitaMipsResponseSlot {
   uint64_t value;
-  uint32_t unused[6];
+  int32_t semaphore_id;
+  int32_t unknown_0c;
+  uint32_t response_addr;
+  uint32_t padding_14;
+  uint64_t unknown_18;
 } VitaMipsResponseSlot;
+
+_Static_assert(sizeof(VitaMipsResponseSlot) == 0x20,
+               "Kermit response slot ABI");
 
 static volatile VitaMipsShared *g_shared =
     (volatile VitaMipsShared *)VITAMIPS_SHARED_ADDR;
@@ -129,10 +136,17 @@ void mips_interrupt_dispatch(void)
     handle_virtual_interrupts((uint16_t)(bits >> 16));
   for (i = 0; i < VITAMIPS_NUM_CHANNELS; i++) {
     if (bits & (1u << (i + 7u))) {
+      volatile uint64_t *target =
+          (volatile uint64_t *)(uintptr_t)responses[i].response_addr;
       g_response_value[i] = responses[i].value;
+      if (target)
+        *target = responses[i].value;
       g_response_ready[i] = 1;
       g_shared->dbg_response_seen[i]++;
-      raise_compat_interrupt(1u << (i + 7u), 0);
+      g_trace->reserved++;
+      /* Sony re-raises this bit only after sceKernelSignalSema succeeds.
+         Bare-metal has no response semaphore: the volatile ready flag is the
+         wakeup, so acknowledging here would echo the response IRQ forever. */
     }
   }
 }
@@ -241,7 +255,7 @@ int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
   request_bit = vitamips_kermit_request_bit(channel);
   g_response_ready[channel] = 0;
   request->command = command;
-  request->response_addr = (uint32_t)request;
+  request->response_addr = (uint32_t)response;
   commands[channel].command = (mode << 16) | (uint16_t)command;
   commands[channel].request = (uint32_t)request;
   g_trace->mode_command = commands[channel].command;

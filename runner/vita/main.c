@@ -313,7 +313,7 @@ int main(void)
   {
     sceClibPrintf("[VitaMips] runner stopping: stage=%d arm=%d "
                   "ch0=%u/%u/%u/%u ch1=%u/%u/%u/%u "
-                  "irq=%u pending=%08x\n",
+                  "irq=%u pending=%08x seen=%u/%u/%u\n",
                   platform.shared->last_error, platform.shared->arm_ready,
                   platform.shared->mips_request[0],
                   platform.shared->mips_heartbeat[0],
@@ -324,19 +324,22 @@ int main(void)
                   platform.shared->wk_requests[1],
                   platform.shared->wk_getreq_fail[1],
                   platform.shared->interrupt_count,
-                  platform.shared->dbg_last_pending);
+                  platform.shared->dbg_last_pending,
+                  platform.shared->dbg_response_seen[0],
+                  platform.shared->dbg_response_seen[1],
+                  platform.shared->dbg_response_seen[2]);
     if (kermit_trace &&
         kermit_trace->magic == VITAMIPS_KERMIT_TRACE_MAGIC) {
       sceClibPrintf("[VitaMips] Kermit trace: seq=%u phase=%u "
                     "slot=%08x/%08x bit=%08x bus=%08x/%08x/%08x "
-                    "raise=%08x/%08x/%08x timeout=%u response=%u\n",
+                    "raise=%08x/%08x/%08x timeout=%u response=%u isr=%u\n",
                     kermit_trace->sequence, kermit_trace->phase,
                     kermit_trace->mode_command, kermit_trace->request_addr,
                     kermit_trace->request_bit, kermit_trace->bus_before,
                     kermit_trace->bus_command_after, kermit_trace->bus_after,
                     kermit_trace->raise_before, kermit_trace->raise_cleared,
                     kermit_trace->raise_set, kermit_trace->timeouts,
-                    kermit_trace->responses);
+                    kermit_trace->responses, kermit_trace->reserved);
     }
   }
   vitamips_vita_transport_request_stop(&transport);
