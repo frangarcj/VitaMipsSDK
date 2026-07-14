@@ -72,8 +72,10 @@ changing PSPSDK semantics.
 
 Filesystem follows Sony rather than EXTRA: `kermit_msfs` mode 3 carries the
 `C5D..C6F` operation family to a Vita I/O worker. VitaMips keeps those command
-layouts and confines `ms0:` below an application-owned root. See
-`kermit-msfs.md`.
+layouts and confines `ms0:` below an application-owned root. An explicit
+ARM-owned trusted policy may expose native Vita device paths to trusted MIPS
+applications; it is disabled by default and never changes `ms0:` semantics.
+See `kermit-msfs.md`.
 
 ## Lifecycle order
 

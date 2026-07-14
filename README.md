@@ -54,6 +54,17 @@ VITAMIPS_SAMPLE=07-vita-native-display ./build.sh
 VITAMIPS_SAMPLE=08-msfs ./build.sh
 ```
 
+MSFS is confined to `ux0:data/VitaMips/ms0` by default. A trusted application
+may deliberately expose native Vita paths to MIPS code:
+
+```sh
+VITAMIPS_SAMPLE=08-msfs VITAMIPS_MSFS_TRUSTED=1 ./build.sh
+VITAMIPS_MSFS_TRUSTED=1 ./deploy.sh 08-msfs
+```
+
+This removes the VitaMips root restriction, not Vita kernel permissions. The
+runner prints a warning whenever the trusted policy is present.
+
 Hardware deployment takes a sample name and enforces a stop/teardown delay:
 
 ```sh

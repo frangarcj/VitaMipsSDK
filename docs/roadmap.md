@@ -95,6 +95,10 @@ selección viven en `docs/scecompat-contracts.md`.
       comandos `C5D..C6F`.
 - [x] Implementar el core ARM testeable para `open/close/read/write/lseek`.
 - [x] Confinar rutas `ms0:` y rechazar prefijos Vita, `..`, `.` y backslashes.
+- [x] Añadir una política ARM `TRUSTED_NATIVE` opt-in para aplicaciones que
+      necesiten rutas Vita absolutas; `ms0:` conserva su raíz y el traversal
+      continúa prohibido. La variante avisa al arrancar y no elude permisos del
+      kernel Vita.
 - [x] Añadir backend Vita con handles opacos y raíz
       `ux0:data/VitaMips/ms0`.
 - [x] Añadir cliente MIPS compartido y conectar Newlib.
@@ -104,12 +108,14 @@ selección viven en `docs/scecompat-contracts.md`.
       devctl/ioctl e init/exit.
 - [x] Añadir `sceIoOpen/Close/Read/Write/Lseek` con los tipos y declaraciones
       de PSPSDK sobre el mismo cliente, sin enlazar stubs de syscalls PSP.
-- [x] Validar `08-msfs` en Vita: `open/write/lseek/read/close` completan cinco
-      requests, el contenido vuelve intacto y el sample emite
+- [x] Validar `08-msfs` en Vita: el contenido vuelve intacto y el sample emite
       `[MIPS] MSFS round trip PASS`. El primer intento demostró que el buffer de
       pila MIPS conservaba datos cacheados; el cliente usa ahora un bounce de
       CDRAM alineado y su alias KSEG1 uncached, sin invalidar líneas parciales
-      pertenecientes a la pila activa.
+      pertenecientes a la pila activa. La regresión ampliada escribe y lee
+      16.641 bytes en dos chunks, mezcla Newlib con `sceIo*` y completa 9/9
+      requests sin timeout. En trusted usa una ruta nativa fuera de la raíz
+      `ms0` virtual.
 - [x] Añadir `09-kermit-basic`: ping constante y marcador PASS utilizable como
       test de humo, sin depender de EXTRA, MSFS ni GXM. Tras corregir la
       evidencia histórica, el bring-up usa primero el camino realmente probado
@@ -396,12 +402,12 @@ Hecho cuando: Allegrex lee input real sin un RPC síncrono por frame.
 - [x] Implementar handles ARM seguros y tabla de descriptores MIPS.
 - [x] Implementar `sceIoOpen/Read/Write/Lseek/Close`; `08-msfs` escribe el
       archivo con Newlib y lo abre, posiciona, lee y cierra con `sceIo*`. La
-      prueba Vita completa siete requests/respuestas sin timeout.
+      regresión multichunk completa nueve requests/respuestas sin timeout.
 - [x] Traducir una raíz `ms0:/` configurable a almacenamiento Vita.
 - [x] Conectar hooks Newlib `open/read/write/lseek/close` al mismo servicio.
-- [ ] Completar buffers compartidos y chunks grandes: el subset actual ya usa
-      un bounce uncached de `0x4000`, pero falta iterar transferencias mayores
-      que un chunk Sony.
+- [x] Completar buffers compartidos y chunks grandes: bounce uncached de
+      `0x4000` y bucle productor MIPS hasta short read/write, EOF o error,
+      siguiendo la ubicación de la lógica observada en `kermit_msfs`.
 - [x] Validar paths, tamaños, ownership y errores del subset actual.
 - [x] Añadir filesystem falso host para tests offline.
 

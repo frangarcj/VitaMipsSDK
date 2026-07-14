@@ -3,15 +3,16 @@
 VitaMips uses one 64-byte-aligned `0x4000` bounce buffer in payload BSS through
 its uncached KSEG1 alias. Paths and write data are copied into it before the
 mode-3 request; read data is copied back after the response. This avoids
-invalidating partial cache lines belonging to the active MIPS stack. Transfers
-larger than one Sony-sized chunk remain a client-loop task.
+invalidating partial cache lines belonging to the active MIPS stack. Public
+reads and writes larger than one Sony-sized chunk are split into repeated
+requests by the MIPS client.
 
 The producer reverse confirms that this loop belongs on MIPS. The `C5E` read
 path in Sony's text repeatedly submits mode-3 requests, advances the caller
 buffer and accumulates the result until a short read, EOF or error. It also
 splits the leading unaligned cache-line fragment from the aligned body. The
-VitaMips bounce buffer removes that cache-line hazard, but must still reproduce
-the repeated-request semantics for public reads larger than `0x4000`.
+VitaMips bounce buffer removes that cache-line hazard while preserving the
+repeated-request semantics for public transfers larger than `0x4000`.
 
 The filesystem boundary is not a VitaMips-specific RPC. Sony's
 `kermit_msfs.elf` registers the PSP `ms0:` device and sends its operations over
@@ -62,11 +63,17 @@ and directory entries at `0x160`.
 
 ## VitaMips policy
 
-VitaMips will reproduce mode 3 and these command numbers. `sceIo*` compatibility
-and Newlib hooks will call one MIPS client, while one ARM provider translates
-`ms0:/` beneath a configured Vita root. Paths must remain inside that root;
-absolute Vita paths, extra device prefixes, backslashes and `..` components are
-rejected before calling Vita I/O.
+VitaMips reproduces mode 3 and these command numbers. `sceIo*` compatibility
+and Newlib hooks call one MIPS client, while one ARM provider translates
+`ms0:/` beneath a configured Vita root. The default `CONFINED` policy rejects
+absolute Vita paths, extra device prefixes, backslashes and `..` components.
+
+An explicit ARM-owned `TRUSTED_NATIVE` policy additionally accepts native Vita
+paths such as `ux0:data/roms/game.bin`. It still rejects traversal and malformed
+device paths, and `ms0:` remains mapped below its configured root. This bypasses
+only VitaMips' logical filesystem root; it does not bypass Vita kernel or mount
+permissions. The sample runner enables it only when built with
+`VITAMIPS_MSFS_TRUSTED=1` and prints a warning at startup.
 
 The compatibility library exports the PSPSDK-declared `sceIoOpen`,
 `sceIoClose`, `sceIoRead`, `sceIoWrite` and `sceIoLseek` symbols as a thin
