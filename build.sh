@@ -13,7 +13,11 @@ esac
 
 make -C "$ROOT" test mips
 make -C "$ROOT/tools/pcbctool" clean all
-make -C "$ROOT/runner/mips" clean all SAMPLE="$SAMPLE"
+make -C "$ROOT/runner/mips" clean SAMPLE="$SAMPLE"
+if [ "$SAMPLE" = 09-kermit-basic ]; then
+  make -C "$ROOT/runner/mips" check-kermit-codegen SAMPLE="$SAMPLE"
+fi
+make -C "$ROOT/runner/mips" all SAMPLE="$SAMPLE"
 PAYLOAD="$ROOT/runner/mips/payload.bin"
 PAYLOAD_SIZE=$(wc -c < "$PAYLOAD" | tr -d ' ')
 if [ "$PAYLOAD_SIZE" -gt 1048576 ]; then

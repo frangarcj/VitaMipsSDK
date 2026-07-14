@@ -60,6 +60,10 @@ Hardware deployment takes a sample name and enforces a stop/teardown delay:
 ./deploy.sh 05-controller
 ```
 
+`09-kermit-basic` is the transport smoke test. Its build also disassembles the
+linked MIPS payload and rejects a regression that removes the Sony-shaped
+out-of-line `BC300050` interrupt edge verified on hardware.
+
 No PSP kernel libraries are part of the MIPS runtime. New ARM services are
 registered by `(mode, channel, command)` and do not modify the Kermit transport.
 

@@ -4,6 +4,9 @@ TARGET = payload
 OBJS = start.o main.o
 SDK_ROOT = ../..
 SAMPLE ?= triangle
+PSP_OBJDUMP ?= psp-objdump
+
+.PHONY: check-kermit-codegen
 
 ifeq ($(SAMPLE),01-hello-libc)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/01-hello-libc/main.c
@@ -48,6 +51,20 @@ start.o: $(SDK_ROOT)/sdk/mips/crt/start.S
 
 main.o: $(SAMPLE_SOURCE)
 	$(CC) $(CFLAGS) -c $< -o $@
+
+# The hardware accepts the Sony-shaped out-of-line BC300050 edge and rejected
+# an otherwise equivalent generation after GCC inlined it.  Check the linked
+# payload, not merely the C attribute, so every deploy of the smoke test keeps
+# the code shape that was verified on a real Vita.
+check-kermit-codegen: payload.elf
+	@$(PSP_OBJDUMP) -dr $< | \
+		sed -n '/<vitamips_kermit_request>:/,/^$$/p' | \
+		grep -Eq 'jal[[:space:]].*<raise_compat_interrupt>'
+	@$(PSP_OBJDUMP) -dr $< | \
+		sed -n '/<raise_compat_interrupt>:/,/^$$/p' | grep -q 'mfic'
+	@$(PSP_OBJDUMP) -dr $< | \
+		sed -n '/<raise_compat_interrupt>:/,/^$$/p' | grep -q 'mtic'
+	@echo "ok: Sony-shaped Kermit IRQ call boundary"
 
 PSPSDK = $(shell psp-config --pspsdk-path)
 include build.mak
