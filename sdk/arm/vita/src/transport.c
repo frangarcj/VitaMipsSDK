@@ -5,8 +5,11 @@
 
 #include <vitamips/arm/vita/transport.h>
 
-/* Exported by SceCompat but omitted from the public VitaSDK header. */
-int sceCompatReturnValueEx(int channel, const uint64_t *value);
+/* Exported by SceCompat but omitted from the public VitaSDK header. Reversed
+   wrapper ABI: r0=channel, r1=8-byte return descriptor, r2:r3=uint64 result. */
+int sceCompatReturnValueEx(int channel,
+                           const VitaMipsKermitReturnParam *parameter,
+                           uint64_t value);
 
 typedef struct VitaMipsVitaThreadArg {
   VitaMipsVitaTransport *transport;
@@ -39,6 +42,7 @@ static int transport_thread(SceSize argc, void *argument)
     VitaMipsKermitRequest *request;
     const VitaMipsArmService *service;
     enum VitaMipsDispatchResult dispatch;
+    VitaMipsKermitReturnParam return_parameter;
     uint64_t response = UINT64_MAX;
     int result;
     if (token < 0)
@@ -52,6 +56,8 @@ static int transport_thread(SceSize argc, void *argument)
     request = vitamips_vita_map_token(transport->platform, token);
     if (request)
       vitamips_vita_cache_invalidate(request, sizeof(*request));
+    return_parameter.semaphore_id = request ? request->semaphore_id : -1;
+    return_parameter.response_addr = request ? request->response_addr : 0;
     service = request ? vitamips_arm_service_find(&transport->registry, mode,
                                                   channel, request->command)
                       : 0;
@@ -73,7 +79,7 @@ static int transport_thread(SceSize argc, void *argument)
       vitamips_arm_dispatcher_complete(&transport->dispatcher, mode, channel,
                                        response);
     }
-    result = sceCompatReturnValueEx(channel, &response);
+    result = sceCompatReturnValueEx(channel, &return_parameter, response);
     if (transport->platform->shared)
     {
       if (result >= 0)

@@ -95,6 +95,9 @@ static void test_wire_layout(void)
   CHECK(offsetof(VitaMipsKermitRequest, semaphore_id) == 0x04u);
   CHECK(offsetof(VitaMipsKermitRequest, response_addr) == 0x08u);
   CHECK(offsetof(VitaMipsKermitRequest, args) == 0x10u);
+  CHECK(sizeof(VitaMipsKermitReturnParam) == 0x08u);
+  CHECK(offsetof(VitaMipsKermitReturnParam, semaphore_id) == 0x00u);
+  CHECK(offsetof(VitaMipsKermitReturnParam, response_addr) == 0x04u);
   CHECK(sizeof(VitaMipsExtraDraw) == 0x40u);
   CHECK(offsetof(VitaMipsExtraDraw, coords) == 0x10u);
   CHECK(sizeof(VitaMipsKermitTrace) == 0x40u);
@@ -106,6 +109,8 @@ static void test_wire_layout(void)
   CHECK(offsetof(VitaMipsShared, log) + sizeof(VitaMipsLogRing) <= 0x100u);
 
   CHECK(sizeof(SceKermitRequest) == 0x80u);
+  CHECK(sizeof(SceKermitReturnParam) == 0x08u);
+  CHECK(sizeof(VitaMipsKermitReturnParam) == sizeof(SceKermitReturnParam));
   CHECK(sizeof(SceKermitCommandSlot) == 0x08u);
   CHECK(sizeof(SceKermitResponseSlot) == 0x20u);
   CHECK(offsetof(SceCompatSharedSram, command) == 0x800u);

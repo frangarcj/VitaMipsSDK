@@ -261,6 +261,7 @@ int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
   completion = g_shared->dbg_response_seen[channel];
   g_response_target[channel] = response;
   request->command = command;
+  request->semaphore_id = -1;
   request->response_addr = (uint32_t)response;
   commands[channel].command = (mode << 16) | (uint16_t)command;
   commands[channel].request = (uint32_t)request;

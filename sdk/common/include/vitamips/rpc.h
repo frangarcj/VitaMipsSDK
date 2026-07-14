@@ -97,6 +97,13 @@ typedef struct VitaMipsKermitRequest {
   uint64_t args[14];
 } VitaMipsKermitRequest;
 
+/* Second argument of sceCompatReturnValueEx. The 64-bit result is a separate
+   third argument; it is not embedded in this descriptor. */
+typedef struct VitaMipsKermitReturnParam {
+  int32_t semaphore_id;
+  uint32_t response_addr;
+} VitaMipsKermitReturnParam;
+
 typedef struct VitaMipsExtraDraw {
   uint32_t magic;
   uint16_t version;
@@ -109,6 +116,8 @@ typedef struct VitaMipsExtraDraw {
 
 _Static_assert(sizeof(VitaMipsKermitRequest) == 0x80,
                "Kermit request must be 0x80 bytes");
+_Static_assert(sizeof(VitaMipsKermitReturnParam) == 0x08,
+               "Kermit return descriptor must be 8 bytes");
 _Static_assert(sizeof(VitaMipsExtraDraw) == 0x40,
                "EXTRA draw packet must be 0x40 bytes");
 _Static_assert(sizeof(VitaMipsKermitTrace) == 0x40,
