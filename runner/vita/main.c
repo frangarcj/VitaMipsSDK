@@ -1,3 +1,4 @@
+#include <psp2/compat.h>
 #include <psp2/ctrl.h>
 #include <psp2/display.h>
 #include <psp2/io/stat.h>
@@ -212,6 +213,13 @@ int main(void)
     return result;
   }
   platform.shared->arm_ready = 1;
+#ifdef VITAMIPS_UPSTREAM_INTERRUPT_SAMPLE
+  /* Exact direction exercised by the upstream VitaMips sample: ARM raises
+     virtual interrupt 1 and bare-metal MIPS handles it. Keep this separate
+     from Kermit request/response so a broken direction cannot mask the other. */
+  result = sceCompatInterrupt(1);
+  sceClibPrintf("[VitaMips] upstream sceCompatInterrupt(1): %d\n", result);
+#endif
   memset(&pad, 0, sizeof(pad));
   sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
   sceCtrlPeekBufferPositive(0, &pad, 1);

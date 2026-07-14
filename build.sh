@@ -7,7 +7,7 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 SAMPLE=${VITAMIPS_SAMPLE:-triangle}
 case "$SAMPLE" in
-  triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller|06-display-vblank|07-vita-native-display|08-msfs|09-kermit-basic) ;;
+  triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller|06-display-vblank|07-vita-native-display|08-msfs|09-kermit-basic|10-upstream-interrupt) ;;
   *) echo "Unknown VITAMIPS_SAMPLE=$SAMPLE" >&2; exit 2 ;;
 esac
 
@@ -23,7 +23,7 @@ fi
 "$ROOT/tools/pcbctool/pcbctool" -e "$PAYLOAD"
 cp "$PAYLOAD" "$ROOT/runner/vita/res/payload.bin"
 cmake -S "$ROOT/runner/vita" -B "$ROOT/build/vita" \
-  -DCMAKE_BUILD_TYPE=Release
+  -DCMAKE_BUILD_TYPE=Release -DVITAMIPS_SAMPLE="$SAMPLE"
 cmake --build "$ROOT/build/vita" --parallel
 mkdir -p "$ROOT/dist"
 case "$SAMPLE" in
@@ -37,6 +37,7 @@ case "$SAMPLE" in
   07-vita-native-display) NAME=VitaMips-vita-native-display ;;
   08-msfs) NAME=VitaMips-msfs ;;
   09-kermit-basic) NAME=VitaMips-kermit-basic ;;
+  10-upstream-interrupt) NAME=VitaMips-upstream-interrupt ;;
 esac
 cp "$ROOT/build/vita/VitaMips.vpk" "$ROOT/dist/$NAME.vpk"
 shasum -a 256 "$ROOT/dist/$NAME.vpk" > "$ROOT/dist/$NAME.vpk.sha256"

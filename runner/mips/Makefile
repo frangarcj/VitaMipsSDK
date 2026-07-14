@@ -27,6 +27,8 @@ else ifeq ($(SAMPLE),08-msfs)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/08-msfs/main.c
 else ifeq ($(SAMPLE),09-kermit-basic)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/09-kermit-basic/main.c
+else ifeq ($(SAMPLE),10-upstream-interrupt)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/10-upstream-interrupt/main.c
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else

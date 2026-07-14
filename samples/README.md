@@ -28,3 +28,12 @@ regression is retained for the SceCompat-backed implementation.
 `06-display-vblank` initializes the PSPSDK debug framebuffer, waits for three
 real Vita display VBlank pulses through the MIPS `sceDisplay` compatibility
 layer, and prints the observed counter delta both on screen and to the ARM log.
+
+`09-kermit-basic` isolates the MIPS-to-ARM direction: it publishes one constant
+mode-5/channel-1 request and requires `sceCompatWaitAndGetRequest` plus
+`sceCompatReturnValueEx` to complete the round trip.
+
+`10-upstream-interrupt` isolates the direction proven by the original
+TheOfficialFloW/VitaMips sample. The ARM calls `sceCompatInterrupt(1)` only
+after the MIPS has installed its virtual handler; the MIPS must report
+`upstream interrupt PASS`. It deliberately does not claim to test Kermit RPC.

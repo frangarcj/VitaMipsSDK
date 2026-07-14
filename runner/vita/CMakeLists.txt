@@ -12,6 +12,8 @@ endif()
 project(VitaMipsRunner C)
 include("${VITASDK}/share/vita.cmake" REQUIRED)
 
+set(VITAMIPS_SAMPLE "triangle" CACHE STRING "MIPS sample packaged by runner")
+
 set(VITA_APP_NAME "VitaMips")
 set(VITA_TITLEID "VITAMIPS0")
 set(SDK_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
@@ -62,6 +64,11 @@ add_executable(VitaMipsRunner
   ${SDK_ROOT}/sdk/arm/vita/src/transport.c
   ${SDK_ROOT}/sdk/arm/vita/src/msfs.c
   ${vitamips_resources})
+
+if(VITAMIPS_SAMPLE STREQUAL "10-upstream-interrupt")
+  target_compile_definitions(VitaMipsRunner PRIVATE
+    VITAMIPS_UPSTREAM_INTERRUPT_SAMPLE=1)
+endif()
 
 target_link_libraries(VitaMipsRunner
   SceCompat_stub
