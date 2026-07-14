@@ -37,3 +37,5 @@ mode-5/channel-1 request and requires `sceCompatWaitAndGetRequest` plus
 TheOfficialFloW/VitaMips sample. The ARM calls `sceCompatInterrupt(1)` only
 after the MIPS has installed its virtual handler; the MIPS must report
 `upstream interrupt PASS`. It deliberately does not claim to test Kermit RPC.
+Like every SDK sample, it relies on the CRT to initialize the runtime before
+`main()`; application code must not call `vitamips_mips_init()` a second time.

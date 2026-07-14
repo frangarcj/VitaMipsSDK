@@ -23,6 +23,8 @@ typedef struct VitaMipsMipsConfig {
   uint32_t timeout_spins;
 } VitaMipsMipsConfig;
 
+/* Called once by the VitaMips CRT before constructors and main(). Applications
+   linked with sdk/mips/crt/start.S must not initialize the runtime again. */
 int vitamips_mips_init(const VitaMipsMipsConfig *config);
 void vitamips_mips_exit(int status) __attribute__((noreturn));
 volatile VitaMipsShared *vitamips_mips_shared(void);

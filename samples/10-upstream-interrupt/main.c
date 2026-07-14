@@ -15,7 +15,6 @@ int main(void)
   volatile VitaMipsShared *shared;
   uint32_t spin;
 
-  vitamips_mips_init(0);
   shared = vitamips_mips_shared();
   if (vitamips_register_virtual_interrupt(1, upstream_interrupt) !=
       VITAMIPS_MIPS_OK)
