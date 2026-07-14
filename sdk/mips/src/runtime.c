@@ -59,6 +59,25 @@ void vitamips_cache_writeback_all(void)
     .word 0x00000000; .word 0x0000000F; .word 0x00000000;" ::: "memory");
 }
 
+/* sceKernelL1DcacheWritebackInvalidateRange for the normal (< 64 KiB) case,
+   reproduced from sysmem/start.S. Kermit flushes only its aligned request,
+   never the whole cache, before publishing the mailbox edge. */
+static void cache_writeback_invalidate_range(const void *address,
+                                             uint32_t size)
+{
+  uintptr_t current;
+  uintptr_t end;
+  if (size == 0u)
+    return;
+  current = (uintptr_t)address & ~(uintptr_t)63u;
+  end = ((uintptr_t)address + size + 63u) & ~(uintptr_t)63u;
+  do {
+    __asm__ volatile ("cache 0x1b, 0(%0)" :: "r"(current) : "memory");
+    current += 64u;
+  } while (current != end);
+  __asm__ volatile ("sync" ::: "memory");
+}
+
 static uint32_t suspend_interrupts(void)
 {
   uint32_t state;
@@ -271,7 +290,7 @@ int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
   g_trace->request_addr = commands[channel].request;
   g_trace->request_bit = request_bit;
   g_trace->phase = VITAMIPS_KERMIT_TRACE_SLOT_READY;
-  vitamips_cache_writeback_all();
+  cache_writeback_invalidate_range((const void *)request, sizeof(*request));
   g_trace->phase = VITAMIPS_KERMIT_TRACE_WAIT_BUS;
   wait_compat_ready(g_trace);
   g_response_armed[channel] = 1u;
