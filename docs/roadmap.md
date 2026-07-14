@@ -102,7 +102,8 @@ selección viven en `docs/scecompat-contracts.md`.
 - [x] Build offline y tests ASan/UBSan.
 - [ ] Recuperar y añadir `getstat/chstat`, directorios, rename/remove/chdir,
       devctl/ioctl e init/exit.
-- [ ] Añadir la superficie `sceIo*` de PSPSDK sobre el mismo cliente.
+- [x] Añadir `sceIoOpen/Close/Read/Write/Lseek` con los tipos y declaraciones
+      de PSPSDK sobre el mismo cliente, sin enlazar stubs de syscalls PSP.
 - [x] Validar `08-msfs` en Vita: `open/write/lseek/read/close` completan cinco
       requests, el contenido vuelve intacto y el sample emite
       `[MIPS] MSFS round trip PASS`. El primer intento demostró que el buffer de
@@ -393,7 +394,9 @@ Hecho cuando: Allegrex lee input real sin un RPC síncrono por frame.
 - [x] Implementar proveedor ARM MSFS con raíz confinada y handles opacos.
 - [x] Implementar cliente MIPS del contrato Sony de modo 3.
 - [x] Implementar handles ARM seguros y tabla de descriptores MIPS.
-- [ ] Implementar `sceIoOpen/Read/Write/Lseek/Close`.
+- [x] Implementar `sceIoOpen/Read/Write/Lseek/Close`; `08-msfs` escribe el
+      archivo con Newlib y lo abre, posiciona, lee y cierra con `sceIo*`. La
+      prueba Vita completa siete requests/respuestas sin timeout.
 - [x] Traducir una raíz `ms0:/` configurable a almacenamiento Vita.
 - [x] Conectar hooks Newlib `open/read/write/lseek/close` al mismo servicio.
 - [ ] Completar buffers compartidos y chunks grandes: el subset actual ya usa
@@ -403,6 +406,8 @@ Hecho cuando: Allegrex lee input real sin un RPC síncrono por frame.
 - [x] Añadir filesystem falso host para tests offline.
 
 Hecho cuando: el mismo archivo puede abrirse con `sceIo*` y con `fopen/fread`.
+La interoperabilidad del núcleo ya está probada con `open/write` y
+`sceIoOpen/Lseek/Read/Close`; falta añadir y probar la capa stdio de Newlib.
 
 ## Fase 6 — Sample `05-wavegen`
 

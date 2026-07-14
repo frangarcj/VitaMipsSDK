@@ -6,6 +6,13 @@ mode-3 request; read data is copied back after the response. This avoids
 invalidating partial cache lines belonging to the active MIPS stack. Transfers
 larger than one Sony-sized chunk remain a client-loop task.
 
+The producer reverse confirms that this loop belongs on MIPS. The `C5E` read
+path in Sony's text repeatedly submits mode-3 requests, advances the caller
+buffer and accumulates the result until a short read, EOF or error. It also
+splits the leading unaligned cache-line fragment from the aligned body. The
+VitaMips bounce buffer removes that cache-line hazard, but must still reproduce
+the repeated-request semantics for public reads larger than `0x4000`.
+
 The filesystem boundary is not a VitaMips-specific RPC. Sony's
 `kermit_msfs.elf` registers the PSP `ms0:` device and sends its operations over
 Kermit mode 3/channel 0. `kermit_flashfs.elf` uses the same operation worker on
@@ -60,6 +67,11 @@ and Newlib hooks will call one MIPS client, while one ARM provider translates
 `ms0:/` beneath a configured Vita root. Paths must remain inside that root;
 absolute Vita paths, extra device prefixes, backslashes and `..` components are
 rejected before calling Vita I/O.
+
+The compatibility library exports the PSPSDK-declared `sceIoOpen`,
+`sceIoClose`, `sceIoRead`, `sceIoWrite` and `sceIoLseek` symbols as a thin
+surface over that same client. Newlib and `sceIo*` therefore share handles and
+wire semantics rather than maintaining separate filesystem stacks.
 
 Handles remain opaque across the boundary. The ARM provider owns a bounded
 handle table rather than exposing arbitrary Vita descriptors. Synchronous I/O
