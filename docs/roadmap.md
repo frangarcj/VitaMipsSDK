@@ -106,8 +106,11 @@ selección viven en `docs/scecompat-contracts.md`.
 - [x] Build offline y tests ASan/UBSan.
 - [x] Añadir `mkdir/rmdir/rename/remove` de extremo a extremo con los comandos
       Sony `C61/C66/C68/C6C` y símbolos declarados por PSPSDK.
-- [ ] Recuperar y añadir `getstat/chstat`, directorios, `chdir`, devctl/ioctl e
-      init/exit.
+- [x] Añadir `getstat C69` con ABI wire `0x58`, `sceIoGetstat` y `stat()` de
+      Newlib; modo y tamaño verificados en Vita.
+- [x] Añadir `dopen/dread/dclose C5F/C65/C64` con dirent wire `0x160`, handles
+      tipados y neutralización del puntero privado ARM.
+- [ ] Recuperar y añadir `chstat`, `chdir`, devctl/ioctl e init/exit.
 - [x] Añadir `sceIoOpen/Close/Read/Write/Lseek` con los tipos y declaraciones
       de PSPSDK sobre el mismo cliente, sin enlazar stubs de syscalls PSP.
 - [x] Validar `08-msfs` en Vita: el contenido vuelve intacto y el sample emite
@@ -117,8 +120,8 @@ selección viven en `docs/scecompat-contracts.md`.
       pertenecientes a la pila activa. La regresión ampliada escribe y lee
       16.641 bytes en dos chunks, mezcla Newlib con `sceIo*` y completa 9/9
       requests sin timeout. En trusted usa una ruta nativa fuera de la raíz
-      `ms0` virtual. La regresión stdio/path ampliada completa 35/35 requests,
-      sin bad ni timeout, y limpia archivo y directorio al terminar.
+      `ms0` virtual. La regresión stdio/path/stat/directorio completa 41/41
+      requests, sin bad ni timeout, y limpia archivo y directorio al terminar.
 - [x] Añadir `09-kermit-basic`: ping constante y marcador PASS utilizable como
       test de humo, sin depender de EXTRA, MSFS ni GXM. Tras corregir la
       evidencia histórica, el bring-up usa primero el camino realmente probado

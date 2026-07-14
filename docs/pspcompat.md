@@ -33,6 +33,8 @@ when compatibility requires it.
 | `sceCtrlReadBufferPositive` | adapted | Waits for a new mailbox timestamp; no MIPS→ARM RPC |
 | `sceIoOpen/Close/Read/Write/Lseek` | compatible synchronous subset | Sony mode-3 MSFS with opaque Vita-owned handles |
 | `sceIoMkdir/Rmdir/Rename/Remove` | compatible synchronous subset | Sony command IDs with confined or trusted ARM path policy |
+| `sceIoGetstat` | compatible synchronous subset | Explicit 0x58 wire stat converted between Vita and PSP types |
+| `sceIoDopen/Dread/Dclose` | compatible synchronous subset | 0x160 wire dirent; native ARM private pointer is never exposed |
 
 Delay currently busy-waits on the ARM monotonic snapshot because Allegrex has
 no scheduler and its hardware timers remain stopped. It blocks the sole MIPS
@@ -64,9 +66,11 @@ and `fclose` reach the same primitive client as `sceIo*`. The hardware
 regression creates a directory, writes and reads 16,641 bytes through multiple
 `0x4000` requests, renames and removes the file, then removes the directory.
 
-The missing surface is explicit: metadata/stat conversion, directory streams,
-relative-current-directory semantics, device/ioctl commands and asynchronous
-I/O are not exported yet. See `kermit-msfs.md`.
+The missing surface is explicit: `chstat`, relative-current-directory
+semantics, device/ioctl commands and asynchronous I/O are not exported yet.
+Path-based Newlib `stat()` is implemented; faithful `_fstat(fd)` still needs a
+handle-identity design because Sony's `C69` command addresses a path. See
+`kermit-msfs.md`.
 
 ## Display and debug screen
 

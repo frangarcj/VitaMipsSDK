@@ -36,6 +36,8 @@ path/buffer operations cross Kermit. ARM owns Vita descriptors behind opaque
 handles and confines `ms0:` to `ux0:data/VitaMips/ms0`. `fopen/fwrite/fread`
 and `fclose` have completed a multichunk hardware round-trip.
 
-The bring-up error adapter currently maps remote negative results coarsely to
-`EIO`/`EBADF`. Exact PSP-to-Newlib error translation and `_fstat` require the
-remaining `getstat` wire structure.
+Path-based `stat()` uses the recovered `C69` command and converts its explicit
+`0x58` wire structure to Newlib mode and size. The bring-up error adapter still
+maps remote negative results coarsely to `EIO`/`EBADF`/`ENOENT`; timestamps,
+exact PSP-to-Newlib error translation and faithful `_fstat(fd)` remain. `C69`
+addresses a path, so `_fstat` cannot simply forward an opaque handle.

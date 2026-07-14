@@ -77,9 +77,17 @@ permissions. The sample runner enables it only when built with
 
 The compatibility library exports the PSPSDK-declared `sceIoOpen`,
 `sceIoClose`, `sceIoRead`, `sceIoWrite`, `sceIoLseek`, `sceIoMkdir`,
-`sceIoRmdir`, `sceIoRename` and `sceIoRemove` symbols as a thin surface over
-that same client. Newlib and `sceIo*` therefore share handles and wire
-semantics rather than maintaining separate filesystem stacks.
+`sceIoRmdir`, `sceIoRename`, `sceIoRemove`, `sceIoGetstat`, `sceIoDopen`,
+`sceIoDread` and `sceIoDclose` symbols as a thin surface over that same client.
+Newlib and `sceIo*` therefore share handles and wire semantics rather than
+maintaining separate filesystem stacks.
+
+`C69` publishes an explicit `0x58` stat wire object. The fields match the
+observed PSP/Vita layout, but both endpoints copy them explicitly instead of
+sharing native structs. `C65` similarly publishes a `0x160` directory entry;
+the ARM-only `d_private` pointer is replaced with zero before MIPS sees it.
+File and directory handles carry distinct backend types so `Close` and
+`Dclose` cannot be interchanged accidentally.
 
 Handles remain opaque across the boundary. The ARM provider owns a bounded
 handle table rather than exposing arbitrary Vita descriptors. Synchronous I/O
