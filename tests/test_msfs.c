@@ -7,6 +7,7 @@
 
 static unsigned char memory[0x10000];
 static char last_path[64];
+static char second_path[64];
 static uint32_t last_flags;
 static int invalidates;
 static int publishes;
@@ -76,6 +77,37 @@ static int64_t backend_lseek(void *context, int handle, int64_t offset,
   return handle == 7 && whence == 2 ? offset + 100 : -9;
 }
 
+static int backend_mkdir(void *context, const char *path, uint32_t mode)
+{
+  (void)context;
+  strcpy(last_path, path);
+  last_flags = mode;
+  return 0;
+}
+
+static int backend_rmdir(void *context, const char *path)
+{
+  (void)context;
+  strcpy(last_path, path);
+  return 0;
+}
+
+static int backend_rename(void *context, const char *old_path,
+                          const char *new_path)
+{
+  (void)context;
+  strcpy(last_path, old_path);
+  strcpy(second_path, new_path);
+  return 0;
+}
+
+static int backend_remove(void *context, const char *path)
+{
+  (void)context;
+  strcpy(last_path, path);
+  return 0;
+}
+
 int main(void)
 {
   VitaMipsArmMsfsService service;
@@ -91,6 +123,10 @@ int main(void)
   service.ops.read = backend_read;
   service.ops.write = backend_write;
   service.ops.lseek = backend_lseek;
+  service.ops.mkdir = backend_mkdir;
+  service.ops.rmdir = backend_rmdir;
+  service.ops.rename = backend_rename;
+  service.ops.remove = backend_remove;
 
   CHECK(vitamips_arm_msfs_normalize_path("ms0:/games/demo.bin", 32,
                                          &relative) == 0);
@@ -159,7 +195,40 @@ int main(void)
   CHECK(vitamips_arm_msfs_handle(&service, &request, &response) == 0);
   CHECK((int64_t)response == 96);
 
+  strcpy((char *)memory + 0x300, "ms0:/work");
+  request.command = VITAMIPS_MSFS_MKDIR;
+  request.args[0] = 0x300;
+  request.args[1] = 0777;
+  CHECK(vitamips_arm_msfs_handle(&service, &request, &response) == 0);
+  CHECK((int64_t)response == 0);
+  CHECK(strcmp(last_path, "work") == 0);
+  CHECK(last_flags == 0777);
+
+  strcpy((char *)memory + 0x300, "ms0:/work/old.bin");
+  strcpy((char *)memory + 0x400, "ms0:/work/new.bin");
+  request.command = VITAMIPS_MSFS_RENAME;
+  request.args[0] = 0x300;
+  request.args[1] = 0x400;
+  CHECK(vitamips_arm_msfs_handle(&service, &request, &response) == 0);
+  CHECK((int64_t)response == 0);
+  CHECK(strcmp(last_path, "work/old.bin") == 0);
+  CHECK(strcmp(second_path, "work/new.bin") == 0);
+
+  request.command = VITAMIPS_MSFS_REMOVE;
+  request.args[0] = 0x400;
+  CHECK(vitamips_arm_msfs_handle(&service, &request, &response) == 0);
+  CHECK((int64_t)response == 0);
+  CHECK(strcmp(last_path, "work/new.bin") == 0);
+
+  request.command = VITAMIPS_MSFS_RMDIR;
+  request.args[0] = 0x300;
+  strcpy((char *)memory + 0x300, "ms0:/work");
+  CHECK(vitamips_arm_msfs_handle(&service, &request, &response) == 0);
+  CHECK((int64_t)response == 0);
+  CHECK(strcmp(last_path, "work") == 0);
+
   request.command = VITAMIPS_MSFS_CLOSE;
+  request.args[0] = 7;
   CHECK(vitamips_arm_msfs_handle(&service, &request, &response) == 0);
   CHECK((int64_t)response == 0);
   CHECK(invalidates >= 2);

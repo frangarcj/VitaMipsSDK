@@ -1,4 +1,5 @@
 #include <psp2/io/fcntl.h>
+#include <psp2/io/stat.h>
 
 #include <stdio.h>
 #include <string.h>
@@ -59,6 +60,17 @@ static int native_handle(VitaMipsVitaMsfs *msfs, int handle)
   return msfs->handles[index].fd;
 }
 
+static int make_vita_path(VitaMipsVitaMsfs *msfs, const char *backend_path,
+                          char *path, size_t capacity)
+{
+  int length;
+  if (strchr(backend_path, ':'))
+    length = snprintf(path, capacity, "%s", backend_path);
+  else
+    length = snprintf(path, capacity, "%s/%s", msfs->root, backend_path);
+  return length < 0 || (size_t)length >= capacity ? -36 : 0;
+}
+
 static int msfs_open(void *context, const char *relative_path,
                      uint32_t flags, uint32_t mode)
 {
@@ -67,14 +79,9 @@ static int msfs_open(void *context, const char *relative_path,
   SceUID fd;
   uint32_t index;
   int translated = vita_flags(flags);
-  int length;
   if (translated < 0)
     return translated;
-  if (strchr(relative_path, ':'))
-    length = snprintf(path, sizeof(path), "%s", relative_path);
-  else
-    length = snprintf(path, sizeof(path), "%s/%s", msfs->root, relative_path);
-  if (length < 0 || (size_t)length >= sizeof(path))
+  if (make_vita_path(msfs, relative_path, path, sizeof(path)) < 0)
     return -36;
   fd = sceIoOpen(path, translated, (SceMode)mode);
   if (fd < 0)
@@ -121,6 +128,44 @@ static int64_t msfs_lseek(void *context, int handle, int64_t offset, int whence)
   return fd < 0 ? fd : sceIoLseek(fd, offset, whence);
 }
 
+static int msfs_mkdir(void *context, const char *backend_path, uint32_t mode)
+{
+  VitaMipsVitaMsfs *msfs = backend(context);
+  char path[512];
+  int result = make_vita_path(msfs, backend_path, path, sizeof(path));
+  return result < 0 ? result : sceIoMkdir(path, (SceMode)mode);
+}
+
+static int msfs_rmdir(void *context, const char *backend_path)
+{
+  VitaMipsVitaMsfs *msfs = backend(context);
+  char path[512];
+  int result = make_vita_path(msfs, backend_path, path, sizeof(path));
+  return result < 0 ? result : sceIoRmdir(path);
+}
+
+static int msfs_rename(void *context, const char *old_backend_path,
+                       const char *new_backend_path)
+{
+  VitaMipsVitaMsfs *msfs = backend(context);
+  char old_path[512];
+  char new_path[512];
+  int result = make_vita_path(msfs, old_backend_path, old_path,
+                              sizeof(old_path));
+  if (result < 0)
+    return result;
+  result = make_vita_path(msfs, new_backend_path, new_path, sizeof(new_path));
+  return result < 0 ? result : sceIoRename(old_path, new_path);
+}
+
+static int msfs_remove(void *context, const char *backend_path)
+{
+  VitaMipsVitaMsfs *msfs = backend(context);
+  char path[512];
+  int result = make_vita_path(msfs, backend_path, path, sizeof(path));
+  return result < 0 ? result : sceIoRemove(path);
+}
+
 int vitamips_vita_msfs_init(VitaMipsVitaMsfs *msfs,
                             VitaMipsVitaPlatform *platform,
                             const char *root)
@@ -149,6 +194,10 @@ int vitamips_vita_msfs_init_with_policy(
   msfs->service.ops.read = msfs_read;
   msfs->service.ops.write = msfs_write;
   msfs->service.ops.lseek = msfs_lseek;
+  msfs->service.ops.mkdir = msfs_mkdir;
+  msfs->service.ops.rmdir = msfs_rmdir;
+  msfs->service.ops.rename = msfs_rename;
+  msfs->service.ops.remove = msfs_remove;
   msfs->service.backend_context = msfs;
   return 0;
 }

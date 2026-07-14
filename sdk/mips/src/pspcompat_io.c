@@ -28,3 +28,23 @@ SceOff sceIoLseek(SceUID fd, SceOff offset, int whence)
 {
   return (SceOff)vitamips_msfs_lseek((int)fd, (int64_t)offset, whence);
 }
+
+int sceIoMkdir(const char *dir, SceMode mode)
+{
+  return vitamips_msfs_mkdir(dir, (uint32_t)mode);
+}
+
+int sceIoRmdir(const char *path)
+{
+  return vitamips_msfs_rmdir(path);
+}
+
+int sceIoRename(const char *oldname, const char *newname)
+{
+  return vitamips_msfs_rename(oldname, newname);
+}
+
+int sceIoRemove(const char *file)
+{
+  return vitamips_msfs_remove(file);
+}

@@ -176,6 +176,40 @@ int vitamips_arm_msfs_handle(void *context,
     return finish(response, service->ops.lseek(
         service->backend_context, (int32_t)request->args[0],
         (int64_t)request->args[1], (int32_t)request->args[2]));
+  case VITAMIPS_MSFS_MKDIR: {
+    const char *path;
+    if (!service->ops.mkdir ||
+        map_path(service, (uint32_t)request->args[0], &path) < 0)
+      return finish(response, service->ops.mkdir ? MSFS_EINVAL : MSFS_ENOSYS);
+    return finish(response, service->ops.mkdir(
+        service->backend_context, path, (uint32_t)request->args[1]));
+  }
+  case VITAMIPS_MSFS_RMDIR: {
+    const char *path;
+    if (!service->ops.rmdir ||
+        map_path(service, (uint32_t)request->args[0], &path) < 0)
+      return finish(response, service->ops.rmdir ? MSFS_EINVAL : MSFS_ENOSYS);
+    return finish(response, service->ops.rmdir(service->backend_context,
+                                               path));
+  }
+  case VITAMIPS_MSFS_RENAME: {
+    const char *old_path;
+    const char *new_path;
+    if (!service->ops.rename ||
+        map_path(service, (uint32_t)request->args[0], &old_path) < 0 ||
+        map_path(service, (uint32_t)request->args[1], &new_path) < 0)
+      return finish(response, service->ops.rename ? MSFS_EINVAL : MSFS_ENOSYS);
+    return finish(response, service->ops.rename(
+        service->backend_context, old_path, new_path));
+  }
+  case VITAMIPS_MSFS_REMOVE: {
+    const char *path;
+    if (!service->ops.remove ||
+        map_path(service, (uint32_t)request->args[0], &path) < 0)
+      return finish(response, service->ops.remove ? MSFS_EINVAL : MSFS_ENOSYS);
+    return finish(response, service->ops.remove(service->backend_context,
+                                                path));
+  }
   default:
     return finish(response, MSFS_ENOSYS);
   }

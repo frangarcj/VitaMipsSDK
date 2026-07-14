@@ -18,6 +18,10 @@ typedef struct VitaMipsArmMsfsOps {
   int (*read)(void *context, int handle, void *buffer, uint32_t size);
   int (*write)(void *context, int handle, const void *buffer, uint32_t size);
   int64_t (*lseek)(void *context, int handle, int64_t offset, int whence);
+  int (*mkdir)(void *context, const char *path, uint32_t mode);
+  int (*rmdir)(void *context, const char *path);
+  int (*rename)(void *context, const char *old_path, const char *new_path);
+  int (*remove)(void *context, const char *path);
 } VitaMipsArmMsfsOps;
 
 typedef struct VitaMipsArmMsfsService {

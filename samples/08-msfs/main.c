@@ -1,8 +1,6 @@
-#include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include <unistd.h>
 
 #include <pspiofilemgr.h>
 
@@ -10,9 +8,13 @@
 
 #define TEST_SIZE (VITAMIPS_MSFS_MAX_TRANSFER + 257u)
 #ifdef VITAMIPS_MSFS_TRUSTED
-#define TEST_PATH "ux0:data/VitaMips/trusted-msfs.bin"
+#define TEST_DIR "ux0:data/VitaMips/trusted-msfs-test"
+#define TEST_PATH TEST_DIR "/original.bin"
+#define TEST_RENAMED_PATH TEST_DIR "/renamed.bin"
 #else
-#define TEST_PATH "ms0:/vitamips.txt"
+#define TEST_DIR "ms0:/vitamips-test"
+#define TEST_PATH TEST_DIR "/original.bin"
+#define TEST_RENAMED_PATH TEST_DIR "/renamed.bin"
 #endif
 
 int main(void)
@@ -20,43 +22,73 @@ int main(void)
   static unsigned char source[TEST_SIZE];
   static unsigned char buffer[TEST_SIZE];
   uint32_t index;
-  int fd;
+  FILE *stream;
   SceUID psp_fd;
-  int written;
+  size_t written;
+  size_t stdio_read_count;
   int read_count;
   int close_result;
+  int read_close_result;
+  int stdio_match;
   int psp_close_result;
+  int mkdir_result;
+  int rename_result;
+  int remove_result;
+  int rmdir_result;
   SceOff position;
 
   for (index = 0; index < TEST_SIZE; index++)
     source[index] = (unsigned char)(index * 37u + 11u);
 
-  fd = open(TEST_PATH, O_CREAT | O_TRUNC | O_RDWR, 0666);
-  if (fd < 0) {
-    printf("MSFS open failed: %d\n", fd);
+  (void)sceIoRemove(TEST_PATH);
+  (void)sceIoRemove(TEST_RENAMED_PATH);
+  (void)sceIoRmdir(TEST_DIR);
+  mkdir_result = sceIoMkdir(TEST_DIR, 0777);
+
+  stream = fopen(TEST_PATH, "wb");
+  if (!stream) {
+    printf("MSFS fopen write failed\n");
     for (;;) { }
   }
-  written = write(fd, source, sizeof(source));
-  close_result = close(fd);
+  written = fwrite(source, 1, sizeof(source), stream);
+  close_result = fclose(stream);
 
-  psp_fd = sceIoOpen(TEST_PATH, PSP_O_RDONLY, 0);
+  rename_result = sceIoRename(TEST_PATH, TEST_RENAMED_PATH);
+
+  stream = fopen(TEST_RENAMED_PATH, "rb");
+  if (!stream) {
+    printf("MSFS fopen read failed\n");
+    for (;;) { }
+  }
+  stdio_read_count = fread(buffer, 1, sizeof(buffer), stream);
+  read_close_result = fclose(stream);
+  stdio_match = stdio_read_count == sizeof(source) &&
+                memcmp(buffer, source, sizeof(source)) == 0;
+  memset(buffer, 0, sizeof(buffer));
+
+  psp_fd = sceIoOpen(TEST_RENAMED_PATH, PSP_O_RDONLY, 0);
   position = psp_fd >= 0 ? sceIoLseek(psp_fd, 0, PSP_SEEK_SET) : -1;
   read_count = position == 0
                    ? sceIoRead(psp_fd, buffer, sizeof(buffer))
                    : -1;
   psp_close_result = psp_fd >= 0 ? sceIoClose(psp_fd) : -1;
+  remove_result = sceIoRemove(TEST_RENAMED_PATH);
+  rmdir_result = sceIoRmdir(TEST_DIR);
 
-  if (written == (int)sizeof(source) &&
+  if (mkdir_result == 0 && written == sizeof(source) &&
+      close_result == 0 && rename_result == 0 &&
+      stdio_match && read_close_result == 0 &&
       read_count == (int)sizeof(source) &&
       memcmp(buffer, source, sizeof(source)) == 0 &&
-      close_result == 0 && psp_close_result == 0) {
-    printf("MSFS round trip PASS: %u bytes across 0x4000 chunks\n",
+      psp_close_result == 0 && remove_result == 0 && rmdir_result == 0) {
+    printf("MSFS round trip PASS: %u bytes, stdio/sceIo/path ops\n",
            (unsigned)sizeof(source));
   } else {
-    printf("MSFS I/O failed: write=%d read=%d close=%d pspfd=%d pos=%lld "
-           "pspclose=%d\n",
-           written, read_count, close_result, (int)psp_fd,
-           (long long)position, psp_close_result);
+    printf("MSFS I/O failed: mkdir=%d write=%u close=%d rename=%d "
+           "fread=%u fclose=%d read=%d pspclose=%d remove=%d rmdir=%d\n",
+           mkdir_result, (unsigned)written, close_result, rename_result,
+           (unsigned)stdio_read_count, read_close_result, read_count,
+           psp_close_result, remove_result, rmdir_result);
   }
   for (;;) { }
   return 0;
