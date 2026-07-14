@@ -83,34 +83,63 @@ int vitamips_msfs_close(int handle)
 
 int vitamips_msfs_read(int handle, void *buffer, uint32_t size)
 {
-  int result;
+  uint8_t *output = buffer;
+  uint32_t total = 0;
   if (!buffer && size)
     return -22;
-  if (size > VITAMIPS_MSFS_MAX_TRANSFER)
-    size = VITAMIPS_MSFS_MAX_TRANSFER;
-  clear_request();
-  request->args[0] = (uint32_t)handle;
-  request->args[1] = (uint32_t)(uintptr_t)bounce_buffer();
-  request->args[2] = size;
-  result = (int)call(VITAMIPS_MSFS_READ);
-  if (result > 0 && (uint32_t)result <= size)
-    copy_from_bounce(buffer, (uint32_t)result);
-  return result;
+  if (size > 0x7fffffffu)
+    return -22;
+  while (total < size) {
+    uint32_t chunk = size - total;
+    int result;
+    if (chunk > VITAMIPS_MSFS_MAX_TRANSFER)
+      chunk = VITAMIPS_MSFS_MAX_TRANSFER;
+    clear_request();
+    request->args[0] = (uint32_t)handle;
+    request->args[1] = (uint32_t)(uintptr_t)bounce_buffer();
+    request->args[2] = chunk;
+    result = (int)call(VITAMIPS_MSFS_READ);
+    if (result < 0)
+      return result;
+    if ((uint32_t)result > chunk)
+      return -5;
+    if (result > 0)
+      copy_from_bounce(output + total, (uint32_t)result);
+    total += (uint32_t)result;
+    if ((uint32_t)result < chunk)
+      break;
+  }
+  return (int)total;
 }
 
 int vitamips_msfs_write(int handle, const void *buffer, uint32_t size)
 {
+  const uint8_t *input = buffer;
+  uint32_t total = 0;
   if (!buffer && size)
     return -22;
-  if (size > VITAMIPS_MSFS_MAX_TRANSFER)
-    size = VITAMIPS_MSFS_MAX_TRANSFER;
-  if (size)
-    copy_to_bounce(buffer, size);
-  clear_request();
-  request->args[0] = (uint32_t)handle;
-  request->args[1] = (uint32_t)(uintptr_t)bounce_buffer();
-  request->args[2] = size;
-  return (int)call(VITAMIPS_MSFS_WRITE);
+  if (size > 0x7fffffffu)
+    return -22;
+  while (total < size) {
+    uint32_t chunk = size - total;
+    int result;
+    if (chunk > VITAMIPS_MSFS_MAX_TRANSFER)
+      chunk = VITAMIPS_MSFS_MAX_TRANSFER;
+    copy_to_bounce(input + total, chunk);
+    clear_request();
+    request->args[0] = (uint32_t)handle;
+    request->args[1] = (uint32_t)(uintptr_t)bounce_buffer();
+    request->args[2] = chunk;
+    result = (int)call(VITAMIPS_MSFS_WRITE);
+    if (result < 0)
+      return result;
+    if ((uint32_t)result > chunk)
+      return -5;
+    total += (uint32_t)result;
+    if ((uint32_t)result < chunk)
+      break;
+  }
+  return (int)total;
 }
 
 int64_t vitamips_msfs_lseek(int handle, int64_t offset, int whence)

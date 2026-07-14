@@ -1,14 +1,20 @@
 #include <fcntl.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
 #include <pspiofilemgr.h>
 
+#include <vitamips/msfs.h>
+
+#define TEST_SIZE (VITAMIPS_MSFS_MAX_TRANSFER + 257u)
+
 int main(void)
 {
-  static const char message[] = "VitaMips mode-3 MSFS\n";
-  char buffer[sizeof(message)];
+  static unsigned char source[TEST_SIZE];
+  static unsigned char buffer[TEST_SIZE];
+  uint32_t index;
   int fd;
   SceUID psp_fd;
   int written;
@@ -17,27 +23,30 @@ int main(void)
   int psp_close_result;
   SceOff position;
 
+  for (index = 0; index < TEST_SIZE; index++)
+    source[index] = (unsigned char)(index * 37u + 11u);
+
   fd = open("ms0:/vitamips.txt", O_CREAT | O_TRUNC | O_RDWR, 0666);
   if (fd < 0) {
     printf("MSFS open failed: %d\n", fd);
     for (;;) { }
   }
-  written = write(fd, message, sizeof(message) - 1u);
+  written = write(fd, source, sizeof(source));
   close_result = close(fd);
 
   psp_fd = sceIoOpen("ms0:/vitamips.txt", PSP_O_RDONLY, 0);
   position = psp_fd >= 0 ? sceIoLseek(psp_fd, 0, PSP_SEEK_SET) : -1;
   read_count = position == 0
-                   ? sceIoRead(psp_fd, buffer, sizeof(buffer) - 1u)
+                   ? sceIoRead(psp_fd, buffer, sizeof(buffer))
                    : -1;
   psp_close_result = psp_fd >= 0 ? sceIoClose(psp_fd) : -1;
 
-  if (written == (int)sizeof(message) - 1 &&
-      read_count == (int)sizeof(message) - 1 &&
-      memcmp(buffer, message, sizeof(message) - 1u) == 0 &&
+  if (written == (int)sizeof(source) &&
+      read_count == (int)sizeof(source) &&
+      memcmp(buffer, source, sizeof(source)) == 0 &&
       close_result == 0 && psp_close_result == 0) {
-    buffer[read_count] = 0;
-    printf("MSFS round trip PASS: %s", buffer);
+    printf("MSFS round trip PASS: %u bytes across 0x4000 chunks\n",
+           (unsigned)sizeof(source));
   } else {
     printf("MSFS I/O failed: write=%d read=%d close=%d pspfd=%d pos=%lld "
            "pspclose=%d\n",
