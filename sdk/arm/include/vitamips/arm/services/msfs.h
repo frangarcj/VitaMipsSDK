@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include <vitamips/rpc.h>
+#include <vitamips/msfs.h>
 
 typedef enum VitaMipsArmMsfsPathPolicy {
   VITAMIPS_ARM_MSFS_CONFINED = 0,
@@ -22,6 +23,7 @@ typedef struct VitaMipsArmMsfsOps {
   int (*rmdir)(void *context, const char *path);
   int (*rename)(void *context, const char *old_path, const char *new_path);
   int (*remove)(void *context, const char *path);
+  int (*getstat)(void *context, const char *path, VitaMipsMsfsStat *stat);
 } VitaMipsArmMsfsOps;
 
 typedef struct VitaMipsArmMsfsService {

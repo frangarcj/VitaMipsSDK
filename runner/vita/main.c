@@ -110,11 +110,12 @@ int main(void)
   VitaMipsVitaTransport transport;
 #ifdef VITAMIPS_MSFS_SAMPLE
   VitaMipsVitaMsfs msfs;
-  VitaMipsArmService msfs_services[9];
-  static const uint32_t msfs_commands[9] = {
+  VitaMipsArmService msfs_services[10];
+  static const uint32_t msfs_commands[10] = {
     VITAMIPS_MSFS_OPEN, VITAMIPS_MSFS_CLOSE, VITAMIPS_MSFS_READ,
     VITAMIPS_MSFS_WRITE, VITAMIPS_MSFS_LSEEK, VITAMIPS_MSFS_MKDIR,
-    VITAMIPS_MSFS_RMDIR, VITAMIPS_MSFS_RENAME, VITAMIPS_MSFS_REMOVE
+    VITAMIPS_MSFS_RMDIR, VITAMIPS_MSFS_RENAME, VITAMIPS_MSFS_REMOVE,
+    VITAMIPS_MSFS_GETSTAT
   };
 #else
   VitaMipsArmDisplayService display;
@@ -200,7 +201,7 @@ int main(void)
   }
   {
     uint32_t index;
-    for (index = 0; index < 9u; index++) {
+    for (index = 0; index < 10u; index++) {
       msfs_services[index].name = "msfs";
       msfs_services[index].mode = VITAMIPS_MSFS_MODE;
       msfs_services[index].channel = VITAMIPS_MSFS_CHANNEL;
@@ -216,7 +217,7 @@ int main(void)
   result = 0;
   {
     uint32_t index;
-    for (index = 0; result >= 0 && index < 9u; index++)
+    for (index = 0; result >= 0 && index < 10u; index++)
       result = vitamips_vita_transport_register(&transport,
                                                 &msfs_services[index]);
   }

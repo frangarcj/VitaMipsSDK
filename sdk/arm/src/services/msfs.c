@@ -210,6 +210,23 @@ int vitamips_arm_msfs_handle(void *context,
     return finish(response, service->ops.remove(service->backend_context,
                                                 path));
   }
+  case VITAMIPS_MSFS_GETSTAT: {
+    const char *path;
+    VitaMipsMsfsStat *stat;
+    if (!service->ops.getstat ||
+        map_path(service, (uint32_t)request->args[0], &path) < 0)
+      return finish(response, service->ops.getstat ? MSFS_EINVAL : MSFS_ENOSYS);
+    if (!service->map_mips)
+      return finish(response, MSFS_EINVAL);
+    stat = service->map_mips(service->backend_context,
+                             (uint32_t)request->args[1], sizeof(*stat));
+    if (!stat)
+      return finish(response, MSFS_EINVAL);
+    result = service->ops.getstat(service->backend_context, path, stat);
+    if (result >= 0 && service->publish_output)
+      service->publish_output(service->backend_context, stat, sizeof(*stat));
+    return finish(response, result);
+  }
   default:
     return finish(response, MSFS_ENOSYS);
   }

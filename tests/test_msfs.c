@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -108,6 +109,22 @@ static int backend_remove(void *context, const char *path)
   return 0;
 }
 
+static int backend_getstat(void *context, const char *path,
+                           VitaMipsMsfsStat *stat)
+{
+  (void)context;
+  strcpy(last_path, path);
+  memset(stat, 0, sizeof(*stat));
+  stat->mode = VITAMIPS_PSP_S_IFREG | 0644u;
+  stat->attr = 0x20u;
+  stat->size = 0x123456789ll;
+  stat->mtime.year = 2026;
+  stat->mtime.month = 7;
+  stat->mtime.day = 14;
+  stat->private_data[5] = 0xfeedbeefu;
+  return 0;
+}
+
 int main(void)
 {
   VitaMipsArmMsfsService service;
@@ -127,6 +144,13 @@ int main(void)
   service.ops.rmdir = backend_rmdir;
   service.ops.rename = backend_rename;
   service.ops.remove = backend_remove;
+  service.ops.getstat = backend_getstat;
+
+  CHECK(sizeof(VitaMipsMsfsDateTime) == 0x10u);
+  CHECK(sizeof(VitaMipsMsfsStat) == 0x58u);
+  CHECK(offsetof(VitaMipsMsfsStat, size) == 0x08u);
+  CHECK(offsetof(VitaMipsMsfsStat, ctime) == 0x10u);
+  CHECK(offsetof(VitaMipsMsfsStat, private_data) == 0x40u);
 
   CHECK(vitamips_arm_msfs_normalize_path("ms0:/games/demo.bin", 32,
                                          &relative) == 0);
@@ -202,6 +226,24 @@ int main(void)
   CHECK(vitamips_arm_msfs_handle(&service, &request, &response) == 0);
   CHECK((int64_t)response == 0);
   CHECK(strcmp(last_path, "work") == 0);
+
+  strcpy((char *)memory + 0x300, "ms0:/work/new.bin");
+  memset(memory + 0x500, 0xa5, sizeof(VitaMipsMsfsStat));
+  request.command = VITAMIPS_MSFS_GETSTAT;
+  request.args[0] = 0x300;
+  request.args[1] = 0x500;
+  CHECK(vitamips_arm_msfs_handle(&service, &request, &response) == 0);
+  CHECK((int64_t)response == 0);
+  CHECK(strcmp(last_path, "work/new.bin") == 0);
+  {
+    const VitaMipsMsfsStat *stat =
+        (const VitaMipsMsfsStat *)(memory + 0x500);
+    CHECK(stat->mode == (VITAMIPS_PSP_S_IFREG | 0644u));
+    CHECK(stat->size == 0x123456789ll);
+    CHECK(stat->mtime.year == 2026u);
+    CHECK(stat->private_data[5] == 0xfeedbeefu);
+  }
+  CHECK(publishes == 2);
   CHECK(last_flags == 0777);
 
   strcpy((char *)memory + 0x300, "ms0:/work/old.bin");

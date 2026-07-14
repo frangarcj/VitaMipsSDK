@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include <pspiofilemgr.h>
 
@@ -24,6 +25,8 @@ int main(void)
   uint32_t index;
   FILE *stream;
   SceUID psp_fd;
+  SceIoStat psp_stat;
+  struct stat libc_stat;
   size_t written;
   size_t stdio_read_count;
   int read_count;
@@ -33,6 +36,8 @@ int main(void)
   int psp_close_result;
   int mkdir_result;
   int rename_result;
+  int getstat_result;
+  int stat_result;
   int remove_result;
   int rmdir_result;
   SceOff position;
@@ -54,6 +59,10 @@ int main(void)
   close_result = fclose(stream);
 
   rename_result = sceIoRename(TEST_PATH, TEST_RENAMED_PATH);
+  memset(&psp_stat, 0, sizeof(psp_stat));
+  memset(&libc_stat, 0, sizeof(libc_stat));
+  getstat_result = sceIoGetstat(TEST_RENAMED_PATH, &psp_stat);
+  stat_result = stat(TEST_RENAMED_PATH, &libc_stat);
 
   stream = fopen(TEST_RENAMED_PATH, "rb");
   if (!stream) {
@@ -77,6 +86,10 @@ int main(void)
 
   if (mkdir_result == 0 && written == sizeof(source) &&
       close_result == 0 && rename_result == 0 &&
+      getstat_result == 0 && psp_stat.st_size == (SceOff)sizeof(source) &&
+      FIO_S_ISREG(psp_stat.st_mode) && stat_result == 0 &&
+      libc_stat.st_size == (off_t)sizeof(source) &&
+      S_ISREG(libc_stat.st_mode) &&
       stdio_match && read_close_result == 0 &&
       read_count == (int)sizeof(source) &&
       memcmp(buffer, source, sizeof(source)) == 0 &&
@@ -85,8 +98,11 @@ int main(void)
            (unsigned)sizeof(source));
   } else {
     printf("MSFS I/O failed: mkdir=%d write=%u close=%d rename=%d "
-           "fread=%u fclose=%d read=%d pspclose=%d remove=%d rmdir=%d\n",
+           "getstat=%d/%lld stat=%d/%lld fread=%u fclose=%d read=%d "
+           "pspclose=%d remove=%d rmdir=%d\n",
            mkdir_result, (unsigned)written, close_result, rename_result,
+           getstat_result, (long long)psp_stat.st_size,
+           stat_result, (long long)libc_stat.st_size,
            (unsigned)stdio_read_count, read_close_result, read_count,
            psp_close_result, remove_result, rmdir_result);
   }

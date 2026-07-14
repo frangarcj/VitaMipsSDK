@@ -7,6 +7,32 @@
 #define VITAMIPS_MSFS_CHANNEL          0u
 #define VITAMIPS_MSFS_MAX_TRANSFER     0x4000u
 #define VITAMIPS_MSFS_MAX_PATH         0x4000u
+#define VITAMIPS_MSFS_STAT_SIZE        0x58u
+
+typedef struct VitaMipsMsfsDateTime {
+  uint16_t year;
+  uint16_t month;
+  uint16_t day;
+  uint16_t hour;
+  uint16_t minute;
+  uint16_t second;
+  uint32_t microsecond;
+} VitaMipsMsfsDateTime;
+
+typedef struct VitaMipsMsfsStat {
+  uint32_t mode;
+  uint32_t attr;
+  int64_t size;
+  VitaMipsMsfsDateTime ctime;
+  VitaMipsMsfsDateTime atime;
+  VitaMipsMsfsDateTime mtime;
+  uint32_t private_data[6];
+} VitaMipsMsfsStat;
+
+_Static_assert(sizeof(VitaMipsMsfsDateTime) == 0x10,
+               "MSFS datetime wire size");
+_Static_assert(sizeof(VitaMipsMsfsStat) == VITAMIPS_MSFS_STAT_SIZE,
+               "MSFS stat wire size");
 
 #define VITAMIPS_MSFS_CHSTAT           0xC5Du
 #define VITAMIPS_MSFS_READ             0xC5Eu
@@ -37,5 +63,10 @@
 #define VITAMIPS_PSP_O_CREAT           0x0200u
 #define VITAMIPS_PSP_O_TRUNC           0x0400u
 #define VITAMIPS_PSP_O_EXCL            0x0800u
+
+#define VITAMIPS_PSP_S_IFMT            0xF000u
+#define VITAMIPS_PSP_S_IFDIR           0x1000u
+#define VITAMIPS_PSP_S_IFREG           0x2000u
+#define VITAMIPS_PSP_S_IFLNK           0x4000u
 
 #endif

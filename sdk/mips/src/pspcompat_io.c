@@ -48,3 +48,36 @@ int sceIoRemove(const char *file)
 {
   return vitamips_msfs_remove(file);
 }
+
+static void copy_psp_datetime(ScePspDateTime *output,
+                              const VitaMipsMsfsDateTime *input)
+{
+  output->year = input->year;
+  output->month = input->month;
+  output->day = input->day;
+  output->hour = input->hour;
+  output->minute = input->minute;
+  output->second = input->second;
+  output->microsecond = input->microsecond;
+}
+
+int sceIoGetstat(const char *file, SceIoStat *stat)
+{
+  VitaMipsMsfsStat wire;
+  uint32_t index;
+  int result;
+  if (!stat)
+    return -22;
+  result = vitamips_msfs_getstat(file, &wire);
+  if (result < 0)
+    return result;
+  stat->st_mode = (SceMode)wire.mode;
+  stat->st_attr = wire.attr;
+  stat->st_size = (SceOff)wire.size;
+  copy_psp_datetime(&stat->sce_st_ctime, &wire.ctime);
+  copy_psp_datetime(&stat->sce_st_atime, &wire.atime);
+  copy_psp_datetime(&stat->sce_st_mtime, &wire.mtime);
+  for (index = 0; index < 6u; index++)
+    stat->st_private[index] = wire.private_data[index];
+  return result;
+}

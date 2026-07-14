@@ -26,14 +26,20 @@ static void copy_to_bounce(const void *source, uint32_t size)
   __asm__ volatile ("sync" ::: "memory");
 }
 
-static void copy_from_bounce(void *destination, uint32_t size)
+static void copy_from_bounce_at(void *destination, uint32_t size,
+                                uint32_t bounce_index)
 {
   uint8_t *output = destination;
-  volatile const uint8_t *input = bounce_buffer(0);
+  volatile const uint8_t *input = bounce_buffer(bounce_index);
   uint32_t index;
   __asm__ volatile ("sync" ::: "memory");
   for (index = 0; index < size; index++)
     output[index] = input[index];
+}
+
+static void copy_from_bounce(void *destination, uint32_t size)
+{
+  copy_from_bounce_at(destination, size, 0);
 }
 
 static void clear_request(void)
@@ -210,4 +216,28 @@ int vitamips_msfs_rename(const char *old_path, const char *new_path)
 int vitamips_msfs_remove(const char *path)
 {
   return path_call(path, VITAMIPS_MSFS_REMOVE);
+}
+
+int vitamips_msfs_getstat(const char *path, VitaMipsMsfsStat *stat)
+{
+  volatile uint8_t *path_bounce;
+  volatile uint8_t *stat_bounce;
+  uint32_t index;
+  int result;
+  if (!stat)
+    return -22;
+  result = copy_path(path, 0, &path_bounce);
+  if (result < 0)
+    return result;
+  stat_bounce = bounce_buffer(1);
+  for (index = 0; index < sizeof(*stat); index++)
+    stat_bounce[index] = 0;
+  __asm__ volatile ("sync" ::: "memory");
+  clear_request();
+  request->args[0] = (uint32_t)(uintptr_t)path_bounce;
+  request->args[1] = (uint32_t)(uintptr_t)stat_bounce;
+  result = (int)call(VITAMIPS_MSFS_GETSTAT);
+  if (result >= 0)
+    copy_from_bounce_at(stat, sizeof(*stat), 1);
+  return result;
 }

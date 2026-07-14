@@ -166,6 +166,43 @@ static int msfs_remove(void *context, const char *backend_path)
   return result < 0 ? result : sceIoRemove(path);
 }
 
+static void copy_datetime(VitaMipsMsfsDateTime *output,
+                          const SceDateTime *input)
+{
+  output->year = input->year;
+  output->month = input->month;
+  output->day = input->day;
+  output->hour = input->hour;
+  output->minute = input->minute;
+  output->second = input->second;
+  output->microsecond = input->microsecond;
+}
+
+static int msfs_getstat(void *context, const char *backend_path,
+                        VitaMipsMsfsStat *output)
+{
+  VitaMipsVitaMsfs *msfs = backend(context);
+  SceIoStat native;
+  char path[512];
+  uint32_t index;
+  int result = make_vita_path(msfs, backend_path, path, sizeof(path));
+  if (result < 0)
+    return result;
+  memset(&native, 0, sizeof(native));
+  result = sceIoGetstat(path, &native);
+  if (result < 0)
+    return result;
+  output->mode = (uint32_t)native.st_mode;
+  output->attr = native.st_attr;
+  output->size = (int64_t)native.st_size;
+  copy_datetime(&output->ctime, &native.st_ctime);
+  copy_datetime(&output->atime, &native.st_atime);
+  copy_datetime(&output->mtime, &native.st_mtime);
+  for (index = 0; index < 6u; index++)
+    output->private_data[index] = native.st_private[index];
+  return result;
+}
+
 int vitamips_vita_msfs_init(VitaMipsVitaMsfs *msfs,
                             VitaMipsVitaPlatform *platform,
                             const char *root)
@@ -198,6 +235,7 @@ int vitamips_vita_msfs_init_with_policy(
   msfs->service.ops.rmdir = msfs_rmdir;
   msfs->service.ops.rename = msfs_rename;
   msfs->service.ops.remove = msfs_remove;
+  msfs->service.ops.getstat = msfs_getstat;
   msfs->service.backend_context = msfs;
   return 0;
 }

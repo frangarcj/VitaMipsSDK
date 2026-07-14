@@ -14,5 +14,6 @@ int vitamips_msfs_mkdir(const char *path, uint32_t mode);
 int vitamips_msfs_rmdir(const char *path);
 int vitamips_msfs_rename(const char *old_path, const char *new_path);
 int vitamips_msfs_remove(const char *path);
+int vitamips_msfs_getstat(const char *path, VitaMipsMsfsStat *stat);
 
 #endif

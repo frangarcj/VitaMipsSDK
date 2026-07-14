@@ -2,6 +2,7 @@
 #include <fcntl.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 #include <sys/lock.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -116,6 +117,29 @@ int _fstat(int fd, struct stat *st)
   }
   errno = EBADF;
   return -1;
+}
+int _stat(const char *path, struct stat *st)
+{
+  VitaMipsMsfsStat wire;
+  int result;
+  if (!path || !st) {
+    errno = EINVAL;
+    return -1;
+  }
+  result = vitamips_msfs_getstat(path, &wire);
+  if (result < 0) {
+    errno = ENOENT;
+    return -1;
+  }
+  memset(st, 0, sizeof(*st));
+  st->st_mode = (mode_t)(wire.mode & 0777u);
+  switch (wire.mode & VITAMIPS_PSP_S_IFMT) {
+  case VITAMIPS_PSP_S_IFDIR: st->st_mode |= S_IFDIR; break;
+  case VITAMIPS_PSP_S_IFREG: st->st_mode |= S_IFREG; break;
+  default: break;
+  }
+  st->st_size = (off_t)wire.size;
+  return 0;
 }
 int _isatty(int fd) { return fd == 1 || fd == 2; }
 int _getpid(void) { return 1; }
