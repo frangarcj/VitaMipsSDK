@@ -195,6 +195,33 @@ static void copy_native_stat(VitaMipsMsfsStat *output,
     output->private_data[index] = native->st_private[index];
 }
 
+static void copy_wire_datetime(SceDateTime *output,
+                               const VitaMipsMsfsDateTime *input)
+{
+  output->year = input->year;
+  output->month = input->month;
+  output->day = input->day;
+  output->hour = input->hour;
+  output->minute = input->minute;
+  output->second = input->second;
+  output->microsecond = input->microsecond;
+}
+
+static void copy_wire_stat(SceIoStat *output,
+                           const VitaMipsMsfsStat *wire)
+{
+  uint32_t index;
+  memset(output, 0, sizeof(*output));
+  output->st_mode = (SceMode)wire->mode;
+  output->st_attr = wire->attr;
+  output->st_size = (SceOff)wire->size;
+  copy_wire_datetime(&output->st_ctime, &wire->ctime);
+  copy_wire_datetime(&output->st_atime, &wire->atime);
+  copy_wire_datetime(&output->st_mtime, &wire->mtime);
+  for (index = 0; index < 6u; index++)
+    output->st_private[index] = wire->private_data[index];
+}
+
 static int msfs_getstat(void *context, const char *backend_path,
                         VitaMipsMsfsStat *output)
 {
@@ -266,6 +293,39 @@ static int msfs_dread(void *context, int handle, VitaMipsMsfsDirent *output)
   return result;
 }
 
+static int msfs_chstat(void *context, const char *backend_path,
+                       const VitaMipsMsfsStat *wire, uint32_t bits)
+{
+  VitaMipsVitaMsfs *msfs = backend(context);
+  SceIoStat native;
+  char path[512];
+  int result = make_vita_path(msfs, backend_path, path, sizeof(path));
+  if (result < 0)
+    return result;
+  copy_wire_stat(&native, wire);
+  return sceIoChstat(path, &native, (int)bits);
+}
+
+static int msfs_chdir(void *context, const char *backend_path)
+{
+  VitaMipsVitaMsfs *msfs = backend(context);
+  char path[512];
+  SceUID fd;
+  int result = make_vita_path(msfs, backend_path, path, sizeof(path));
+  if (result < 0)
+    return result;
+
+  /*
+   * Vita's public user API has no sceIoChdir.  The current directory belongs
+   * to the MIPS client, so validate the target with the equivalent directory
+   * open and let the MIPS side commit its cwd only after this succeeds.
+   */
+  fd = sceIoDopen(path);
+  if (fd < 0)
+    return fd;
+  return sceIoDclose(fd);
+}
+
 int vitamips_vita_msfs_init(VitaMipsVitaMsfs *msfs,
                             VitaMipsVitaPlatform *platform,
                             const char *root)
@@ -302,6 +362,8 @@ int vitamips_vita_msfs_init_with_policy(
   msfs->service.ops.dopen = msfs_dopen;
   msfs->service.ops.dclose = msfs_dclose;
   msfs->service.ops.dread = msfs_dread;
+  msfs->service.ops.chstat = msfs_chstat;
+  msfs->service.ops.chdir = msfs_chdir;
   msfs->service.backend_context = msfs;
   return 0;
 }

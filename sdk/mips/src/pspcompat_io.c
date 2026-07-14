@@ -75,6 +75,31 @@ static void copy_psp_stat(SceIoStat *output, const VitaMipsMsfsStat *wire)
     output->st_private[index] = wire->private_data[index];
 }
 
+static void copy_wire_datetime(VitaMipsMsfsDateTime *output,
+                               const ScePspDateTime *input)
+{
+  output->year = input->year;
+  output->month = input->month;
+  output->day = input->day;
+  output->hour = input->hour;
+  output->minute = input->minute;
+  output->second = input->second;
+  output->microsecond = input->microsecond;
+}
+
+static void copy_wire_stat(VitaMipsMsfsStat *output, const SceIoStat *input)
+{
+  uint32_t index;
+  output->mode = (uint32_t)input->st_mode;
+  output->attr = input->st_attr;
+  output->size = (int64_t)input->st_size;
+  copy_wire_datetime(&output->ctime, &input->sce_st_ctime);
+  copy_wire_datetime(&output->atime, &input->sce_st_atime);
+  copy_wire_datetime(&output->mtime, &input->sce_st_mtime);
+  for (index = 0; index < 6u; index++)
+    output->private_data[index] = input->st_private[index];
+}
+
 int sceIoGetstat(const char *file, SceIoStat *stat)
 {
   VitaMipsMsfsStat wire;
@@ -86,6 +111,20 @@ int sceIoGetstat(const char *file, SceIoStat *stat)
     return result;
   copy_psp_stat(stat, &wire);
   return result;
+}
+
+int sceIoChstat(const char *file, SceIoStat *stat, int bits)
+{
+  VitaMipsMsfsStat wire;
+  if (!stat)
+    return -22;
+  copy_wire_stat(&wire, stat);
+  return vitamips_msfs_chstat(file, &wire, (uint32_t)bits);
+}
+
+int sceIoChdir(const char *path)
+{
+  return vitamips_msfs_chdir(path);
 }
 
 SceUID sceIoDopen(const char *dirname)

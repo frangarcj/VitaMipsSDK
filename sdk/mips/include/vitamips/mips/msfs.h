@@ -18,5 +18,8 @@ int vitamips_msfs_getstat(const char *path, VitaMipsMsfsStat *stat);
 int vitamips_msfs_dopen(const char *path);
 int vitamips_msfs_dclose(int handle);
 int vitamips_msfs_dread(int handle, VitaMipsMsfsDirent *dirent);
+int vitamips_msfs_chstat(const char *path, const VitaMipsMsfsStat *stat,
+                         uint32_t bits);
+int vitamips_msfs_chdir(const char *path);
 
 #endif

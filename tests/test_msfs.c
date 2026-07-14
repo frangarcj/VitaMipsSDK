@@ -10,6 +10,9 @@ static unsigned char memory[0x10000];
 static char last_path[64];
 static char second_path[64];
 static uint32_t last_flags;
+static uint32_t last_chstat_bits;
+static uint32_t last_chstat_mode;
+static int64_t last_chstat_size;
 static int invalidates;
 static int publishes;
 
@@ -153,6 +156,24 @@ static int backend_dread(void *context, int handle,
   return 1;
 }
 
+static int backend_chstat(void *context, const char *path,
+                          const VitaMipsMsfsStat *stat, uint32_t bits)
+{
+  (void)context;
+  strcpy(last_path, path);
+  last_chstat_bits = bits;
+  last_chstat_mode = stat->mode;
+  last_chstat_size = stat->size;
+  return 0;
+}
+
+static int backend_chdir(void *context, const char *path)
+{
+  (void)context;
+  strcpy(last_path, path);
+  return 0;
+}
+
 int main(void)
 {
   VitaMipsArmMsfsService service;
@@ -176,6 +197,8 @@ int main(void)
   service.ops.dopen = backend_dopen;
   service.ops.dclose = backend_dclose;
   service.ops.dread = backend_dread;
+  service.ops.chstat = backend_chstat;
+  service.ops.chdir = backend_chdir;
 
   CHECK(sizeof(VitaMipsMsfsDateTime) == 0x10u);
   CHECK(sizeof(VitaMipsMsfsStat) == 0x58u);
@@ -278,6 +301,28 @@ int main(void)
     CHECK(stat->private_data[5] == 0xfeedbeefu);
   }
   CHECK(publishes == 2);
+
+  request.command = VITAMIPS_MSFS_CHSTAT;
+  request.args[0] = 0x300;
+  request.args[1] = 0x500;
+  request.args[2] = 1;
+  CHECK(vitamips_arm_msfs_handle(&service, &request, &response) == 0);
+  CHECK((int64_t)response == 0);
+  CHECK(strcmp(last_path, "work/new.bin") == 0);
+  CHECK(last_chstat_bits == 1u);
+  CHECK(last_chstat_mode == (VITAMIPS_PSP_S_IFREG | 0644u));
+  CHECK(last_chstat_size == 0x123456789ll);
+
+  request.args[1] = sizeof(memory) - sizeof(VitaMipsMsfsStat) + 1u;
+  CHECK(vitamips_arm_msfs_handle(&service, &request, &response) == 0);
+  CHECK((int64_t)response == -22);
+
+  strcpy((char *)memory + 0x300, "ms0:/work");
+  request.command = VITAMIPS_MSFS_CHDIR;
+  request.args[0] = 0x300;
+  CHECK(vitamips_arm_msfs_handle(&service, &request, &response) == 0);
+  CHECK((int64_t)response == 0);
+  CHECK(strcmp(last_path, "work") == 0);
 
   strcpy((char *)memory + 0x300, "ms0:/work");
   request.command = VITAMIPS_MSFS_DOPEN;

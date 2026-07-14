@@ -255,6 +255,30 @@ int vitamips_arm_msfs_handle(void *context,
                               sizeof(*dirent));
     return finish(response, result);
   }
+  case VITAMIPS_MSFS_CHSTAT: {
+    const char *path;
+    VitaMipsMsfsStat *stat;
+    if (!service->ops.chstat ||
+        map_path(service, (uint32_t)request->args[0], &path) < 0 ||
+        !service->map_mips)
+      return finish(response, service->ops.chstat ? MSFS_EINVAL : MSFS_ENOSYS);
+    stat = service->map_mips(service->backend_context,
+                             (uint32_t)request->args[1], sizeof(*stat));
+    if (!stat)
+      return finish(response, MSFS_EINVAL);
+    if (service->prepare_input)
+      service->prepare_input(service->backend_context, stat, sizeof(*stat));
+    return finish(response, service->ops.chstat(
+        service->backend_context, path, stat, (uint32_t)request->args[2]));
+  }
+  case VITAMIPS_MSFS_CHDIR: {
+    const char *path;
+    if (!service->ops.chdir ||
+        map_path(service, (uint32_t)request->args[0], &path) < 0)
+      return finish(response, service->ops.chdir ? MSFS_EINVAL : MSFS_ENOSYS);
+    return finish(response, service->ops.chdir(service->backend_context,
+                                               path));
+  }
   default:
     return finish(response, MSFS_ENOSYS);
   }
