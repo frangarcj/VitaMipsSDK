@@ -241,3 +241,41 @@ int vitamips_msfs_getstat(const char *path, VitaMipsMsfsStat *stat)
     copy_from_bounce_at(stat, sizeof(*stat), 1);
   return result;
 }
+
+int vitamips_msfs_dopen(const char *path)
+{
+  volatile uint8_t *bounce;
+  int result = copy_path(path, 0, &bounce);
+  if (result < 0)
+    return result;
+  clear_request();
+  request->args[0] = (uint32_t)(uintptr_t)bounce;
+  return (int)call(VITAMIPS_MSFS_DOPEN);
+}
+
+int vitamips_msfs_dclose(int handle)
+{
+  clear_request();
+  request->args[0] = (uint32_t)handle;
+  return (int)call(VITAMIPS_MSFS_DCLOSE);
+}
+
+int vitamips_msfs_dread(int handle, VitaMipsMsfsDirent *dirent)
+{
+  volatile uint8_t *bounce;
+  uint32_t index;
+  int result;
+  if (!dirent)
+    return -22;
+  bounce = bounce_buffer(1);
+  for (index = 0; index < sizeof(*dirent); index++)
+    bounce[index] = 0;
+  __asm__ volatile ("sync" ::: "memory");
+  clear_request();
+  request->args[0] = (uint32_t)handle;
+  request->args[1] = (uint32_t)(uintptr_t)bounce;
+  result = (int)call(VITAMIPS_MSFS_DREAD);
+  if (result > 0)
+    copy_from_bounce_at(dirent, sizeof(*dirent), 1);
+  return result;
+}

@@ -125,6 +125,34 @@ static int backend_getstat(void *context, const char *path,
   return 0;
 }
 
+static int backend_dopen(void *context, const char *path)
+{
+  (void)context;
+  strcpy(last_path, path);
+  return 8;
+}
+
+static int backend_dclose(void *context, int handle)
+{
+  (void)context;
+  return handle == 8 ? 0 : -9;
+}
+
+static int backend_dread(void *context, int handle,
+                         VitaMipsMsfsDirent *dirent)
+{
+  (void)context;
+  if (handle != 8)
+    return -9;
+  memset(dirent, 0, sizeof(*dirent));
+  dirent->stat.mode = VITAMIPS_PSP_S_IFREG | 0644u;
+  dirent->stat.size = 123;
+  strcpy(dirent->name, "new.bin");
+  dirent->private_address = 0;
+  dirent->dummy = 7;
+  return 1;
+}
+
 int main(void)
 {
   VitaMipsArmMsfsService service;
@@ -145,12 +173,18 @@ int main(void)
   service.ops.rename = backend_rename;
   service.ops.remove = backend_remove;
   service.ops.getstat = backend_getstat;
+  service.ops.dopen = backend_dopen;
+  service.ops.dclose = backend_dclose;
+  service.ops.dread = backend_dread;
 
   CHECK(sizeof(VitaMipsMsfsDateTime) == 0x10u);
   CHECK(sizeof(VitaMipsMsfsStat) == 0x58u);
+  CHECK(sizeof(VitaMipsMsfsDirent) == 0x160u);
   CHECK(offsetof(VitaMipsMsfsStat, size) == 0x08u);
   CHECK(offsetof(VitaMipsMsfsStat, ctime) == 0x10u);
   CHECK(offsetof(VitaMipsMsfsStat, private_data) == 0x40u);
+  CHECK(offsetof(VitaMipsMsfsDirent, name) == 0x58u);
+  CHECK(offsetof(VitaMipsMsfsDirent, private_address) == 0x158u);
 
   CHECK(vitamips_arm_msfs_normalize_path("ms0:/games/demo.bin", 32,
                                          &relative) == 0);
@@ -244,6 +278,34 @@ int main(void)
     CHECK(stat->private_data[5] == 0xfeedbeefu);
   }
   CHECK(publishes == 2);
+
+  strcpy((char *)memory + 0x300, "ms0:/work");
+  request.command = VITAMIPS_MSFS_DOPEN;
+  request.args[0] = 0x300;
+  CHECK(vitamips_arm_msfs_handle(&service, &request, &response) == 0);
+  CHECK((int64_t)response == 8);
+  CHECK(strcmp(last_path, "work") == 0);
+
+  memset(memory + 0x600, 0xa5, sizeof(VitaMipsMsfsDirent));
+  request.command = VITAMIPS_MSFS_DREAD;
+  request.args[0] = 8;
+  request.args[1] = 0x600;
+  CHECK(vitamips_arm_msfs_handle(&service, &request, &response) == 0);
+  CHECK((int64_t)response == 1);
+  {
+    const VitaMipsMsfsDirent *dirent =
+        (const VitaMipsMsfsDirent *)(memory + 0x600);
+    CHECK(strcmp(dirent->name, "new.bin") == 0);
+    CHECK(dirent->stat.size == 123);
+    CHECK(dirent->private_address == 0u);
+    CHECK(dirent->dummy == 7);
+  }
+  CHECK(publishes == 3);
+
+  request.command = VITAMIPS_MSFS_DCLOSE;
+  request.args[0] = 8;
+  CHECK(vitamips_arm_msfs_handle(&service, &request, &response) == 0);
+  CHECK((int64_t)response == 0);
   CHECK(last_flags == 0777);
 
   strcpy((char *)memory + 0x300, "ms0:/work/old.bin");

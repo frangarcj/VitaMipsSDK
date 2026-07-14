@@ -24,6 +24,9 @@ typedef struct VitaMipsArmMsfsOps {
   int (*rename)(void *context, const char *old_path, const char *new_path);
   int (*remove)(void *context, const char *path);
   int (*getstat)(void *context, const char *path, VitaMipsMsfsStat *stat);
+  int (*dopen)(void *context, const char *path);
+  int (*dclose)(void *context, int handle);
+  int (*dread)(void *context, int handle, VitaMipsMsfsDirent *dirent);
 } VitaMipsArmMsfsOps;
 
 typedef struct VitaMipsArmMsfsService {

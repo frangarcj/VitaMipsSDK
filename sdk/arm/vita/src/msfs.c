@@ -1,3 +1,4 @@
+#include <psp2/io/dirent.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
 
@@ -49,13 +50,14 @@ static int vita_flags(uint32_t flags)
   return result;
 }
 
-static int native_handle(VitaMipsVitaMsfs *msfs, int handle)
+static int native_handle(VitaMipsVitaMsfs *msfs, int handle, int directory)
 {
   uint32_t index;
   if (handle < 3)
     return MSFS_EBADF;
   index = (uint32_t)(handle - 3);
-  if (index >= VITAMIPS_VITA_MSFS_MAX_HANDLES || !msfs->handles[index].used)
+  if (index >= VITAMIPS_VITA_MSFS_MAX_HANDLES || !msfs->handles[index].used ||
+      msfs->handles[index].directory != directory)
     return MSFS_EBADF;
   return msfs->handles[index].fd;
 }
@@ -90,6 +92,7 @@ static int msfs_open(void *context, const char *relative_path,
     if (!msfs->handles[index].used) {
       msfs->handles[index].used = 1;
       msfs->handles[index].fd = fd;
+      msfs->handles[index].directory = 0;
       return (int)index + 3;
     }
   sceIoClose(fd);
@@ -99,7 +102,7 @@ static int msfs_open(void *context, const char *relative_path,
 static int msfs_close(void *context, int handle)
 {
   VitaMipsVitaMsfs *msfs = backend(context);
-  int fd = native_handle(msfs, handle);
+  int fd = native_handle(msfs, handle, 0);
   int result;
   if (fd < 0)
     return fd;
@@ -111,20 +114,20 @@ static int msfs_close(void *context, int handle)
 
 static int msfs_read(void *context, int handle, void *buffer, uint32_t size)
 {
-  int fd = native_handle(backend(context), handle);
+  int fd = native_handle(backend(context), handle, 0);
   return fd < 0 ? fd : sceIoRead(fd, buffer, size);
 }
 
 static int msfs_write(void *context, int handle, const void *buffer,
                       uint32_t size)
 {
-  int fd = native_handle(backend(context), handle);
+  int fd = native_handle(backend(context), handle, 0);
   return fd < 0 ? fd : sceIoWrite(fd, buffer, size);
 }
 
 static int64_t msfs_lseek(void *context, int handle, int64_t offset, int whence)
 {
-  int fd = native_handle(backend(context), handle);
+  int fd = native_handle(backend(context), handle, 0);
   return fd < 0 ? fd : sceIoLseek(fd, offset, whence);
 }
 
@@ -178,13 +181,26 @@ static void copy_datetime(VitaMipsMsfsDateTime *output,
   output->microsecond = input->microsecond;
 }
 
+static void copy_native_stat(VitaMipsMsfsStat *output,
+                             const SceIoStat *native)
+{
+  uint32_t index;
+  output->mode = (uint32_t)native->st_mode;
+  output->attr = native->st_attr;
+  output->size = (int64_t)native->st_size;
+  copy_datetime(&output->ctime, &native->st_ctime);
+  copy_datetime(&output->atime, &native->st_atime);
+  copy_datetime(&output->mtime, &native->st_mtime);
+  for (index = 0; index < 6u; index++)
+    output->private_data[index] = native->st_private[index];
+}
+
 static int msfs_getstat(void *context, const char *backend_path,
                         VitaMipsMsfsStat *output)
 {
   VitaMipsVitaMsfs *msfs = backend(context);
   SceIoStat native;
   char path[512];
-  uint32_t index;
   int result = make_vita_path(msfs, backend_path, path, sizeof(path));
   if (result < 0)
     return result;
@@ -192,14 +208,61 @@ static int msfs_getstat(void *context, const char *backend_path,
   result = sceIoGetstat(path, &native);
   if (result < 0)
     return result;
-  output->mode = (uint32_t)native.st_mode;
-  output->attr = native.st_attr;
-  output->size = (int64_t)native.st_size;
-  copy_datetime(&output->ctime, &native.st_ctime);
-  copy_datetime(&output->atime, &native.st_atime);
-  copy_datetime(&output->mtime, &native.st_mtime);
-  for (index = 0; index < 6u; index++)
-    output->private_data[index] = native.st_private[index];
+  copy_native_stat(output, &native);
+  return result;
+}
+
+static int msfs_dopen(void *context, const char *backend_path)
+{
+  VitaMipsVitaMsfs *msfs = backend(context);
+  char path[512];
+  SceUID fd;
+  uint32_t index;
+  int result = make_vita_path(msfs, backend_path, path, sizeof(path));
+  if (result < 0)
+    return result;
+  fd = sceIoDopen(path);
+  if (fd < 0)
+    return fd;
+  for (index = 0; index < VITAMIPS_VITA_MSFS_MAX_HANDLES; index++)
+    if (!msfs->handles[index].used) {
+      msfs->handles[index].used = 1;
+      msfs->handles[index].fd = fd;
+      msfs->handles[index].directory = 1;
+      return (int)index + 3;
+    }
+  sceIoDclose(fd);
+  return MSFS_EMFILE;
+}
+
+static int msfs_dclose(void *context, int handle)
+{
+  VitaMipsVitaMsfs *msfs = backend(context);
+  int fd = native_handle(msfs, handle, 1);
+  int result;
+  if (fd < 0)
+    return fd;
+  result = sceIoDclose(fd);
+  if (result >= 0)
+    msfs->handles[(uint32_t)(handle - 3)].used = 0;
+  return result;
+}
+
+static int msfs_dread(void *context, int handle, VitaMipsMsfsDirent *output)
+{
+  int fd = native_handle(backend(context), handle, 1);
+  SceIoDirent native;
+  int result;
+  if (fd < 0)
+    return fd;
+  memset(&native, 0, sizeof(native));
+  result = sceIoDread(fd, &native);
+  if (result <= 0)
+    return result;
+  copy_native_stat(&output->stat, &native.d_stat);
+  memcpy(output->name, native.d_name, sizeof(output->name));
+  output->private_address = 0;
+  output->dummy = native.dummy;
   return result;
 }
 
@@ -236,6 +299,9 @@ int vitamips_vita_msfs_init_with_policy(
   msfs->service.ops.rename = msfs_rename;
   msfs->service.ops.remove = msfs_remove;
   msfs->service.ops.getstat = msfs_getstat;
+  msfs->service.ops.dopen = msfs_dopen;
+  msfs->service.ops.dclose = msfs_dclose;
+  msfs->service.ops.dread = msfs_dread;
   msfs->service.backend_context = msfs;
   return 0;
 }
@@ -247,7 +313,10 @@ void vitamips_vita_msfs_finish(VitaMipsVitaMsfs *msfs)
     return;
   for (index = 0; index < VITAMIPS_VITA_MSFS_MAX_HANDLES; index++)
     if (msfs->handles[index].used) {
-      sceIoClose(msfs->handles[index].fd);
+      if (msfs->handles[index].directory)
+        sceIoDclose(msfs->handles[index].fd);
+      else
+        sceIoClose(msfs->handles[index].fd);
       msfs->handles[index].used = 0;
     }
 }

@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include <string.h>
 
 #include <pspiofilemgr.h>
 
@@ -61,23 +62,54 @@ static void copy_psp_datetime(ScePspDateTime *output,
   output->microsecond = input->microsecond;
 }
 
+static void copy_psp_stat(SceIoStat *output, const VitaMipsMsfsStat *wire)
+{
+  uint32_t index;
+  output->st_mode = (SceMode)wire->mode;
+  output->st_attr = wire->attr;
+  output->st_size = (SceOff)wire->size;
+  copy_psp_datetime(&output->sce_st_ctime, &wire->ctime);
+  copy_psp_datetime(&output->sce_st_atime, &wire->atime);
+  copy_psp_datetime(&output->sce_st_mtime, &wire->mtime);
+  for (index = 0; index < 6u; index++)
+    output->st_private[index] = wire->private_data[index];
+}
+
 int sceIoGetstat(const char *file, SceIoStat *stat)
 {
   VitaMipsMsfsStat wire;
-  uint32_t index;
   int result;
   if (!stat)
     return -22;
   result = vitamips_msfs_getstat(file, &wire);
   if (result < 0)
     return result;
-  stat->st_mode = (SceMode)wire.mode;
-  stat->st_attr = wire.attr;
-  stat->st_size = (SceOff)wire.size;
-  copy_psp_datetime(&stat->sce_st_ctime, &wire.ctime);
-  copy_psp_datetime(&stat->sce_st_atime, &wire.atime);
-  copy_psp_datetime(&stat->sce_st_mtime, &wire.mtime);
-  for (index = 0; index < 6u; index++)
-    stat->st_private[index] = wire.private_data[index];
+  copy_psp_stat(stat, &wire);
+  return result;
+}
+
+SceUID sceIoDopen(const char *dirname)
+{
+  return (SceUID)vitamips_msfs_dopen(dirname);
+}
+
+int sceIoDclose(SceUID fd)
+{
+  return vitamips_msfs_dclose((int)fd);
+}
+
+int sceIoDread(SceUID fd, SceIoDirent *dir)
+{
+  VitaMipsMsfsDirent wire;
+  int result;
+  if (!dir)
+    return -22;
+  result = vitamips_msfs_dread((int)fd, &wire);
+  if (result <= 0)
+    return result;
+  copy_psp_stat(&dir->d_stat, &wire.stat);
+  memcpy(dir->d_name, wire.name, sizeof(dir->d_name));
+  dir->d_private = 0;
+  dir->dummy = wire.dummy;
   return result;
 }

@@ -25,7 +25,9 @@ int main(void)
   uint32_t index;
   FILE *stream;
   SceUID psp_fd;
+  SceUID dir_fd;
   SceIoStat psp_stat;
+  SceIoDirent dirent;
   struct stat libc_stat;
   size_t written;
   size_t stdio_read_count;
@@ -38,6 +40,11 @@ int main(void)
   int rename_result;
   int getstat_result;
   int stat_result;
+  int dread_result;
+  int dclose_result;
+  int found_entry;
+  int dirent_private_ok;
+  int dir_reads;
   int remove_result;
   int rmdir_result;
   SceOff position;
@@ -63,6 +70,22 @@ int main(void)
   memset(&libc_stat, 0, sizeof(libc_stat));
   getstat_result = sceIoGetstat(TEST_RENAMED_PATH, &psp_stat);
   stat_result = stat(TEST_RENAMED_PATH, &libc_stat);
+
+  dir_fd = sceIoDopen(TEST_DIR);
+  dread_result = dir_fd >= 0 ? 1 : -1;
+  found_entry = 0;
+  dirent_private_ok = 0;
+  dir_reads = 0;
+  while (dread_result > 0 && dir_reads < 32) {
+    memset(&dirent, 0, sizeof(dirent));
+    dread_result = sceIoDread(dir_fd, &dirent);
+    dir_reads++;
+    if (dread_result > 0 && strcmp(dirent.d_name, "renamed.bin") == 0) {
+      found_entry = 1;
+      dirent_private_ok = dirent.d_private == 0;
+    }
+  }
+  dclose_result = dir_fd >= 0 ? sceIoDclose(dir_fd) : -1;
 
   stream = fopen(TEST_RENAMED_PATH, "rb");
   if (!stream) {
@@ -90,6 +113,8 @@ int main(void)
       FIO_S_ISREG(psp_stat.st_mode) && stat_result == 0 &&
       libc_stat.st_size == (off_t)sizeof(source) &&
       S_ISREG(libc_stat.st_mode) &&
+      found_entry && dirent_private_ok && dread_result == 0 &&
+      dclose_result == 0 &&
       stdio_match && read_close_result == 0 &&
       read_count == (int)sizeof(source) &&
       memcmp(buffer, source, sizeof(source)) == 0 &&
@@ -98,11 +123,13 @@ int main(void)
            (unsigned)sizeof(source));
   } else {
     printf("MSFS I/O failed: mkdir=%d write=%u close=%d rename=%d "
-           "getstat=%d/%lld stat=%d/%lld fread=%u fclose=%d read=%d "
+           "getstat=%d/%lld stat=%d/%lld dir=%d/%d/%d fread=%u "
+           "fclose=%d read=%d "
            "pspclose=%d remove=%d rmdir=%d\n",
            mkdir_result, (unsigned)written, close_result, rename_result,
            getstat_result, (long long)psp_stat.st_size,
            stat_result, (long long)libc_stat.st_size,
+           (int)dir_fd, found_entry, dclose_result,
            (unsigned)stdio_read_count, read_close_result, read_count,
            psp_close_result, remove_result, rmdir_result);
   }

@@ -227,6 +227,34 @@ int vitamips_arm_msfs_handle(void *context,
       service->publish_output(service->backend_context, stat, sizeof(*stat));
     return finish(response, result);
   }
+  case VITAMIPS_MSFS_DOPEN: {
+    const char *path;
+    if (!service->ops.dopen ||
+        map_path(service, (uint32_t)request->args[0], &path) < 0)
+      return finish(response, service->ops.dopen ? MSFS_EINVAL : MSFS_ENOSYS);
+    return finish(response, service->ops.dopen(service->backend_context,
+                                               path));
+  }
+  case VITAMIPS_MSFS_DCLOSE:
+    if (!service->ops.dclose)
+      return finish(response, MSFS_ENOSYS);
+    return finish(response, service->ops.dclose(
+        service->backend_context, (int32_t)request->args[0]));
+  case VITAMIPS_MSFS_DREAD: {
+    VitaMipsMsfsDirent *dirent;
+    if (!service->ops.dread || !service->map_mips)
+      return finish(response, service->ops.dread ? MSFS_EINVAL : MSFS_ENOSYS);
+    dirent = service->map_mips(service->backend_context,
+                               (uint32_t)request->args[1], sizeof(*dirent));
+    if (!dirent)
+      return finish(response, MSFS_EINVAL);
+    result = service->ops.dread(service->backend_context,
+                                (int32_t)request->args[0], dirent);
+    if (result > 0 && service->publish_output)
+      service->publish_output(service->backend_context, dirent,
+                              sizeof(*dirent));
+    return finish(response, result);
+  }
   default:
     return finish(response, MSFS_ENOSYS);
   }

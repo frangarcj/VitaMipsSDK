@@ -11,6 +11,7 @@
 typedef struct VitaMipsVitaMsfsHandle {
   SceUID fd;
   int used;
+  int directory;
 } VitaMipsVitaMsfsHandle;
 
 typedef struct VitaMipsVitaMsfs {

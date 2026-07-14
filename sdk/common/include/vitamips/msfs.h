@@ -8,6 +8,7 @@
 #define VITAMIPS_MSFS_MAX_TRANSFER     0x4000u
 #define VITAMIPS_MSFS_MAX_PATH         0x4000u
 #define VITAMIPS_MSFS_STAT_SIZE        0x58u
+#define VITAMIPS_MSFS_DIRENT_SIZE      0x160u
 
 typedef struct VitaMipsMsfsDateTime {
   uint16_t year;
@@ -29,10 +30,19 @@ typedef struct VitaMipsMsfsStat {
   uint32_t private_data[6];
 } VitaMipsMsfsStat;
 
+typedef struct VitaMipsMsfsDirent {
+  VitaMipsMsfsStat stat;
+  char name[256];
+  uint32_t private_address;
+  int32_t dummy;
+} VitaMipsMsfsDirent;
+
 _Static_assert(sizeof(VitaMipsMsfsDateTime) == 0x10,
                "MSFS datetime wire size");
 _Static_assert(sizeof(VitaMipsMsfsStat) == VITAMIPS_MSFS_STAT_SIZE,
                "MSFS stat wire size");
+_Static_assert(sizeof(VitaMipsMsfsDirent) == VITAMIPS_MSFS_DIRENT_SIZE,
+               "MSFS dirent wire size");
 
 #define VITAMIPS_MSFS_CHSTAT           0xC5Du
 #define VITAMIPS_MSFS_READ             0xC5Eu
