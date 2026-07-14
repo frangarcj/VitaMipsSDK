@@ -251,14 +251,13 @@ int vitamips_mips_init(const VitaMipsMipsConfig *config)
     if (config->timeout_spins)
       g_timeout_spins = config->timeout_spins;
   }
-  vitamips_time_init();
-  for (i = 0; i < MAX_VIRTUAL_HANDLERS; i++)
-    g_virtual_handlers[i] = 0;
-  for (i = 0; i < VITAMIPS_NUM_CHANNELS; i++) {
-    g_response_ready[i] = 0;
-    g_response_value[i] = 0;
-  }
 
+  /* Keep the PCBC bootstrap byte-for-byte ordered like Sony's loader and the
+     original VitaMips payload: configure the boot hardware, acknowledge the
+     special request, and only then initialize application-owned CDRAM.  The
+     libc extraction accidentally moved this handshake after the shared ABI
+     writes; that ordering has no firmware evidence and coincided with an
+     observed sceCompatWaitSpecialRequest failure. */
   REG32(0xBC000000) = 0xccccccccu;
   REG32(0xBC000004) = 0xccccccccu;
   REG32(0xBC000008) = 0xccccccccu;
@@ -272,7 +271,15 @@ int vitamips_mips_init(const VitaMipsMipsConfig *config)
   REG32(0xBC100040) |= 2u;
   __asm__ volatile ("sync" ::: "memory");
   REG32(0xBC100050) |= 0x4080u;
+  special_request();
 
+  vitamips_time_init();
+  for (i = 0; i < MAX_VIRTUAL_HANDLERS; i++)
+    g_virtual_handlers[i] = 0;
+  for (i = 0; i < VITAMIPS_NUM_CHANNELS; i++) {
+    g_response_ready[i] = 0;
+    g_response_value[i] = 0;
+  }
   g_shared->magic = VITAMIPS_RPC_MAGIC;
   g_shared->version = VITAMIPS_RPC_VERSION;
   g_shared->interrupt_count = 0;
@@ -299,7 +306,6 @@ int vitamips_mips_init(const VitaMipsMipsConfig *config)
     g_shared->mips_heartbeat[i] = 0;
     g_shared->dbg_response_seen[i] = 0;
   }
-  special_request();
   g_shared->last_error = 1;
   init_compat_interrupts();
   g_shared->last_error = 2;
