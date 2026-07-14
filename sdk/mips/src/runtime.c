@@ -136,17 +136,15 @@ void mips_interrupt_dispatch(void)
     handle_virtual_interrupts((uint16_t)(bits >> 16));
   for (i = 0; i < VITAMIPS_NUM_CHANNELS; i++) {
     if (bits & (1u << (i + 7u))) {
-      volatile uint64_t *target =
-          (volatile uint64_t *)(uintptr_t)responses[i].response_addr;
+      g_trace->reserved = responses[i].response_addr;
       g_response_value[i] = responses[i].value;
-      if (target)
-        *target = responses[i].value;
       g_response_ready[i] = 1;
       g_shared->dbg_response_seen[i]++;
-      g_trace->reserved++;
       /* Sony re-raises this bit only after sceKernelSignalSema succeeds.
          Bare-metal has no response semaphore: the volatile ready flag is the
-         wakeup, so acknowledging here would echo the response IRQ forever. */
+         wakeup. Stage the result internally rather than dereferencing the
+         firmware-provided response address until its address normalization is
+         understood; acknowledging here would echo the response IRQ forever. */
     }
   }
 }

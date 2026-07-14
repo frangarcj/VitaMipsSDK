@@ -332,7 +332,8 @@ int main(void)
         kermit_trace->magic == VITAMIPS_KERMIT_TRACE_MAGIC) {
       sceClibPrintf("[VitaMips] Kermit trace: seq=%u phase=%u "
                     "slot=%08x/%08x bit=%08x bus=%08x/%08x/%08x "
-                    "raise=%08x/%08x/%08x timeout=%u response=%u isr=%u\n",
+                    "raise=%08x/%08x/%08x timeout=%u response=%u "
+                    "response_addr=%08x\n",
                     kermit_trace->sequence, kermit_trace->phase,
                     kermit_trace->mode_command, kermit_trace->request_addr,
                     kermit_trace->request_bit, kermit_trace->bus_before,
