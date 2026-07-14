@@ -103,8 +103,12 @@ selección viven en `docs/scecompat-contracts.md`.
 - [ ] Recuperar y añadir `getstat/chstat`, directorios, rename/remove/chdir,
       devctl/ioctl e init/exit.
 - [ ] Añadir la superficie `sceIo*` de PSPSDK sobre el mismo cliente.
-- [ ] Validar `08-msfs` en Vita tras recuperar un estado limpio de SceCompat;
-      la sesión actual no entrega ninguna IRQ MIPS→ARM ni en modo 0 ni 15.
+- [x] Validar `08-msfs` en Vita: `open/write/lseek/read/close` completan cinco
+      requests, el contenido vuelve intacto y el sample emite
+      `[MIPS] MSFS round trip PASS`. El primer intento demostró que el buffer de
+      pila MIPS conservaba datos cacheados; el cliente usa ahora un bounce de
+      CDRAM alineado y su alias KSEG1 uncached, sin invalidar líneas parciales
+      pertenecientes a la pila activa.
 - [x] Añadir `09-kermit-basic`: ping constante y marcador PASS utilizable como
       test de humo, sin depender de EXTRA, MSFS ni GXM. Tras corregir la
       evidencia histórica, el bring-up usa primero el camino realmente probado
@@ -392,7 +396,9 @@ Hecho cuando: Allegrex lee input real sin un RPC síncrono por frame.
 - [ ] Implementar `sceIoOpen/Read/Write/Lseek/Close`.
 - [x] Traducir una raíz `ms0:/` configurable a almacenamiento Vita.
 - [x] Conectar hooks Newlib `open/read/write/lseek/close` al mismo servicio.
-- [ ] Usar buffers compartidos y chunks grandes.
+- [ ] Completar buffers compartidos y chunks grandes: el subset actual ya usa
+      un bounce uncached de `0x4000`, pero falta iterar transferencias mayores
+      que un chunk Sony.
 - [x] Validar paths, tamaños, ownership y errores del subset actual.
 - [x] Añadir filesystem falso host para tests offline.
 
