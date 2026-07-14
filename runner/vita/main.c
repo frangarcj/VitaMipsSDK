@@ -34,6 +34,15 @@ typedef struct RunnerBackend {
   int log_line_start;
 } RunnerBackend;
 
+static int ping(void *context, const VitaMipsKermitRequest *request,
+                uint64_t *response)
+{
+  (void)context;
+  (void)request;
+  *response = VITAMIPS_RPC_PING_REPLY;
+  return 0;
+}
+
 static void *map_mips(void *context, uint32_t address, uint32_t size)
 {
   RunnerBackend *backend = context;
@@ -97,6 +106,7 @@ int main(void)
   };
   VitaMipsVitaTransport transport;
   VitaMipsArmDisplayService display;
+  VitaMipsArmService ping_service;
   VitaMipsArmService extra_service;
   VitaMipsVitaMsfs msfs;
   VitaMipsArmService msfs_services[5];
@@ -142,6 +152,13 @@ int main(void)
   display.draw = draw;
   display.backend_context = &backend;
 
+  ping_service.name = "kermit.ping";
+  ping_service.mode = 5;
+  ping_service.channel = 1;
+  ping_service.command = VITAMIPS_RPC_PING;
+  ping_service.handle = ping;
+  ping_service.context = 0;
+
   extra_service.name = "display.extra";
   extra_service.mode = 15;
   extra_service.channel = 0;
@@ -173,7 +190,9 @@ int main(void)
   }
 
   vitamips_vita_transport_init(&transport, &platform);
-  result = vitamips_vita_transport_register(&transport, &extra_service);
+  result = vitamips_vita_transport_register(&transport, &ping_service);
+  if (result >= 0)
+    result = vitamips_vita_transport_register(&transport, &extra_service);
   {
     uint32_t index;
     for (index = 0; result >= 0 && index < 5u; index++)
@@ -193,7 +212,6 @@ int main(void)
     return result;
   }
   platform.shared->arm_ready = 1;
-
   memset(&pad, 0, sizeof(pad));
   sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
   sceCtrlPeekBufferPositive(0, &pad, 1);
@@ -266,21 +284,20 @@ int main(void)
   }
 
   {
-    volatile uint32_t *commands = (volatile uint32_t *)
-        vitamips_vita_map_offset(&platform, 0x800u, 0x18u);
     sceClibPrintf("[VitaMips] runner stopping: stage=%d arm=%d "
-                  "mips=%u/%u worker=%u/%u/%u irq=%u pending=%08x "
-                  "slot=%08x/%08x\n",
+                  "ch0=%u/%u/%u/%u ch1=%u/%u/%u/%u "
+                  "irq=%u pending=%08x\n",
                   platform.shared->last_error, platform.shared->arm_ready,
                   platform.shared->mips_request[0],
                   platform.shared->mips_heartbeat[0],
                   platform.shared->wk_requests[0],
-                  platform.shared->wk_returns[0],
                   platform.shared->wk_getreq_fail[0],
+                  platform.shared->mips_request[1],
+                  platform.shared->mips_heartbeat[1],
+                  platform.shared->wk_requests[1],
+                  platform.shared->wk_getreq_fail[1],
                   platform.shared->interrupt_count,
-                  platform.shared->dbg_last_pending,
-                  commands ? commands[0] : 0u,
-                  commands ? commands[1] : 0u);
+                  platform.shared->dbg_last_pending);
   }
   vitamips_vita_transport_request_stop(&transport);
   vitamips_vita_platform_stop(&platform);

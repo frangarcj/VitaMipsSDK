@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include <vitamips/rpc_contract.h>
+#include <vitamips/mips/kermit_hw.h>
 #include "kermit_protocol_reference.h"
 
 #define MODEL_MODES 16u
@@ -126,11 +127,28 @@ static void test_mode_routing(void)
   CHECK(vitamips_channel_for_mode(15u) == 0u);
 }
 
+static void test_reversed_interrupt_contract(void)
+{
+  unsigned channel;
+  CHECK(VITAMIPS_INTC_ENABLE0_ADDR == 0xbc300008u);
+  CHECK(VITAMIPS_INTC_SYSTEM_ENABLE0 == 0x2000000fu);
+  CHECK(VITAMIPS_INTC_KERMIT_INTERRUPT == 31u);
+  CHECK(VITAMIPS_INTC_KERMIT_REQUIRED == 0xa000000fu);
+  for (channel = 0; channel < MODEL_CHANNELS; channel++) {
+    CHECK(vitamips_kermit_request_bit(channel) == (1u << (channel + 4u)));
+    CHECK(vitamips_kermit_response_bit(channel) == (1u << (channel + 7u)));
+  }
+  CHECK(vitamips_kermit_request_bit(MODEL_CHANNELS) == 0u);
+  CHECK(vitamips_kermit_response_bit(MODEL_CHANNELS) == 0u);
+}
+
 static void test_commands_and_sequences(void)
 {
   VitaMipsKermitRequest request;
   memset(&request, 0, sizeof(request));
 
+  CHECK(vitamips_command_supported(VITAMIPS_RPC_PING));
+  CHECK(VITAMIPS_RPC_PING_REPLY == 0x564d49505350494eull);
   CHECK(vitamips_command_supported(VITAMIPS_RPC_DRAW_GXM));
   CHECK(vitamips_command_supported(VITAMIPS_RPC_DRAW_LIST));
   CHECK(vitamips_command_supported(VITAMIPS_RPC_AUDIO_PROBE));
@@ -322,6 +340,7 @@ int main(void)
 {
   test_wire_layout();
   test_mode_routing();
+  test_reversed_interrupt_contract();
   test_commands_and_sequences();
   test_address_helpers();
   test_range_properties();

@@ -1,6 +1,7 @@
 #include <stdint.h>
 
 #include <vitamips/mips/runtime.h>
+#include <vitamips/mips/kermit_hw.h>
 #include <vitamips/mips/time.h>
 
 #define REG32(address) (*(volatile uint32_t *)(address))
@@ -134,7 +135,10 @@ static void install_interrupt_vector(void)
 {
   uint32_t status;
   g_shared->last_error = 30;
-  REG32(0xBC300008) |= 0x2000000fu | (1u << 31);
+  /* sceKernelEnableIntr(31)/sub_10A8 preserves every interrupt already present
+     in interruptman's enabled table.  Preserve the inherited hardware mask
+     and add only Kermit plus the system bits that sub_10A8 always forces. */
+  REG32(VITAMIPS_INTC_ENABLE0_ADDR) |= VITAMIPS_INTC_KERMIT_REQUIRED;
   __asm__ volatile ("sync" ::: "memory");
   g_shared->last_error = 31;
   __asm__ volatile ("mtc0 %0, $25; sync" :: "r"(mips_interrupt_entry));
@@ -216,7 +220,7 @@ int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
     __asm__ volatile ("nop");
   }
 
-  request_bit = 1u << (channel + 4u);
+  request_bit = vitamips_kermit_request_bit(channel);
   g_response_ready[channel] = 0;
   request->command = command;
   request->response_addr = (uint32_t)request;

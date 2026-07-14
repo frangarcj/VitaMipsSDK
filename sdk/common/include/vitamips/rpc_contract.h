@@ -25,7 +25,8 @@ static inline unsigned vitamips_channel_for_mode(unsigned mode)
 
 static inline int vitamips_command_supported(uint32_t command)
 {
-  return command == VITAMIPS_RPC_DRAW_GXM ||
+  return command == VITAMIPS_RPC_PING ||
+         command == VITAMIPS_RPC_DRAW_GXM ||
          command == VITAMIPS_RPC_DRAW_LIST ||
          command == VITAMIPS_RPC_AUDIO_PROBE ||
          command == VITAMIPS_RPC_ME_EXEC ||

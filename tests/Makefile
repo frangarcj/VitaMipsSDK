@@ -27,9 +27,11 @@ all: $(TARGETS)
 
 $(RPC_TARGET): $(SOURCE) $(SDK_ROOT)/sdk/common/include/vitamips/rpc.h \
            $(SDK_ROOT)/sdk/common/include/vitamips/rpc_contract.h \
+           $(SDK_ROOT)/sdk/mips/include/vitamips/mips/kermit_hw.h \
            kermit_protocol_reference.h
 	@mkdir -p $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) $< -o $@
+	$(CC) $(CPPFLAGS) -I$(SDK_ROOT)/sdk/mips/include \
+		$(CFLAGS) $(SANITIZERS) $< -o $@
 
 $(DISPATCH_TARGET): test_dispatcher.c ../sdk/arm/src/dispatcher.c \
                     ../sdk/arm/include/vitamips/arm/dispatcher.h

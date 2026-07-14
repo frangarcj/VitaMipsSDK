@@ -15,7 +15,9 @@
 #define VITAMIPS_RPC_DRAW_LIST   2u
 #define VITAMIPS_RPC_AUDIO_PROBE 0x3E4u
 #define VITAMIPS_RPC_ME_EXEC     0xC60u
+#define VITAMIPS_RPC_PING        0xE000u
 #define VITAMIPS_RPC_EXTRA_DRAW  0xE001u
+#define VITAMIPS_RPC_PING_REPLY  0x564D49505350494Eull
 
 /* SceCompat has 16 equivalent mode queues and three physical response slots.
    This array is only the routing policy used by the regression application. */

@@ -29,7 +29,7 @@ if [ "$#" -gt 1 ]; then
   exit 2
 fi
 case "$SAMPLE" in
-  triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller|06-display-vblank|07-vita-native-display|08-msfs) ;;
+  triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller|06-display-vblank|07-vita-native-display|08-msfs|09-kermit-basic) ;;
   *)
     echo "Unknown sample '$SAMPLE'; pass a sample name, not a VPK path." >&2
     exit 2
@@ -152,4 +152,25 @@ echo "Debug log: $LOG"
 if ! rg -a '\[VitaMips\]|\[MIPS\]' "$LOG" 2>/dev/null; then
   echo "WARNING: launch was accepted, but no VitaMips diagnostics were captured." >&2
   exit 2
+fi
+
+# Samples with a deterministic hardware assertion must not be reported as a
+# successful deployment merely because the process produced some output.
+case "$SAMPLE" in
+  04-pspsdk-template)
+    EXPECTED='\[MIPS\] Hello World'
+    ;;
+  06-display-vblank)
+    EXPECTED='\[MIPS\] vblank .* PASS'
+    ;;
+  09-kermit-basic)
+    EXPECTED='\[MIPS\] Kermit ping PASS'
+    ;;
+  *)
+    EXPECTED=
+    ;;
+esac
+if [ -n "$EXPECTED" ] && ! rg -a "$EXPECTED" "$LOG" >/dev/null; then
+  echo "Hardware regression failed for sample $SAMPLE." >&2
+  exit 3
 fi
