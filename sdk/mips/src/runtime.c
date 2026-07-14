@@ -34,8 +34,7 @@ static volatile VitaMipsShared *g_shared =
 static uint32_t g_timeout_spins = VITAMIPS_MIPS_DEFAULT_TIMEOUT;
 static VitaMipsVirtualInterruptHandler
     g_virtual_handlers[MAX_VIRTUAL_HANDLERS];
-static volatile uint32_t g_response_ready[VITAMIPS_NUM_CHANNELS];
-static volatile uint64_t g_response_value[VITAMIPS_NUM_CHANNELS];
+static volatile uint64_t *g_response_target[VITAMIPS_NUM_CHANNELS];
 static volatile VitaMipsKermitTrace *const g_trace =
     (volatile VitaMipsKermitTrace *)VITAMIPS_KERMIT_TRACE_ADDR;
 
@@ -137,8 +136,9 @@ void mips_interrupt_dispatch(void)
   for (i = 0; i < VITAMIPS_NUM_CHANNELS; i++) {
     if (bits & (1u << (i + 7u))) {
       g_trace->reserved = responses[i].response_addr;
-      g_response_value[i] = responses[i].value;
-      g_response_ready[i] = 1;
+      if (g_response_target[i])
+        *g_response_target[i] = responses[i].value;
+      __asm__ volatile ("sync" ::: "memory");
       g_shared->dbg_response_seen[i]++;
       /* Sony re-raises this bit only after sceKernelSignalSema succeeds.
          Bare-metal has no response semaphore: the volatile ready flag is the
@@ -236,6 +236,7 @@ int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
   volatile VitaMipsCommandSlot *commands =
       (volatile VitaMipsCommandSlot *)0xBFC00800;
   uint32_t request_bit;
+  uint32_t completion;
   uint32_t spin;
 
   if (mode >= VITAMIPS_NUM_MODES || channel >= VITAMIPS_NUM_CHANNELS ||
@@ -251,7 +252,8 @@ int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
   }
 
   request_bit = vitamips_kermit_request_bit(channel);
-  g_response_ready[channel] = 0;
+  completion = g_shared->dbg_response_seen[channel];
+  g_response_target[channel] = response;
   request->command = command;
   request->response_addr = (uint32_t)response;
   commands[channel].command = (mode << 16) | (uint16_t)command;
@@ -268,16 +270,18 @@ int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
   __asm__ volatile ("sync" ::: "memory");
   g_trace->phase = VITAMIPS_KERMIT_TRACE_WAIT_RESPONSE;
 
-  for (spin = 0; !g_response_ready[channel]; spin++) {
+  for (spin = 0; g_shared->dbg_response_seen[channel] == completion; spin++) {
     if (spin > g_timeout_spins) {
       REG32(0xBC300050) &= ~request_bit;
+      g_response_target[channel] = 0;
       g_trace->timeouts++;
       g_trace->phase = VITAMIPS_KERMIT_TRACE_TIMEOUT;
       return VITAMIPS_MIPS_ERR_TIMEOUT;
     }
     __asm__ volatile ("nop");
   }
-  *response = g_response_value[channel];
+  __asm__ volatile ("sync" ::: "memory");
+  g_response_target[channel] = 0;
   REG32(0xBC300050) &= ~request_bit;
   g_trace->responses++;
   g_trace->phase = VITAMIPS_KERMIT_TRACE_COMPLETE;
@@ -335,8 +339,7 @@ int vitamips_mips_init(const VitaMipsMipsConfig *config)
   for (i = 0; i < MAX_VIRTUAL_HANDLERS; i++)
     g_virtual_handlers[i] = 0;
   for (i = 0; i < VITAMIPS_NUM_CHANNELS; i++) {
-    g_response_ready[i] = 0;
-    g_response_value[i] = 0;
+    g_response_target[i] = 0;
   }
   g_shared->magic = VITAMIPS_RPC_MAGIC;
   g_shared->version = VITAMIPS_RPC_VERSION;
