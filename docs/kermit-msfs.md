@@ -1,10 +1,11 @@
 # Sony MSFS contract
 
-VitaMips uses two 64-byte-aligned `0x4000` bounce buffers in payload BSS through
+VitaMips uses three 64-byte-aligned `0x4000` bounce buffers in payload BSS through
 their uncached KSEG1 aliases. Paths and write data are copied into them before
 the mode-3 request; read data is copied back after the response. The second
-buffer carries two-path operations, stat objects and directory entries. This avoids
-invalidating partial cache lines belonging to the active MIPS stack. Public
+and third buffers carry two-path operations, stat objects and independent
+control input/output data. This avoids invalidating partial cache lines
+belonging to the active MIPS stack. Public
 reads and writes larger than one Sony-sized chunk are split into repeated
 requests by the MIPS client.
 
@@ -79,9 +80,10 @@ permissions. The sample runner enables it only when built with
 The compatibility library exports the PSPSDK-declared `sceIoOpen`,
 `sceIoClose`, `sceIoRead`, `sceIoWrite`, `sceIoLseek`, `sceIoMkdir`,
 `sceIoRmdir`, `sceIoRename`, `sceIoRemove`, `sceIoGetstat`, `sceIoDopen`,
-`sceIoDread`, `sceIoDclose`, `sceIoChstat` and `sceIoChdir` symbols as a thin
-surface over that same client. Newlib and `sceIo*` therefore share handles and
-wire semantics rather than maintaining separate filesystem stacks.
+`sceIoDread`, `sceIoDclose`, `sceIoChstat`, `sceIoChdir`, `sceIoDevctl`,
+`sceIoIoctl` and the callback-free asynchronous family as a thin surface over
+that same client. Newlib and `sceIo*` therefore share handles and wire semantics
+rather than maintaining separate filesystem stacks.
 
 `C69` publishes an explicit `0x58` stat wire object. The fields match the
 observed PSP/Vita layout, but both endpoints copy them explicitly instead of
@@ -99,17 +101,32 @@ on MIPS before crossing Kermit. `C5D` copies the complete `0x58` input stat and
 passes Sony's change-bit mask unchanged to Vita `sceIoChstat`.
 
 Handles remain opaque across the boundary. The ARM provider owns a bounded
-handle table rather than exposing arbitrary Vita descriptors. Synchronous I/O
-comes first; Sony's PSP `IoFileMgr` supplies its own asynchronous/threading
-layer, which VitaMips cannot reproduce until a MIPS scheduler exists.
+handle table rather than exposing arbitrary Vita descriptors. MIPS additionally
+tracks the canonical path of each open file, updates it after rename and uses
+`C69` to implement Newlib `_fstat`. This is faithful for ordinary files, but a
+file unlinked while still open cannot be statted by path as a real descriptor
+could.
+
+Sony's asynchronous `IoFileMgr` behavior depends on PSP threads. VitaMips
+exports a callback-free immediate-completion adaptation: an `*Async` call runs
+the corresponding synchronous mode-3 request, and `Wait/Poll/GetAsyncStat`
+return the stored result. It provides source compatibility without pretending
+that I/O overlaps MIPS execution. Background requests, priorities and callback
+dispatch remain blocked on a MIPS scheduler.
 
 This design deliberately does not reuse mode 15 for files. It preserves Sony's
 service split and lets future PSP-compatible code use the same command ABI.
 
-`devctl C60` and `ioctl C6F` remain deliberately unexported. Their transport
-shapes are recovered, but their command numbers define additional per-device
-contracts and authority; blindly forwarding arbitrary buffers or translating
-`ms0:` to a Vita device would make the trusted boundary broader than the API
-claims. Each useful command must be recovered and admitted explicitly. `C63`
-and `C6E` are device lifecycle hooks and belong to service start/stop rather
-than application-facing file calls.
+`devctl C60` and `ioctl C6F` use the recovered six-argument envelopes, but are
+not generic passthroughs. `sceIoDevctl` admits PSP command `0x02425818`
+(`SCE_PR_GETDEV`) and reproduces Sony's special handling of its nested output
+pointer by returning the normalized 20-byte capacity object. `sceIoIoctl`
+admits only the forwarded MSFS command observed in `kermit_msfs`, `0x02415050`;
+unknown commands fail with `ENOTSUP`. Extending either allowlist requires
+reversing that command's buffers and authority first.
+
+`C63` and `C6E` are lifecycle hooks rather than public file calls. The MIPS
+client lazily sends `C63` before its first valid MSFS operation, and the module
+fini path sends `C6E`; the ARM backend gates operations while inactive and
+closes every remaining file and directory handle on exit. Both hooks use the
+recovered 12-byte device argument.

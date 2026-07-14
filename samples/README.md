@@ -29,6 +29,12 @@ regression is retained for the SceCompat-backed implementation.
 real Vita display VBlank pulses through the MIPS `sceDisplay` compatibility
 layer, and prints the observed counter delta both on screen and to the ARM log.
 
+`08-msfs` is the integrated filesystem regression. It mixes Newlib/stdio and
+PSPSDK `sceIo*` calls, multichunk I/O, relative paths, metadata, directories,
+`_fstat`, `ENOENT`, capacity `devctl`, rejected unknown `ioctl`, immediate async
+completion and `C63/C6E` lifecycle. The trusted build also proves an explicitly
+allowed native Vita path outside the virtual `ms0:` root.
+
 `09-kermit-basic` isolates the MIPS-to-ARM direction: it publishes one constant
 mode-5/channel-1 request and requires `sceCompatWaitAndGetRequest` plus
 `sceCompatReturnValueEx` to complete the round trip.

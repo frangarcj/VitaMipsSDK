@@ -42,7 +42,14 @@ initially `ms0:/`. `sceIoChdir` validates a new directory through Sony command
 the same current directory without depending on ARM process-global state.
 
 Path-based `stat()` uses the recovered `C69` command and converts its explicit
-`0x58` wire structure to Newlib mode and size. The bring-up error adapter still
-maps remote negative results coarsely to `EIO`/`EBADF`/`ENOENT`; timestamps,
-exact PSP-to-Newlib error translation and faithful `_fstat(fd)` remain. `C69`
-addresses a path, so `_fstat` cannot simply forward an opaque handle.
+`0x58` wire structure to Newlib mode and size. `_fstat(fd)` resolves the
+canonical path recorded for the opaque MIPS handle and uses the same command;
+rename updates that record. The limitation is unlink-while-open: because `C69`
+addresses a path, the removed file can no longer be queried like a native open
+descriptor.
+
+Syscall glue converts negative host errno values and PSP-style `0x800100xx`
+results into Newlib's `-1` plus `errno` convention. Exact timestamps are still
+not populated in the reduced stat conversion; mode and size are covered by
+offline and hardware regressions. Hardware also verifies that a missing path
+returns `-1` with `ENOENT` through the complete MIPS→ARM path.

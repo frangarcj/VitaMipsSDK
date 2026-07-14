@@ -65,6 +65,11 @@ VITAMIPS_MSFS_TRUSTED=1 ./deploy.sh 08-msfs
 This removes the VitaMips root restriction, not Vita kernel permissions. The
 runner prints a warning whenever the trusted policy is present.
 
+The mode-3 layer also reproduces lazy `C63`/fini `C6E`, descriptor `_fstat`,
+the reversed capacity `devctl`, one allowlisted MSFS `ioctl` and a
+callback-free immediate-completion async adaptation. Unknown control commands
+remain rejected; background async requires a future MIPS scheduler.
+
 Hardware deployment takes a sample name and enforces a stop/teardown delay:
 
 ```sh

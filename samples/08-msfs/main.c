@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -51,6 +52,8 @@ int main(void)
   int async_wait_result;
   int devctl_result;
   int ioctl_reject_result;
+  int missing_stat_result;
+  int missing_errno;
   int mkdir_result;
   int chdir_result;
   int rename_result;
@@ -75,6 +78,9 @@ int main(void)
   (void)sceIoRmdir(TEST_DIR);
   mkdir_result = sceIoMkdir(TEST_DIR, 0777);
   chdir_result = sceIoChdir(TEST_DIR);
+  errno = 0;
+  missing_stat_result = stat("definitely-missing.bin", &libc_stat);
+  missing_errno = errno;
 
   stream = fopen(REL_PATH, "wb");
   if (!stream) {
@@ -144,7 +150,9 @@ int main(void)
   parent_chdir_result = sceIoChdir(TEST_PARENT);
   rmdir_result = sceIoRmdir(TEST_DIR);
 
-  if (mkdir_result == 0 && chdir_result == 0 && written == sizeof(source) &&
+  if (mkdir_result == 0 && chdir_result == 0 &&
+      missing_stat_result == -1 && missing_errno == ENOENT &&
+      written == sizeof(source) &&
       close_result == 0 && rename_result == 0 &&
       getstat_result == 0 && chstat_result == 0 &&
       psp_stat.st_size == (SceOff)sizeof(source) &&
@@ -168,12 +176,14 @@ int main(void)
     printf("MSFS round trip PASS: %u bytes, stdio/sceIo/path ops\n",
            (unsigned)sizeof(source));
   } else {
-    printf("MSFS I/O failed: mkdir/chdir=%d/%d write=%u close=%d rename=%d "
+    printf("MSFS I/O failed: mkdir/chdir=%d/%d missing=%d/%d "
+           "write=%u close=%d rename=%d "
            "getstat/chstat=%d/%d/%lld stat=%d/%lld dir=%d/%d/%d fread=%u "
            "fclose=%d read=%d fstat=%d/%lld async=%d/%d/%lld "
            "devctl=%d/%u/%u ioctl=%d "
            "pspclose=%d remove=%d parent/rmdir=%d/%d\n",
-           mkdir_result, chdir_result, (unsigned)written, close_result,
+           mkdir_result, chdir_result, missing_stat_result, missing_errno,
+           (unsigned)written, close_result,
            rename_result, getstat_result, chstat_result,
            (long long)psp_stat.st_size,
            stat_result, (long long)libc_stat.st_size,

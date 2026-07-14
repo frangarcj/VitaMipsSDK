@@ -112,10 +112,18 @@ selección viven en `docs/scecompat-contracts.md`.
       tipados y neutralización del puntero privado ARM.
 - [x] Añadir `chstat C5D` y `chdir C6D`; el cwd vive en MIPS, ARM valida el
       destino y todas las rutas relativas se califican antes de cruzar Kermit.
-- [ ] Recuperar comandos concretos de `devctl/ioctl` antes de exponerlos. No
-      ofrecer un passthrough genérico que amplíe autoridad o rompa el sandbox.
-- [ ] Integrar `init C63`/`exit C6E` en el lifecycle del servicio cuando el
-      backend necesite estado de dispositivo; no son APIs públicas de archivo.
+- [x] Recuperar y admitir explícitamente `devctl 0x02425818` (capacidad con
+      salida normalizada de 20 bytes) e `ioctl 0x02415050`. Los demás comandos
+      se rechazan: no existe un passthrough genérico que amplíe autoridad.
+- [x] Integrar `init C63` perezoso y `exit C6E` en el lifecycle del módulo con
+      el argumento de dispositivo de 12 bytes; ARM bloquea operaciones fuera
+      de lifecycle y cierra los handles restantes al salir.
+- [x] Implementar `_fstat` mediante el registro MIPS handle→ruta y `C69`, con
+      actualización tras rename, y traducir resultados negativos y errores
+      PSP `0x800100xx` al `errno` de Newlib.
+- [x] Exponer la familia async sin callbacks como adaptación de finalización
+      inmediata. Concurrencia real, prioridades y callbacks esperan a un
+      scheduler MIPS.
 - [x] Añadir `sceIoOpen/Close/Read/Write/Lseek` con los tipos y declaraciones
       de PSPSDK sobre el mismo cliente, sin enlazar stubs de syscalls PSP.
 - [x] Validar `08-msfs` en Vita: el contenido vuelve intacto y el sample emite
@@ -128,7 +136,11 @@ selección viven en `docs/scecompat-contracts.md`.
       `ms0` virtual. La regresión stdio/path/stat/directorio completa 41/41
       requests, sin bad ni timeout, y limpia archivo y directorio al terminar.
       La regresión final añade `chstat` y dos cambios de cwd, usa rutas relativas
-      para stdio y `sceIo*`, y completa 44/44 requests sin bad ni timeout.
+      para stdio y `sceIo*`, y completa 44/44 requests sin bad ni timeout. La
+      ampliación de lifecycle, `_fstat`, capacidad, ioctl allowlisted y async
+      inmediato completó 52/52 requests. La regresión definitiva añadió la
+      traducción integrada de un `stat` inexistente a `ENOENT` y completó 53/53
+      requests; `C6E` fue el último comando y no hubo bad ni timeout.
 - [x] Añadir `09-kermit-basic`: ping constante y marcador PASS utilizable como
       test de humo, sin depender de EXTRA, MSFS ni GXM. Tras corregir la
       evidencia histórica, el bring-up usa primero el camino realmente probado

@@ -37,6 +37,9 @@ when compatibility requires it.
 | `sceIoDopen/Dread/Dclose` | compatible synchronous subset | 0x160 wire dirent; native ARM private pointer is never exposed |
 | `sceIoChstat` | compatible synchronous subset | Sony C5D stat input and change-bit mask translated to Vita |
 | `sceIoChdir` | adapted | ARM validates the directory; MIPS owns cwd and qualifies relative paths |
+| `sceIoDevctl` | compatible command subset | C60 and Sony's normalized 20-byte result for capacity command `0x02425818` |
+| `sceIoIoctl` | compatible command subset | C6F; only reversed MSFS command `0x02415050` is admitted |
+| `sceIo*Async`, `Wait/Poll/GetAsyncStat` | adapted | Runs synchronously and stores an immediately observable completion result |
 
 Delay currently busy-waits on the ARM monotonic snapshot because Allegrex has
 no scheduler and its hardware timers remain stopped. It blocks the sole MIPS
@@ -68,11 +71,21 @@ and `fclose` reach the same primitive client as `sceIo*`. The hardware
 regression creates a directory, writes and reads 16,641 bytes through multiple
 `0x4000` requests, renames and removes the file, then removes the directory.
 
-The missing surface is explicit: generic device/ioctl commands and asynchronous
-I/O are not exported. Their wire envelopes are known, but individual command
-semantics and authority must be recovered before implementation. Path-based
-Newlib `stat()` is implemented; faithful `_fstat(fd)` still needs a
-handle-identity design because Sony's `C69` command addresses a path. See
+Device control remains an allowlisted surface. `sceIoDevctl` implements the
+reversed capacity command and `sceIoIoctl` forwards only the concrete MSFS
+command seen in Sony's producer; every unknown command is rejected instead of
+being granted generic access to Vita devices. `C63` is issued lazily before
+file work and module fini issues `C6E`.
+
+Path-based Newlib `stat()` and descriptor `_fstat()` are implemented. Because
+Sony's `C69` addresses a path, MIPS records the canonical path for every open
+handle and updates it after rename. This preserves normal behavior but cannot
+model statting an unlinked-yet-open file exactly.
+
+The asynchronous family is an immediate-completion adaptation: it performs the
+synchronous request first, then exposes its result through
+`Wait/Poll/GetAsyncStat`. There is no background overlap, priority scheduling or
+callback delivery until the MIPS runtime gains a scheduler. See
 `kermit-msfs.md`.
 
 ## Display and debug screen
