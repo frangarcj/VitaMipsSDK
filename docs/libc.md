@@ -36,6 +36,11 @@ path/buffer operations cross Kermit. ARM owns Vita descriptors behind opaque
 handles and confines `ms0:` to `ux0:data/VitaMips/ms0`. `fopen/fwrite/fread`
 and `fclose` have completed a multichunk hardware round-trip.
 
+Relative paths are resolved by the MIPS MSFS client against a private cwd,
+initially `ms0:/`. `sceIoChdir` validates a new directory through Sony command
+`C6D` before committing it, so Newlib and the PSPSDK-compatible calls observe
+the same current directory without depending on ARM process-global state.
+
 Path-based `stat()` uses the recovered `C69` command and converts its explicit
 `0x58` wire structure to Newlib mode and size. The bring-up error adapter still
 maps remote negative results coarsely to `EIO`/`EBADF`/`ENOENT`; timestamps,

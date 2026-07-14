@@ -110,7 +110,12 @@ selección viven en `docs/scecompat-contracts.md`.
       Newlib; modo y tamaño verificados en Vita.
 - [x] Añadir `dopen/dread/dclose C5F/C65/C64` con dirent wire `0x160`, handles
       tipados y neutralización del puntero privado ARM.
-- [ ] Recuperar y añadir `chstat`, `chdir`, devctl/ioctl e init/exit.
+- [x] Añadir `chstat C5D` y `chdir C6D`; el cwd vive en MIPS, ARM valida el
+      destino y todas las rutas relativas se califican antes de cruzar Kermit.
+- [ ] Recuperar comandos concretos de `devctl/ioctl` antes de exponerlos. No
+      ofrecer un passthrough genérico que amplíe autoridad o rompa el sandbox.
+- [ ] Integrar `init C63`/`exit C6E` en el lifecycle del servicio cuando el
+      backend necesite estado de dispositivo; no son APIs públicas de archivo.
 - [x] Añadir `sceIoOpen/Close/Read/Write/Lseek` con los tipos y declaraciones
       de PSPSDK sobre el mismo cliente, sin enlazar stubs de syscalls PSP.
 - [x] Validar `08-msfs` en Vita: el contenido vuelve intacto y el sample emite
@@ -122,6 +127,8 @@ selección viven en `docs/scecompat-contracts.md`.
       requests sin timeout. En trusted usa una ruta nativa fuera de la raíz
       `ms0` virtual. La regresión stdio/path/stat/directorio completa 41/41
       requests, sin bad ni timeout, y limpia archivo y directorio al terminar.
+      La regresión final añade `chstat` y dos cambios de cwd, usa rutas relativas
+      para stdio y `sceIo*`, y completa 44/44 requests sin bad ni timeout.
 - [x] Añadir `09-kermit-basic`: ping constante y marcador PASS utilizable como
       test de humo, sin depender de EXTRA, MSFS ni GXM. Tras corregir la
       evidencia histórica, el bring-up usa primero el camino realmente probado

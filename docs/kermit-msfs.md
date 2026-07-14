@@ -1,8 +1,9 @@
 # Sony MSFS contract
 
-VitaMips uses one 64-byte-aligned `0x4000` bounce buffer in payload BSS through
-its uncached KSEG1 alias. Paths and write data are copied into it before the
-mode-3 request; read data is copied back after the response. This avoids
+VitaMips uses two 64-byte-aligned `0x4000` bounce buffers in payload BSS through
+their uncached KSEG1 aliases. Paths and write data are copied into them before
+the mode-3 request; read data is copied back after the response. The second
+buffer carries two-path operations, stat objects and directory entries. This avoids
 invalidating partial cache lines belonging to the active MIPS stack. Public
 reads and writes larger than one Sony-sized chunk are split into repeated
 requests by the MIPS client.
@@ -78,9 +79,9 @@ permissions. The sample runner enables it only when built with
 The compatibility library exports the PSPSDK-declared `sceIoOpen`,
 `sceIoClose`, `sceIoRead`, `sceIoWrite`, `sceIoLseek`, `sceIoMkdir`,
 `sceIoRmdir`, `sceIoRename`, `sceIoRemove`, `sceIoGetstat`, `sceIoDopen`,
-`sceIoDread` and `sceIoDclose` symbols as a thin surface over that same client.
-Newlib and `sceIo*` therefore share handles and wire semantics rather than
-maintaining separate filesystem stacks.
+`sceIoDread`, `sceIoDclose`, `sceIoChstat` and `sceIoChdir` symbols as a thin
+surface over that same client. Newlib and `sceIo*` therefore share handles and
+wire semantics rather than maintaining separate filesystem stacks.
 
 `C69` publishes an explicit `0x58` stat wire object. The fields match the
 observed PSP/Vita layout, but both endpoints copy them explicitly instead of
@@ -89,6 +90,14 @@ the ARM-only `d_private` pointer is replaced with zero before MIPS sees it.
 File and directory handles carry distinct backend types so `Close` and
 `Dclose` cannot be interchanged accidentally.
 
+The current directory is MIPS-client state, initially `ms0:/`. `C6D` resolves
+the requested path, asks ARM to validate that the target is a directory, and
+only then commits the new MIPS cwd. Vita's public user API does not export a
+process `sceIoChdir`, so ARM performs the equivalent validation with
+`sceIoDopen/sceIoDclose`; subsequent relative paths are made device-qualified
+on MIPS before crossing Kermit. `C5D` copies the complete `0x58` input stat and
+passes Sony's change-bit mask unchanged to Vita `sceIoChstat`.
+
 Handles remain opaque across the boundary. The ARM provider owns a bounded
 handle table rather than exposing arbitrary Vita descriptors. Synchronous I/O
 comes first; Sony's PSP `IoFileMgr` supplies its own asynchronous/threading
@@ -96,3 +105,11 @@ layer, which VitaMips cannot reproduce until a MIPS scheduler exists.
 
 This design deliberately does not reuse mode 15 for files. It preserves Sony's
 service split and lets future PSP-compatible code use the same command ABI.
+
+`devctl C60` and `ioctl C6F` remain deliberately unexported. Their transport
+shapes are recovered, but their command numbers define additional per-device
+contracts and authority; blindly forwarding arbitrary buffers or translating
+`ms0:` to a Vita device would make the trusted boundary broader than the API
+claims. Each useful command must be recovered and admitted explicitly. `C63`
+and `C6E` are device lifecycle hooks and belong to service start/stop rather
+than application-facing file calls.
