@@ -97,6 +97,11 @@ static void test_wire_layout(void)
   CHECK(offsetof(VitaMipsKermitRequest, args) == 0x10u);
   CHECK(sizeof(VitaMipsExtraDraw) == 0x40u);
   CHECK(offsetof(VitaMipsExtraDraw, coords) == 0x10u);
+  CHECK(sizeof(VitaMipsKermitTrace) == 0x40u);
+  CHECK(VITAMIPS_KERMIT_TRACE_ADDR >=
+        VITAMIPS_REQUEST_BASE +
+        VITAMIPS_NUM_CHANNELS * VITAMIPS_REQUEST_STRIDE);
+  CHECK((VITAMIPS_KERMIT_TRACE_ADDR & 0x3fu) == 0u);
   CHECK(sizeof(VitaMipsShared) <= 0x100u);
   CHECK(offsetof(VitaMipsShared, log) + sizeof(VitaMipsLogRing) <= 0x100u);
 

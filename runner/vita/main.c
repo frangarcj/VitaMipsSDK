@@ -130,6 +130,7 @@ int main(void)
   uint64_t stop_at;
   uint32_t last_vblank;
   volatile VitaMipsDisplayState *psp_display;
+  volatile VitaMipsKermitTrace *kermit_trace;
 
   sceClibPrintf("[VitaMips] runner starting\n");
   result = vitamips_vita_platform_start(&platform, &config);
@@ -148,6 +149,9 @@ int main(void)
   }
 
   reset_arm_metrics(platform.shared);
+  kermit_trace = (volatile VitaMipsKermitTrace *)
+      vitamips_vita_map_mips_uncached(&platform, VITAMIPS_KERMIT_TRACE_ADDR,
+                                      sizeof(*kermit_trace));
   backend.platform = &platform;
   backend.log_line_start = 1;
 #ifndef VITAMIPS_MSFS_SAMPLE
@@ -321,6 +325,19 @@ int main(void)
                   platform.shared->wk_getreq_fail[1],
                   platform.shared->interrupt_count,
                   platform.shared->dbg_last_pending);
+    if (kermit_trace &&
+        kermit_trace->magic == VITAMIPS_KERMIT_TRACE_MAGIC) {
+      sceClibPrintf("[VitaMips] Kermit trace: seq=%u phase=%u "
+                    "slot=%08x/%08x bit=%08x bus=%08x/%08x/%08x "
+                    "raise=%08x/%08x/%08x timeout=%u response=%u\n",
+                    kermit_trace->sequence, kermit_trace->phase,
+                    kermit_trace->mode_command, kermit_trace->request_addr,
+                    kermit_trace->request_bit, kermit_trace->bus_before,
+                    kermit_trace->bus_command_after, kermit_trace->bus_after,
+                    kermit_trace->raise_before, kermit_trace->raise_cleared,
+                    kermit_trace->raise_set, kermit_trace->timeouts,
+                    kermit_trace->responses);
+    }
   }
   vitamips_vita_transport_request_stop(&transport);
   vitamips_vita_platform_stop(&platform);

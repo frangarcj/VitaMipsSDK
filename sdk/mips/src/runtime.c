@@ -29,6 +29,8 @@ static VitaMipsVirtualInterruptHandler
     g_virtual_handlers[MAX_VIRTUAL_HANDLERS];
 static volatile uint32_t g_response_ready[VITAMIPS_NUM_CHANNELS];
 static volatile uint64_t g_response_value[VITAMIPS_NUM_CHANNELS];
+static volatile VitaMipsKermitTrace *const g_trace =
+    (volatile VitaMipsKermitTrace *)VITAMIPS_KERMIT_TRACE_ADDR;
 
 extern void mips_interrupt_entry(void);
 
@@ -63,23 +65,37 @@ static void resume_interrupts(uint32_t state)
   __asm__ volatile ("sync; mtic %0, $0; sync" :: "r"(state) : "memory");
 }
 
-static void raise_compat_interrupt(uint32_t bits)
+static void raise_compat_interrupt(uint32_t bits,
+                                   volatile VitaMipsKermitTrace *trace)
 {
   uint32_t state = suspend_interrupts();
   uint32_t old = REG32(0xBC300050);
+  uint32_t readback;
+  if (trace)
+    trace->raise_before = old;
   REG32(0xBC300050) = old & ~bits;
-  (void)REG32(0xBC300050);
+  readback = REG32(0xBC300050);
+  if (trace)
+    trace->raise_cleared = readback;
   REG32(0xBC300050) = old | bits;
-  (void)REG32(0xBC300050);
+  readback = REG32(0xBC300050);
+  if (trace)
+    trace->raise_set = readback;
   resume_interrupts(state);
 }
 
-static void wait_compat_ready(void)
+static void wait_compat_ready(volatile VitaMipsKermitTrace *trace)
 {
   __asm__ volatile ("sync" ::: "memory");
+  if (trace)
+    trace->bus_before = REG32(0xBD000000);
   REG32(0xBD000004) = 0xf;
   while (REG32(0xBD000004) != 0) { }
+  if (trace)
+    trace->bus_command_after = REG32(0xBD000004);
   while (REG32(0xBD000000) != 0xf) { }
+  if (trace)
+    trace->bus_after = REG32(0xBD000000);
 }
 
 static void handle_virtual_interrupts(uint16_t bits)
@@ -116,7 +132,7 @@ void mips_interrupt_dispatch(void)
       g_response_value[i] = responses[i].value;
       g_response_ready[i] = 1;
       g_shared->dbg_response_seen[i]++;
-      raise_compat_interrupt(1u << (i + 7u));
+      raise_compat_interrupt(1u << (i + 7u), 0);
     }
   }
 }
@@ -195,9 +211,9 @@ int vitamips_raise_virtual_interrupt(uint32_t code)
 {
   if (code >= 32u)
     return VITAMIPS_MIPS_ERR_ARGUMENT;
-  wait_compat_ready();
+  wait_compat_ready(0);
   REG32(0xBC300038) |= 1u << code;
-  raise_compat_interrupt(1u << code);
+  raise_compat_interrupt(1u << code, 0);
   return VITAMIPS_MIPS_OK;
 }
 
@@ -214,6 +230,8 @@ int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
       request == 0 || response == 0)
     return VITAMIPS_MIPS_ERR_ARGUMENT;
 
+  g_trace->sequence++;
+  g_trace->phase = VITAMIPS_KERMIT_TRACE_WAIT_ARM;
   for (spin = 0; !g_shared->arm_ready; spin++) {
     if (spin > g_timeout_spins)
       return VITAMIPS_MIPS_ERR_TIMEOUT;
@@ -226,19 +244,31 @@ int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
   request->response_addr = (uint32_t)request;
   commands[channel].command = (mode << 16) | (uint16_t)command;
   commands[channel].request = (uint32_t)request;
+  g_trace->mode_command = commands[channel].command;
+  g_trace->request_addr = commands[channel].request;
+  g_trace->request_bit = request_bit;
+  g_trace->phase = VITAMIPS_KERMIT_TRACE_SLOT_READY;
   vitamips_cache_writeback_all();
-  wait_compat_ready();
-  raise_compat_interrupt(request_bit);
+  g_trace->phase = VITAMIPS_KERMIT_TRACE_WAIT_BUS;
+  wait_compat_ready(g_trace);
+  raise_compat_interrupt(request_bit, g_trace);
+  g_trace->phase = VITAMIPS_KERMIT_TRACE_RAISED;
+  __asm__ volatile ("sync" ::: "memory");
+  g_trace->phase = VITAMIPS_KERMIT_TRACE_WAIT_RESPONSE;
 
   for (spin = 0; !g_response_ready[channel]; spin++) {
     if (spin > g_timeout_spins) {
       REG32(0xBC300050) &= ~request_bit;
+      g_trace->timeouts++;
+      g_trace->phase = VITAMIPS_KERMIT_TRACE_TIMEOUT;
       return VITAMIPS_MIPS_ERR_TIMEOUT;
     }
     __asm__ volatile ("nop");
   }
   *response = g_response_value[channel];
   REG32(0xBC300050) &= ~request_bit;
+  g_trace->responses++;
+  g_trace->phase = VITAMIPS_KERMIT_TRACE_COMPLETE;
   return VITAMIPS_MIPS_OK;
 }
 
@@ -273,6 +303,22 @@ int vitamips_mips_init(const VitaMipsMipsConfig *config)
   REG32(0xBC100050) |= 0x4080u;
   special_request();
 
+  g_trace->magic = VITAMIPS_KERMIT_TRACE_MAGIC;
+  g_trace->version = VITAMIPS_KERMIT_TRACE_VERSION;
+  g_trace->sequence = 0;
+  g_trace->phase = VITAMIPS_KERMIT_TRACE_IDLE;
+  g_trace->mode_command = 0;
+  g_trace->request_addr = 0;
+  g_trace->request_bit = 0;
+  g_trace->bus_before = 0;
+  g_trace->bus_command_after = 0;
+  g_trace->bus_after = 0;
+  g_trace->raise_before = 0;
+  g_trace->raise_cleared = 0;
+  g_trace->raise_set = 0;
+  g_trace->timeouts = 0;
+  g_trace->responses = 0;
+  g_trace->reserved = 0;
   vitamips_time_init();
   for (i = 0; i < MAX_VIRTUAL_HANDLERS; i++)
     g_virtual_handlers[i] = 0;

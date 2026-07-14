@@ -29,6 +29,39 @@
 #define VITAMIPS_SHARED_ADDR     0xA8000000u
 #define VITAMIPS_REQUEST_BASE    0xA8000100u
 #define VITAMIPS_REQUEST_STRIDE  0x100u
+#define VITAMIPS_KERMIT_TRACE_ADDR 0xA8000400u
+#define VITAMIPS_KERMIT_TRACE_MAGIC 0x564B5452u
+#define VITAMIPS_KERMIT_TRACE_VERSION 1u
+
+enum VitaMipsKermitTracePhase {
+  VITAMIPS_KERMIT_TRACE_IDLE = 0,
+  VITAMIPS_KERMIT_TRACE_WAIT_ARM,
+  VITAMIPS_KERMIT_TRACE_SLOT_READY,
+  VITAMIPS_KERMIT_TRACE_WAIT_BUS,
+  VITAMIPS_KERMIT_TRACE_RAISED,
+  VITAMIPS_KERMIT_TRACE_WAIT_RESPONSE,
+  VITAMIPS_KERMIT_TRACE_TIMEOUT,
+  VITAMIPS_KERMIT_TRACE_COMPLETE
+};
+
+typedef struct VitaMipsKermitTrace {
+  volatile uint32_t magic;
+  volatile uint32_t version;
+  volatile uint32_t sequence;
+  volatile uint32_t phase;
+  volatile uint32_t mode_command;
+  volatile uint32_t request_addr;
+  volatile uint32_t request_bit;
+  volatile uint32_t bus_before;
+  volatile uint32_t bus_command_after;
+  volatile uint32_t bus_after;
+  volatile uint32_t raise_before;
+  volatile uint32_t raise_cleared;
+  volatile uint32_t raise_set;
+  volatile uint32_t timeouts;
+  volatile uint32_t responses;
+  volatile uint32_t reserved;
+} VitaMipsKermitTrace;
 
 typedef struct VitaMipsShared {
   volatile uint32_t magic;
@@ -78,6 +111,8 @@ _Static_assert(sizeof(VitaMipsKermitRequest) == 0x80,
                "Kermit request must be 0x80 bytes");
 _Static_assert(sizeof(VitaMipsExtraDraw) == 0x40,
                "EXTRA draw packet must be 0x40 bytes");
+_Static_assert(sizeof(VitaMipsKermitTrace) == 0x40,
+               "Kermit trace must be 0x40 bytes");
 _Static_assert(sizeof(VitaMipsShared) <= 0x100,
                "shared ABI must not overlap channel 0 request");
 
