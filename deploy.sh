@@ -163,6 +163,9 @@ case "$SAMPLE" in
   06-display-vblank)
     EXPECTED='\[MIPS\] vblank .* PASS'
     ;;
+  08-msfs)
+    EXPECTED='\[MIPS\] MSFS round trip PASS:'
+    ;;
   09-kermit-basic)
     EXPECTED='\[MIPS\] Kermit ping PASS'
     ;;
