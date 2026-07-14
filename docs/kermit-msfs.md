@@ -1,5 +1,11 @@
 # Sony MSFS contract
 
+VitaMips uses one 64-byte-aligned `0x4000` bounce buffer in payload BSS through
+its uncached KSEG1 alias. Paths and write data are copied into it before the
+mode-3 request; read data is copied back after the response. This avoids
+invalidating partial cache lines belonging to the active MIPS stack. Transfers
+larger than one Sony-sized chunk remain a client-loop task.
+
 The filesystem boundary is not a VitaMips-specific RPC. Sony's
 `kermit_msfs.elf` registers the PSP `ms0:` device and sends its operations over
 Kermit mode 3/channel 0. `kermit_flashfs.elf` uses the same operation worker on

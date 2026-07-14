@@ -7,6 +7,34 @@
 
 static volatile VitaMipsKermitRequest *const request =
     (volatile VitaMipsKermitRequest *)VITAMIPS_REQUEST_BASE;
+static uint8_t g_msfs_bounce[VITAMIPS_MSFS_MAX_TRANSFER]
+    __attribute__((aligned(64)));
+
+static volatile uint8_t *bounce_buffer(void)
+{
+  uintptr_t physical = (uintptr_t)g_msfs_bounce & 0x1fffffffu;
+  return (volatile uint8_t *)(physical | 0xa0000000u);
+}
+
+static void copy_to_bounce(const void *source, uint32_t size)
+{
+  const uint8_t *input = source;
+  volatile uint8_t *output = bounce_buffer();
+  uint32_t index;
+  for (index = 0; index < size; index++)
+    output[index] = input[index];
+  __asm__ volatile ("sync" ::: "memory");
+}
+
+static void copy_from_bounce(void *destination, uint32_t size)
+{
+  uint8_t *output = destination;
+  volatile const uint8_t *input = bounce_buffer();
+  uint32_t index;
+  __asm__ volatile ("sync" ::: "memory");
+  for (index = 0; index < size; index++)
+    output[index] = input[index];
+}
 
 static void clear_request(void)
 {
@@ -27,8 +55,20 @@ static int64_t call(uint32_t command)
 
 int vitamips_msfs_open(const char *path, uint32_t flags, uint32_t mode)
 {
+  volatile uint8_t *bounce = bounce_buffer();
+  uint32_t length;
+  if (!path)
+    return -22;
+  for (length = 0; length < VITAMIPS_MSFS_MAX_PATH; length++) {
+    bounce[length] = (uint8_t)path[length];
+    if (path[length] == '\0')
+      break;
+  }
+  if (length == VITAMIPS_MSFS_MAX_PATH)
+    return -36;
+  __asm__ volatile ("sync" ::: "memory");
   clear_request();
-  request->args[0] = (uint32_t)(uintptr_t)path;
+  request->args[0] = (uint32_t)(uintptr_t)bounce;
   request->args[1] = flags;
   request->args[2] = mode;
   return (int)call(VITAMIPS_MSFS_OPEN);
@@ -43,22 +83,32 @@ int vitamips_msfs_close(int handle)
 
 int vitamips_msfs_read(int handle, void *buffer, uint32_t size)
 {
+  int result;
+  if (!buffer && size)
+    return -22;
   if (size > VITAMIPS_MSFS_MAX_TRANSFER)
     size = VITAMIPS_MSFS_MAX_TRANSFER;
   clear_request();
   request->args[0] = (uint32_t)handle;
-  request->args[1] = (uint32_t)(uintptr_t)buffer;
+  request->args[1] = (uint32_t)(uintptr_t)bounce_buffer();
   request->args[2] = size;
-  return (int)call(VITAMIPS_MSFS_READ);
+  result = (int)call(VITAMIPS_MSFS_READ);
+  if (result > 0 && (uint32_t)result <= size)
+    copy_from_bounce(buffer, (uint32_t)result);
+  return result;
 }
 
 int vitamips_msfs_write(int handle, const void *buffer, uint32_t size)
 {
+  if (!buffer && size)
+    return -22;
   if (size > VITAMIPS_MSFS_MAX_TRANSFER)
     size = VITAMIPS_MSFS_MAX_TRANSFER;
+  if (size)
+    copy_to_bounce(buffer, size);
   clear_request();
   request->args[0] = (uint32_t)handle;
-  request->args[1] = (uint32_t)(uintptr_t)buffer;
+  request->args[1] = (uint32_t)(uintptr_t)bounce_buffer();
   request->args[2] = size;
   return (int)call(VITAMIPS_MSFS_WRITE);
 }
