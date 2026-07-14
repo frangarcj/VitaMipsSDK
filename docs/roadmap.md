@@ -61,12 +61,12 @@ PSP.
 
 La decisión Newlib necesaria para continuar está cerrada: heaps y estado libc
 independientes, con servicios explícitos para operaciones de plataforma. Véase
-`VitaMipsSDK/docs/newlib-boundary.md`.
+`docs/newlib-boundary.md`.
 
 ## Auditoría transversal de SceCompat
 
 Esta auditoría precede al diseño de cada servicio. El inventario y la regla de
-selección viven en `VitaMipsSDK/docs/scecompat-contracts.md`.
+selección viven en `docs/scecompat-contracts.md`.
 
 - [x] Inventariar exports públicos de SceCompat por subsistema.
 - [x] Separar transporte Kermit de contratos especializados SceCompat.
@@ -115,7 +115,7 @@ selección viven en `VitaMipsSDK/docs/scecompat-contracts.md`.
       modo 15/canal 0 llegó después a procesar 17/17 requests en ARM y recibió
       17 IRQ de respuesta MIPS, demostrando ambas direcciones físicas. El fallo
       restante estaba en la finalización bare-metal: el código reelevaba la IRQ
-      sin semáforo y esperaba una bandera `.bss` cacheada. `74d5f97` usa ahora
+      sin semáforo y esperaba una bandera `.bss` cacheada. `93e7306` usa ahora
       el destino local conocido y un contador CDRAM uncached. Una validación
       después de reiniciar reprodujo el fallo anterior a la entrega: se pidió
       el bit `0x10`, `BC300050` devolvió `0x2000` y ARM no recibió la request.
@@ -133,51 +133,46 @@ selección viven en `VitaMipsSDK/docs/scecompat-contracts.md`.
       segundos, sin fallo ni timeout; el smoke test de ocho vueltas pasa.
 - [x] Separar la dirección del sample upstream en `10-upstream-interrupt`:
       ARM llama `sceCompatInterrupt(1)` después de instalar el handler MIPS.
-- [ ] Validar `10-upstream-interrupt` tras un reinicio limpio de la Vita. Si
-      pasa y `09` falla, vector Allegrex/IRQ 31 y ARM->MIPS quedan descartados;
-      el defecto está en la puerta física MIPS->ARM/IRQ ARM `0x44`.
-      Primera ejecución: el hardware sí entregó IRQ 1 (`irq=1`,
-      `pending=0x00020000`), pero el sample había llamado init dos veces y la
-      segunda special request borró el callback. Corregido. La siguiente
-      ejecución falló antes del test en `sceCompatWaitSpecialRequest` con
-      `0x800F1501`; un ciclo posterior no produjo CatLog y VitaCompanion dejó
-      de responder. Falta repetir el gate después de reiniciar la Vita.
+- [x] Validar `10-upstream-interrupt` tras un ciclo limpio: el export devolvió
+      0, MIPS imprimió `upstream interrupt PASS`, entró una vez al ISR y observó
+      `pending=0x00020000`. ARM→MIPS y el vector Allegrex quedan cubiertos por
+      un gate separado del round-trip `09`.
 
 ## Estado heredado del PoC
 
 Corrección de evidencia (2026-07-14): `VitaMips/vita-debug.log`, que muestra
 el round-trip estable, tiene fecha 2026-07-12 23:42. Los commits de extracción
-`VitaMipsSDK/e24f759` y `VitaMips/a5ba0d3` son del 2026-07-13 18:50. Por tanto,
+`VitaMipsSDK/7ec16ae` y `VitaMips/a5ba0d3` son del 2026-07-13 18:50. Por tanto,
 ese log demuestra el PoC monolítico no versionado, pero **no** demuestra que la
 primera versión extraída al SDK funcionase. La reconstrucción exacta de
 `a5ba0d3 + e24f759` compila y pasa 103192 checks offline, pero en hardware falla
 igual que `09`: publica requests sin despertar `sceCompatWaitAndGetRequest`.
 
 - [x] Arranque PCBC del payload en `0x88600000`.
-- [~] Vector de excepción Allegrex e IRQ compat: probado en el PoC monolítico;
-      pendiente de revalidación aislada en el SDK con sample 10.
-- [~] Round-trip Kermit probado de forma estable en modo 15/canal físico 0 en el
-      PoC monolítico; el log conservado no demuestra los canales 1 y 2. Todavía
-      no se ha reproducido después de la extracción al SDK.
+- [x] Vector de excepción Allegrex e IRQ compat revalidado aisladamente en el
+      SDK con sample 10: `sceCompatInterrupt(1)=0`, una IRQ y
+      `pending=0x00020000`.
+- [x] Round-trip Kermit estable en modo 15/canal físico 0 ya reproducido en el
+      SDK: 398 requests/respuestas en nueve segundos, sin fallo ni timeout. Los
+      canales 1 y 2 siguen siendo pruebas independientes pendientes.
 - [x] Reverse del proveedor SceCompat y de sus 16 colas.
 - [x] Transporte de buffer probado con contratos Sony AUDIO y ME.
 - [x] Render GXM visible desde el launcher ARM.
 - [x] Contrato experimental propio sobre `MODE_EXTRA_2` implementado.
 - [x] Suite offline inicial con layouts, colas, routing, rangos y EXTRA.
 - [x] Restaurar el orden de bootstrap del PoC/Sony: PCBC y special request
-      antes de tocar el ABI CDRAM (`af50f70`).
+      antes de tocar el ABI CDRAM (`7db7db8`).
 - [x] Aislar el runner a una sola ruta por sample y hacer que el smoke test
-      empiece por el modo 15/canal 0 probado (`e974646`).
+      empiece por el modo 15/canal 0 probado (`60cabc2`).
 - [x] Añadir una traza MIPS del slot, handshake de bus y readbacks del flanco
-      (`62b14e3`): confirmó `000FE000/A8000100`, `0xB -> 0xF` y
+      (`147042a`): confirmó `000FE000/A8000100`, `0xB -> 0xF` y
       `BC300050: 0 -> 0 -> 0x10` en una generación sana.
-- [x] Corregir la finalización de respuesta según `kermit.elf+0xF0`: no
-      reelevar el bit si no existe un semáforo PSP y sincronizar el polling
-      bare-metal mediante CDRAM (`c43e1b6`, `0cd8f3a`, `74d5f97`).
-- [ ] Repetir `09` tras reiniciar. La última generación de la sesión estaba
-      degradada: escribir el request bit `0x10` leyó de vuelta `0x2000`, no
-      despertó ningún waiter y no produjo IRQ; no es una validación de la
-      corrección de finalización.
+- [x] Corregir la finalización según `kermit.elf+0xF0`: descriptor ARM de tres
+      argumentos, destino CDRAM, latch equivalente al semáforo de cuenta 1 y
+      un único ACK por request (`7c2d330`, `f5adcb1`).
+- [x] Repetir `09` tras reiniciar. El `0x2000` no era estado residual: se
+      corrigieron la frontera MMIO y el flush global heredado. La aceptación
+      sostenida completó 398 vueltas (`5a44e5d`, `f213250`).
 - [ ] Resolver la alteración observada en los argumentos del experimento EXTRA.
 - [ ] Validar en hardware el contrato propio definitivo sin reutilizar ME.
 
@@ -193,7 +188,7 @@ igual que `09`: publica requests sin despertar `sceCompatWaitAndGetRequest`.
   - [x] Completar el registro de servicios y workers por ruta bloqueante.
   - [x] ABI wire a `sdk/common`.
 - [x] Mantener el PoC del triángulo como sample/regresión: su `main.c` MIPS
-      vive en `VitaMipsSDK/samples/triangle` y el launcher existente lo empaqueta.
+      vive en `samples/triangle` y el launcher existente lo empaqueta.
 - [x] Hacer que la suite offline compile contra ABI y dispatcher extraídos.
 
 Evidencia 2026-07-13:
@@ -350,7 +345,7 @@ Evidencia hardware 2026-07-13:
 
 Pendiente para compatibilidad completa: brightness/hold/resume, event flags,
 callbacks/scheduler y operaciones privadas LCDC/DMA/GE. La semántica pública
-recuperada y sus límites están en `VitaMipsSDK/docs/kermit-display.md`.
+recuperada y sus límites están en `docs/kermit-display.md`.
 
 ## Fase 4 — Sample `05-controller`
 
@@ -391,15 +386,15 @@ Hecho cuando: Allegrex lee input real sin un RPC síncrono por frame.
 - [x] Recuperar el mapa `C5D..C6F`, layouts y direcciones de buffers.
 - [x] Confirmar modo 3/canal 0 para MSFS y modo 4/canal 0 para FlashFS.
 - [x] Adaptar el transporte ARM a un worker bloqueante por ruta Kermit.
-- [ ] Implementar proveedor ARM MSFS con raíz confinada y handles opacos.
-- [ ] Implementar cliente MIPS del contrato Sony de modo 3.
-- [ ] Implementar handles ARM seguros y tabla de descriptores MIPS.
+- [x] Implementar proveedor ARM MSFS con raíz confinada y handles opacos.
+- [x] Implementar cliente MIPS del contrato Sony de modo 3.
+- [x] Implementar handles ARM seguros y tabla de descriptores MIPS.
 - [ ] Implementar `sceIoOpen/Read/Write/Lseek/Close`.
-- [ ] Traducir una raíz `ms0:/` configurable a almacenamiento Vita.
-- [ ] Conectar hooks Newlib `open/read/write/lseek/close` al mismo servicio.
+- [x] Traducir una raíz `ms0:/` configurable a almacenamiento Vita.
+- [x] Conectar hooks Newlib `open/read/write/lseek/close` al mismo servicio.
 - [ ] Usar buffers compartidos y chunks grandes.
-- [ ] Validar paths, tamaños, ownership y errores.
-- [ ] Añadir filesystem falso host para tests offline.
+- [x] Validar paths, tamaños, ownership y errores del subset actual.
+- [x] Añadir filesystem falso host para tests offline.
 
 Hecho cuando: el mismo archivo puede abrirse con `sceIo*` y con `fopen/fread`.
 

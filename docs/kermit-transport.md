@@ -9,7 +9,7 @@ SceCompat. Mando, SRAM compartida, sincronización de display, interrupciones y
 lifecycle tienen exports dedicados y pueden saltarse las colas Kermit.
 VitaMipsSDK debe auditar esas rutas antes de inventar un command de modo. La
 política activa y la evidencia del mando están en
-`VitaMipsSDK/docs/scecompat-contracts.md`.
+`docs/scecompat-contracts.md`.
 
 ## Capas
 
@@ -252,7 +252,7 @@ Una sonda ARM dejó simultáneamente un waiter en cada modo `0..15` mientras el
 payload emitía por el canal 0. Ningún waiter despertó. El handshake de ready sí
 completó (`BD000000: 0xB -> 0xF`) y el payload alcanzó la escritura de
 `BC300050`, pero no hubo respuesta ni entrada en el ISR MIPS. Además, un build
-aislado del commit SDK `586fc3c`, anterior a MSFS, reprodujo el mismo fallo.
+aislado del commit SDK `54adc7f`, anterior a MSFS, reprodujo el mismo fallo.
 Por tanto, la regresión no está en el contrato EXTRA/MSFS ni en el dispatcher
 por rutas: está antes del encolado por modo, en el slot/flanco MIPS->ARM o en la
 entrega de la IRQ `0x44`.
