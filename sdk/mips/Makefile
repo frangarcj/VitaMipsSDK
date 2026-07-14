@@ -12,7 +12,8 @@ PSPCOMPAT_OBJS := $(BUILD_DIR)/pspcompat_debug.o \
                   $(BUILD_DIR)/pspdebug_font.o \
                   $(BUILD_DIR)/pspcompat_lifecycle.o \
                   $(BUILD_DIR)/pspcompat_display.o \
-                  $(BUILD_DIR)/pspcompat_ctrl.o
+                  $(BUILD_DIR)/pspcompat_ctrl.o \
+                  $(BUILD_DIR)/pspcompat_io.o
 
 MIPS_CC ?= psp-gcc
 MIPS_AR ?= psp-ar
@@ -87,6 +88,11 @@ $(BUILD_DIR)/pspcompat_display.o: src/pspcompat_display.c \
 
 $(BUILD_DIR)/pspcompat_ctrl.o: src/pspcompat_ctrl.c \
                                $(COMMON_INCLUDE)/vitamips/input.h
+	@mkdir -p $(BUILD_DIR)
+	$(MIPS_CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/pspcompat_io.o: src/pspcompat_io.c \
+                             include/vitamips/mips/msfs.h
 	@mkdir -p $(BUILD_DIR)
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
 

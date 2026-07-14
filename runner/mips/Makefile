@@ -28,6 +28,7 @@ SAMPLE_SOURCE = $(SDK_ROOT)/samples/07-vita-native-display/main.c
 PSPCOMPAT_LIBS = -lvitamips_pspcompat
 else ifeq ($(SAMPLE),08-msfs)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/08-msfs/main.c
+PSPCOMPAT_LIBS = -lvitamips_pspcompat
 else ifeq ($(SAMPLE),09-kermit-basic)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/09-kermit-basic/main.c
 else ifeq ($(SAMPLE),10-upstream-interrupt)
