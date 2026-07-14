@@ -30,10 +30,11 @@ is unsupported. IRQ handlers may only update bounded primitive state and must
 defer libc work to the main loop.
 
 `_open`, `_close`, `_read`, `_write` and `_lseek` use the same mode-3 MSFS
-client as the future `sceIo*` compatibility layer. Formatting, buffering,
+client as the implemented `sceIo*` compatibility layer. Formatting, buffering,
 `FILE`, `errno` and heap state stay entirely inside MIPS Newlib; only primitive
 path/buffer operations cross Kermit. ARM owns Vita descriptors behind opaque
-handles and confines `ms0:` to `ux0:data/VitaMips/ms0`.
+handles and confines `ms0:` to `ux0:data/VitaMips/ms0`. `fopen/fwrite/fread`
+and `fclose` have completed a multichunk hardware round-trip.
 
 The bring-up error adapter currently maps remote negative results coarsely to
 `EIO`/`EBADF`. Exact PSP-to-Newlib error translation and `_fstat` require the

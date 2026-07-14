@@ -31,6 +31,8 @@ when compatibility requires it.
 | `sceCtrlSetSamplingMode` | compatible | Digital centers axes; analog exposes both Vita sticks |
 | `sceCtrlPeekBufferPositive` | adapted | Returns the latest stable SceCompat mailbox sample |
 | `sceCtrlReadBufferPositive` | adapted | Waits for a new mailbox timestamp; no MIPS→ARM RPC |
+| `sceIoOpen/Close/Read/Write/Lseek` | compatible synchronous subset | Sony mode-3 MSFS with opaque Vita-owned handles |
+| `sceIoMkdir/Rmdir/Rename/Remove` | compatible synchronous subset | Sony command IDs with confined or trusted ARM path policy |
 
 Delay currently busy-waits on the ARM monotonic snapshot because Allegrex has
 no scheduler and its hardware timers remain stopped. It blocks the sole MIPS
@@ -53,6 +55,18 @@ Select, L3/R3 and both sticks are mapped explicitly. Timestamps retain the low
 `sceCtrlSetSamplingCycle` currently validates and stores the PSP setting on
 MIPS, but the reduced latest-sample implementation does not yet use it to build
 history at that cadence. Full ring and wakeup semantics remain a declared gap.
+
+## Filesystem
+
+The synchronous file subset uses PSPSDK declarations and Sony's mode-3 command
+numbers. Newlib `FILE` state remains local to MIPS; `fopen`, `fwrite`, `fread`
+and `fclose` reach the same primitive client as `sceIo*`. The hardware
+regression creates a directory, writes and reads 16,641 bytes through multiple
+`0x4000` requests, renames and removes the file, then removes the directory.
+
+The missing surface is explicit: metadata/stat conversion, directory streams,
+relative-current-directory semantics, device/ioctl commands and asynchronous
+I/O are not exported yet. See `kermit-msfs.md`.
 
 ## Display and debug screen
 

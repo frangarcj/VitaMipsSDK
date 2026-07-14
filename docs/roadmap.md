@@ -104,8 +104,10 @@ selección viven en `docs/scecompat-contracts.md`.
 - [x] Añadir cliente MIPS compartido y conectar Newlib.
 - [x] Añadir sample `08-msfs` de round-trip mediante API libc normal.
 - [x] Build offline y tests ASan/UBSan.
-- [ ] Recuperar y añadir `getstat/chstat`, directorios, rename/remove/chdir,
-      devctl/ioctl e init/exit.
+- [x] Añadir `mkdir/rmdir/rename/remove` de extremo a extremo con los comandos
+      Sony `C61/C66/C68/C6C` y símbolos declarados por PSPSDK.
+- [ ] Recuperar y añadir `getstat/chstat`, directorios, `chdir`, devctl/ioctl e
+      init/exit.
 - [x] Añadir `sceIoOpen/Close/Read/Write/Lseek` con los tipos y declaraciones
       de PSPSDK sobre el mismo cliente, sin enlazar stubs de syscalls PSP.
 - [x] Validar `08-msfs` en Vita: el contenido vuelve intacto y el sample emite
@@ -115,7 +117,8 @@ selección viven en `docs/scecompat-contracts.md`.
       pertenecientes a la pila activa. La regresión ampliada escribe y lee
       16.641 bytes en dos chunks, mezcla Newlib con `sceIo*` y completa 9/9
       requests sin timeout. En trusted usa una ruta nativa fuera de la raíz
-      `ms0` virtual.
+      `ms0` virtual. La regresión stdio/path ampliada completa 35/35 requests,
+      sin bad ni timeout, y limpia archivo y directorio al terminar.
 - [x] Añadir `09-kermit-basic`: ping constante y marcador PASS utilizable como
       test de humo, sin depender de EXTRA, MSFS ni GXM. Tras corregir la
       evidencia histórica, el bring-up usa primero el camino realmente probado
@@ -405,15 +408,17 @@ Hecho cuando: Allegrex lee input real sin un RPC síncrono por frame.
       regresión multichunk completa nueve requests/respuestas sin timeout.
 - [x] Traducir una raíz `ms0:/` configurable a almacenamiento Vita.
 - [x] Conectar hooks Newlib `open/read/write/lseek/close` al mismo servicio.
+- [x] Validar `fopen/fwrite/fread/fclose` sobre esos hooks en Vita, usando el
+      mismo archivo que después abre y lee la superficie `sceIo*`.
+- [x] Implementar y validar `sceIoMkdir/Rmdir/Rename/Remove`.
 - [x] Completar buffers compartidos y chunks grandes: bounce uncached de
       `0x4000` y bucle productor MIPS hasta short read/write, EOF o error,
       siguiendo la ubicación de la lógica observada en `kermit_msfs`.
 - [x] Validar paths, tamaños, ownership y errores del subset actual.
 - [x] Añadir filesystem falso host para tests offline.
 
-Hecho cuando: el mismo archivo puede abrirse con `sceIo*` y con `fopen/fread`.
-La interoperabilidad del núcleo ya está probada con `open/write` y
-`sceIoOpen/Lseek/Read/Close`; falta añadir y probar la capa stdio de Newlib.
+Hecho: el mismo archivo se escribe y lee mediante stdio de Newlib y mediante
+`sceIo*`, con datos multichunk idénticos y lifecycle de ruta completo.
 
 ## Fase 6 — Sample `05-wavegen`
 

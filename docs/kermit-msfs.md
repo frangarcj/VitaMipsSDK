@@ -76,9 +76,10 @@ permissions. The sample runner enables it only when built with
 `VITAMIPS_MSFS_TRUSTED=1` and prints a warning at startup.
 
 The compatibility library exports the PSPSDK-declared `sceIoOpen`,
-`sceIoClose`, `sceIoRead`, `sceIoWrite` and `sceIoLseek` symbols as a thin
-surface over that same client. Newlib and `sceIo*` therefore share handles and
-wire semantics rather than maintaining separate filesystem stacks.
+`sceIoClose`, `sceIoRead`, `sceIoWrite`, `sceIoLseek`, `sceIoMkdir`,
+`sceIoRmdir`, `sceIoRename` and `sceIoRemove` symbols as a thin surface over
+that same client. Newlib and `sceIo*` therefore share handles and wire
+semantics rather than maintaining separate filesystem stacks.
 
 Handles remain opaque across the boundary. The ARM provider owns a bounded
 handle table rather than exposing arbitrary Vita descriptors. Synchronous I/O
