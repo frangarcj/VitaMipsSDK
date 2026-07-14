@@ -32,7 +32,7 @@ int main(void)
                                      request, &response);
     if (result == VITAMIPS_MIPS_OK && response == VITAMIPS_RPC_PING_REPLY) {
       shared->mips_heartbeat[0]++;
-      if (!announced) {
+      if (!announced && shared->mips_heartbeat[0] >= 8u) {
         static const char pass[] = "Kermit ping PASS\n";
         vitamips_log_write(&shared->log, pass, sizeof(pass) - 1u);
         announced = 1;

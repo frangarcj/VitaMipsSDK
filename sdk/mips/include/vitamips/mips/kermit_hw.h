@@ -26,4 +26,16 @@ static inline uint32_t vitamips_kermit_response_bit(uint32_t channel)
   return channel < 3u ? 1u << (channel + 7u) : 0u;
 }
 
+/* Bare-metal equivalent of Sony's max-count-one response semaphore. The
+   first response signal claims the armed request; an echoed response IRQ must
+   not be acknowledged again until the producer rearms the next request. */
+static inline int
+vitamips_kermit_claim_response(volatile uint32_t *armed)
+{
+  if (!armed || *armed == 0u)
+    return 0;
+  *armed = 0u;
+  return 1;
+}
+
 #endif

@@ -35,6 +35,7 @@ static uint32_t g_timeout_spins = VITAMIPS_MIPS_DEFAULT_TIMEOUT;
 static VitaMipsVirtualInterruptHandler
     g_virtual_handlers[MAX_VIRTUAL_HANDLERS];
 static volatile uint64_t *g_response_target[VITAMIPS_NUM_CHANNELS];
+static volatile uint32_t g_response_armed[VITAMIPS_NUM_CHANNELS];
 static volatile VitaMipsKermitTrace *const g_trace =
     (volatile VitaMipsKermitTrace *)VITAMIPS_KERMIT_TRACE_ADDR;
 
@@ -141,16 +142,17 @@ void mips_interrupt_dispatch(void)
     handle_virtual_interrupts((uint16_t)(bits >> 16));
   for (i = 0; i < VITAMIPS_NUM_CHANNELS; i++) {
     if (bits & (1u << (i + 7u))) {
-      g_trace->reserved = responses[i].response_addr;
-      if (g_response_target[i])
-        *g_response_target[i] = responses[i].value;
-      __asm__ volatile ("sync" ::: "memory");
-      g_shared->dbg_response_seen[i]++;
-      /* Sony re-raises this bit only after sceKernelSignalSema succeeds.
-         Bare-metal has no response semaphore: the volatile ready flag is the
-         wakeup. Stage the result internally rather than dereferencing the
-         firmware-provided response address until its address normalization is
-         understood; acknowledging here would echo the response IRQ forever. */
+      if (vitamips_kermit_claim_response(&g_response_armed[i])) {
+        g_trace->reserved = responses[i].response_addr;
+        if (g_response_target[i])
+          *g_response_target[i] = responses[i].value;
+        __asm__ volatile ("sync" ::: "memory");
+        g_shared->dbg_response_seen[i]++;
+        /* sceKernelSignalSema succeeds once for Sony's max-count-one response
+           semaphore, then the handler returns this bit to Compat. The armed
+           latch gives bare-metal the same one-ACK-per-request behaviour. */
+        raise_compat_interrupt(vitamips_kermit_response_bit(i), 0);
+      }
     }
   }
 }
@@ -272,6 +274,8 @@ int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
   vitamips_cache_writeback_all();
   g_trace->phase = VITAMIPS_KERMIT_TRACE_WAIT_BUS;
   wait_compat_ready(g_trace);
+  g_response_armed[channel] = 1u;
+  __asm__ volatile ("sync" ::: "memory");
   raise_compat_interrupt(request_bit, g_trace);
   g_trace->phase = VITAMIPS_KERMIT_TRACE_RAISED;
   __asm__ volatile ("sync" ::: "memory");
@@ -280,6 +284,7 @@ int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
   for (spin = 0; g_shared->dbg_response_seen[channel] == completion; spin++) {
     if (spin > g_timeout_spins) {
       REG32(0xBC300050) &= ~request_bit;
+      g_response_armed[channel] = 0u;
       g_response_target[channel] = 0;
       g_trace->timeouts++;
       g_trace->phase = VITAMIPS_KERMIT_TRACE_TIMEOUT;
@@ -347,6 +352,7 @@ int vitamips_mips_init(const VitaMipsMipsConfig *config)
     g_virtual_handlers[i] = 0;
   for (i = 0; i < VITAMIPS_NUM_CHANNELS; i++) {
     g_response_target[i] = 0;
+    g_response_armed[i] = 0;
   }
   g_shared->magic = VITAMIPS_RPC_MAGIC;
   g_shared->version = VITAMIPS_RPC_VERSION;

@@ -139,6 +139,7 @@ static void test_mode_routing(void)
 
 static void test_reversed_interrupt_contract(void)
 {
+  volatile uint32_t response_armed = 1u;
   unsigned channel;
   CHECK(VITAMIPS_INTC_ENABLE0_ADDR == 0xbc300008u);
   CHECK(VITAMIPS_INTC_SYSTEM_ENABLE0 == 0x2000000fu);
@@ -150,6 +151,12 @@ static void test_reversed_interrupt_contract(void)
   }
   CHECK(vitamips_kermit_request_bit(MODEL_CHANNELS) == 0u);
   CHECK(vitamips_kermit_response_bit(MODEL_CHANNELS) == 0u);
+  CHECK(vitamips_kermit_claim_response(&response_armed));
+  CHECK(response_armed == 0u);
+  CHECK(!vitamips_kermit_claim_response(&response_armed));
+  response_armed = 1u;
+  CHECK(vitamips_kermit_claim_response(&response_armed));
+  CHECK(!vitamips_kermit_claim_response(0));
 }
 
 static void test_commands_and_sequences(void)
