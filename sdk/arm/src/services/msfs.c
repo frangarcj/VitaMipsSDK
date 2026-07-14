@@ -13,18 +13,8 @@ static size_t bounded_length(const char *text, size_t capacity)
   return length;
 }
 
-int vitamips_arm_msfs_normalize_path(const char *path, size_t capacity,
-                                     const char **relative_path)
+static int validate_components(const char *cursor)
 {
-  const char *cursor;
-  size_t length;
-  if (!path || !relative_path || capacity < 5u)
-    return MSFS_EINVAL;
-  length = bounded_length(path, capacity);
-  if (length == capacity || path[0] != 'm' || path[1] != 's' ||
-      path[2] != '0' || path[3] != ':')
-    return MSFS_EINVAL;
-  cursor = path + 4;
   while (*cursor == '/')
     cursor++;
   while (*cursor) {
@@ -43,9 +33,63 @@ int vitamips_arm_msfs_normalize_path(const char *path, size_t capacity,
     while (*cursor == '/')
       cursor++;
   }
+  return 0;
+}
+
+static int device_character(char value)
+{
+  return (value >= 'a' && value <= 'z') ||
+         (value >= 'A' && value <= 'Z') ||
+         (value >= '0' && value <= '9') || value == '_';
+}
+
+int vitamips_arm_msfs_normalize_path(const char *path, size_t capacity,
+                                     const char **relative_path)
+{
+  const char *cursor;
+  size_t length;
+  if (!path || !relative_path || capacity < 5u)
+    return MSFS_EINVAL;
+  length = bounded_length(path, capacity);
+  if (length == capacity || path[0] != 'm' || path[1] != 's' ||
+      path[2] != '0' || path[3] != ':')
+    return MSFS_EINVAL;
+  cursor = path + 4;
+  while (*cursor == '/')
+    cursor++;
+  if (validate_components(cursor) < 0)
+    return MSFS_EINVAL;
   *relative_path = path + 4;
   while (**relative_path == '/')
     (*relative_path)++;
+  return 0;
+}
+
+int vitamips_arm_msfs_resolve_path(const char *path, size_t capacity,
+                                   VitaMipsArmMsfsPathPolicy policy,
+                                   const char **backend_path)
+{
+  const char *cursor;
+  size_t length;
+  if (vitamips_arm_msfs_normalize_path(path, capacity, backend_path) == 0)
+    return 0;
+  if (!path || !backend_path || policy != VITAMIPS_ARM_MSFS_TRUSTED_NATIVE)
+    return MSFS_EINVAL;
+  length = bounded_length(path, capacity);
+  if (length == capacity || length < 4u)
+    return MSFS_EINVAL;
+  cursor = path;
+  while (*cursor && *cursor != ':') {
+    if (!device_character(*cursor))
+      return MSFS_EINVAL;
+    cursor++;
+  }
+  if (cursor == path || *cursor != ':')
+    return MSFS_EINVAL;
+  cursor++;
+  if (validate_components(cursor) < 0)
+    return MSFS_EINVAL;
+  *backend_path = path;
   return 0;
 }
 
@@ -62,8 +106,8 @@ static int map_path(VitaMipsArmMsfsService *service, uint32_t address,
   if (service->prepare_input)
     service->prepare_input(service->backend_context, path,
                            VITAMIPS_MSFS_MAX_PATH);
-  return vitamips_arm_msfs_normalize_path(path, VITAMIPS_MSFS_MAX_PATH,
-                                          relative);
+  return vitamips_arm_msfs_resolve_path(path, VITAMIPS_MSFS_MAX_PATH,
+                                        service->path_policy, relative);
 }
 
 static int finish(uint64_t *response, int64_t result)

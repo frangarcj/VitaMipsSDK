@@ -98,6 +98,27 @@ int main(void)
   CHECK(vitamips_arm_msfs_normalize_path("ux0:data/a", 32, &relative) < 0);
   CHECK(vitamips_arm_msfs_normalize_path("ms0:/../escape", 32, &relative) < 0);
   CHECK(vitamips_arm_msfs_normalize_path("ms0:/a\\b", 32, &relative) < 0);
+  CHECK(vitamips_arm_msfs_resolve_path(
+            "ux0:/roms/game.bin", 32, VITAMIPS_ARM_MSFS_CONFINED,
+            &relative) < 0);
+  CHECK(vitamips_arm_msfs_resolve_path(
+            "ux0:/roms/game.bin", 32, VITAMIPS_ARM_MSFS_TRUSTED_NATIVE,
+            &relative) == 0);
+  CHECK(strcmp(relative, "ux0:/roms/game.bin") == 0);
+  CHECK(vitamips_arm_msfs_resolve_path(
+            "ux0:/../tai/config.txt", 32,
+            VITAMIPS_ARM_MSFS_TRUSTED_NATIVE, &relative) < 0);
+  CHECK(vitamips_arm_msfs_resolve_path(
+            "ux0:data/file.bin", 32, VITAMIPS_ARM_MSFS_TRUSTED_NATIVE,
+            &relative) == 0);
+  CHECK(strcmp(relative, "ux0:data/file.bin") == 0);
+  CHECK(vitamips_arm_msfs_resolve_path(
+            "ux0::data/file.bin", 32, VITAMIPS_ARM_MSFS_TRUSTED_NATIVE,
+            &relative) < 0);
+  CHECK(vitamips_arm_msfs_resolve_path(
+            "ms0:/still/confined.bin", 32,
+            VITAMIPS_ARM_MSFS_TRUSTED_NATIVE, &relative) == 0);
+  CHECK(strcmp(relative, "still/confined.bin") == 0);
 
   strcpy((char *)memory + 0x100, "ms0:/games/demo.bin");
   memset(&request, 0, sizeof(request));
@@ -109,6 +130,13 @@ int main(void)
   CHECK((int64_t)response == 7);
   CHECK(strcmp(last_path, "games/demo.bin") == 0);
   CHECK(last_flags == (VITAMIPS_PSP_O_RDWR | VITAMIPS_PSP_O_CREAT));
+
+  service.path_policy = VITAMIPS_ARM_MSFS_TRUSTED_NATIVE;
+  strcpy((char *)memory + 0x100, "ux0:/roms/game.bin");
+  CHECK(vitamips_arm_msfs_handle(&service, &request, &response) == 0);
+  CHECK((int64_t)response == 7);
+  CHECK(strcmp(last_path, "ux0:/roms/game.bin") == 0);
+  service.path_policy = VITAMIPS_ARM_MSFS_CONFINED;
 
   request.command = VITAMIPS_MSFS_WRITE;
   request.args[0] = 7;
@@ -135,6 +163,6 @@ int main(void)
   CHECK(vitamips_arm_msfs_handle(&service, &request, &response) == 0);
   CHECK((int64_t)response == 0);
   CHECK(invalidates >= 2);
-  puts("ok: Sony mode-3 MSFS core and confined paths");
+  puts("ok: Sony mode-3 MSFS core and confined/trusted path policies");
   return 0;
 }

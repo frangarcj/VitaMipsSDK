@@ -13,6 +13,8 @@ project(VitaMipsRunner C)
 include("${VITASDK}/share/vita.cmake" REQUIRED)
 
 set(VITAMIPS_SAMPLE "triangle" CACHE STRING "MIPS sample packaged by runner")
+set(VITAMIPS_MSFS_TRUSTED "0" CACHE STRING
+    "Allow trusted MIPS code to use absolute Vita filesystem paths")
 
 set(VITA_APP_NAME "VitaMips")
 set(VITA_TITLEID "VITAMIPS0")
@@ -72,6 +74,10 @@ endif()
 if(VITAMIPS_SAMPLE STREQUAL "08-msfs")
   target_compile_definitions(VitaMipsRunner PRIVATE
     VITAMIPS_MSFS_SAMPLE=1)
+  if(VITAMIPS_MSFS_TRUSTED STREQUAL "1")
+    target_compile_definitions(VitaMipsRunner PRIVATE
+      VITAMIPS_MSFS_TRUSTED=1)
+  endif()
 endif()
 
 target_link_libraries(VitaMipsRunner

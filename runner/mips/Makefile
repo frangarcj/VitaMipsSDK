@@ -29,6 +29,9 @@ PSPCOMPAT_LIBS = -lvitamips_pspcompat
 else ifeq ($(SAMPLE),08-msfs)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/08-msfs/main.c
 PSPCOMPAT_LIBS = -lvitamips_pspcompat
+ifeq ($(MSFS_TRUSTED),1)
+SAMPLE_DEFINES = -DVITAMIPS_MSFS_TRUSTED=1
+endif
 else ifeq ($(SAMPLE),09-kermit-basic)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/09-kermit-basic/main.c
 else ifeq ($(SAMPLE),10-upstream-interrupt)
@@ -40,7 +43,8 @@ $(error Unknown SAMPLE '$(SAMPLE)')
 endif
 
 CFLAGS = -Os -G0 -Wall -fno-pic -ffunction-sections -fdata-sections \
-	-I$(SDK_ROOT)/sdk/common/include -I$(SDK_ROOT)/sdk/mips/include
+	-I$(SDK_ROOT)/sdk/common/include -I$(SDK_ROOT)/sdk/mips/include \
+	$(SAMPLE_DEFINES)
 ASFLAGS = $(CFLAGS)
 LIBS = -L$(SDK_ROOT)/build/mips $(PSPCOMPAT_LIBS) \
 	-lvitamips_mips -lc -lgcc

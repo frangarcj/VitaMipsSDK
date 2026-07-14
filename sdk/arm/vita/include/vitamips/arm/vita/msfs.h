@@ -23,6 +23,9 @@ typedef struct VitaMipsVitaMsfs {
 int vitamips_vita_msfs_init(VitaMipsVitaMsfs *msfs,
                             VitaMipsVitaPlatform *platform,
                             const char *root);
+int vitamips_vita_msfs_init_with_policy(
+    VitaMipsVitaMsfs *msfs, VitaMipsVitaPlatform *platform, const char *root,
+    VitaMipsArmMsfsPathPolicy policy);
 void vitamips_vita_msfs_finish(VitaMipsVitaMsfs *msfs);
 
 #endif

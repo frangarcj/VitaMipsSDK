@@ -181,8 +181,15 @@ int main(void)
 #ifdef VITAMIPS_MSFS_SAMPLE
   sceIoMkdir("ux0:data/VitaMips", 0777);
   sceIoMkdir("ux0:data/VitaMips/ms0", 0777);
+#ifdef VITAMIPS_MSFS_TRUSTED
+  result = vitamips_vita_msfs_init_with_policy(
+      &msfs, &platform, "ux0:data/VitaMips/ms0",
+      VITAMIPS_ARM_MSFS_TRUSTED_NATIVE);
+  sceClibPrintf("[VitaMips] WARNING: trusted native MSFS paths enabled\n");
+#else
   result = vitamips_vita_msfs_init(&msfs, &platform,
                                    "ux0:data/VitaMips/ms0");
+#endif
   if (result < 0) {
     sceClibPrintf("[VitaMips] MSFS init failed: %d\n", result);
     screen_gxm_fini();

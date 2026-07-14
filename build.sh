@@ -6,18 +6,26 @@ set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 SAMPLE=${VITAMIPS_SAMPLE:-triangle}
+MSFS_TRUSTED=${VITAMIPS_MSFS_TRUSTED:-0}
 case "$SAMPLE" in
   triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller|06-display-vblank|07-vita-native-display|08-msfs|09-kermit-basic|10-upstream-interrupt) ;;
   *) echo "Unknown VITAMIPS_SAMPLE=$SAMPLE" >&2; exit 2 ;;
 esac
+case "$MSFS_TRUSTED" in
+  0|1) ;;
+  *) echo "VITAMIPS_MSFS_TRUSTED must be 0 or 1" >&2; exit 2 ;;
+esac
 
 make -C "$ROOT" test mips
 make -C "$ROOT/tools/pcbctool" clean all
-make -C "$ROOT/runner/mips" clean SAMPLE="$SAMPLE"
+make -C "$ROOT/runner/mips" clean SAMPLE="$SAMPLE" \
+  MSFS_TRUSTED="$MSFS_TRUSTED"
 if [ "$SAMPLE" = 09-kermit-basic ]; then
-  make -C "$ROOT/runner/mips" check-kermit-codegen SAMPLE="$SAMPLE"
+  make -C "$ROOT/runner/mips" check-kermit-codegen SAMPLE="$SAMPLE" \
+    MSFS_TRUSTED="$MSFS_TRUSTED"
 fi
-make -C "$ROOT/runner/mips" all SAMPLE="$SAMPLE"
+make -C "$ROOT/runner/mips" all SAMPLE="$SAMPLE" \
+  MSFS_TRUSTED="$MSFS_TRUSTED"
 PAYLOAD="$ROOT/runner/mips/payload.bin"
 PAYLOAD_SIZE=$(wc -c < "$PAYLOAD" | tr -d ' ')
 if [ "$PAYLOAD_SIZE" -gt 1048576 ]; then
@@ -27,7 +35,8 @@ fi
 "$ROOT/tools/pcbctool/pcbctool" -e "$PAYLOAD"
 cp "$PAYLOAD" "$ROOT/runner/vita/res/payload.bin"
 cmake -S "$ROOT/runner/vita" -B "$ROOT/build/vita" \
-  -DCMAKE_BUILD_TYPE=Release -DVITAMIPS_SAMPLE="$SAMPLE"
+  -DCMAKE_BUILD_TYPE=Release -DVITAMIPS_SAMPLE="$SAMPLE" \
+  -DVITAMIPS_MSFS_TRUSTED="$MSFS_TRUSTED"
 cmake --build "$ROOT/build/vita" --parallel
 mkdir -p "$ROOT/dist"
 case "$SAMPLE" in

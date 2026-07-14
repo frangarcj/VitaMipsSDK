@@ -70,7 +70,10 @@ static int msfs_open(void *context, const char *relative_path,
   int length;
   if (translated < 0)
     return translated;
-  length = snprintf(path, sizeof(path), "%s/%s", msfs->root, relative_path);
+  if (strchr(relative_path, ':'))
+    length = snprintf(path, sizeof(path), "%s", relative_path);
+  else
+    length = snprintf(path, sizeof(path), "%s/%s", msfs->root, relative_path);
   if (length < 0 || (size_t)length >= sizeof(path))
     return -36;
   fd = sceIoOpen(path, translated, (SceMode)mode);
@@ -122,7 +125,17 @@ int vitamips_vita_msfs_init(VitaMipsVitaMsfs *msfs,
                             VitaMipsVitaPlatform *platform,
                             const char *root)
 {
-  if (!msfs || !platform || !root)
+  return vitamips_vita_msfs_init_with_policy(
+      msfs, platform, root, VITAMIPS_ARM_MSFS_CONFINED);
+}
+
+int vitamips_vita_msfs_init_with_policy(
+    VitaMipsVitaMsfs *msfs, VitaMipsVitaPlatform *platform, const char *root,
+    VitaMipsArmMsfsPathPolicy policy)
+{
+  if (!msfs || !platform || !root ||
+      (policy != VITAMIPS_ARM_MSFS_CONFINED &&
+       policy != VITAMIPS_ARM_MSFS_TRUSTED_NATIVE))
     return -1;
   memset(msfs, 0, sizeof(*msfs));
   msfs->platform = platform;
@@ -130,6 +143,7 @@ int vitamips_vita_msfs_init(VitaMipsVitaMsfs *msfs,
   msfs->service.map_mips = map_mips;
   msfs->service.prepare_input = prepare_input;
   msfs->service.publish_output = publish_output;
+  msfs->service.path_policy = policy;
   msfs->service.ops.open = msfs_open;
   msfs->service.ops.close = msfs_close;
   msfs->service.ops.read = msfs_read;

@@ -9,6 +9,11 @@
 #include <vitamips/msfs.h>
 
 #define TEST_SIZE (VITAMIPS_MSFS_MAX_TRANSFER + 257u)
+#ifdef VITAMIPS_MSFS_TRUSTED
+#define TEST_PATH "ux0:data/VitaMips/trusted-msfs.bin"
+#else
+#define TEST_PATH "ms0:/vitamips.txt"
+#endif
 
 int main(void)
 {
@@ -26,7 +31,7 @@ int main(void)
   for (index = 0; index < TEST_SIZE; index++)
     source[index] = (unsigned char)(index * 37u + 11u);
 
-  fd = open("ms0:/vitamips.txt", O_CREAT | O_TRUNC | O_RDWR, 0666);
+  fd = open(TEST_PATH, O_CREAT | O_TRUNC | O_RDWR, 0666);
   if (fd < 0) {
     printf("MSFS open failed: %d\n", fd);
     for (;;) { }
@@ -34,7 +39,7 @@ int main(void)
   written = write(fd, source, sizeof(source));
   close_result = close(fd);
 
-  psp_fd = sceIoOpen("ms0:/vitamips.txt", PSP_O_RDONLY, 0);
+  psp_fd = sceIoOpen(TEST_PATH, PSP_O_RDONLY, 0);
   position = psp_fd >= 0 ? sceIoLseek(psp_fd, 0, PSP_SEEK_SET) : -1;
   read_count = position == 0
                    ? sceIoRead(psp_fd, buffer, sizeof(buffer))

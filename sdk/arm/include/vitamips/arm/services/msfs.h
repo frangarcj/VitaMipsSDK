@@ -6,6 +6,11 @@
 
 #include <vitamips/rpc.h>
 
+typedef enum VitaMipsArmMsfsPathPolicy {
+  VITAMIPS_ARM_MSFS_CONFINED = 0,
+  VITAMIPS_ARM_MSFS_TRUSTED_NATIVE = 1
+} VitaMipsArmMsfsPathPolicy;
+
 typedef struct VitaMipsArmMsfsOps {
   int (*open)(void *context, const char *relative_path,
               uint32_t flags, uint32_t mode);
@@ -19,12 +24,16 @@ typedef struct VitaMipsArmMsfsService {
   void *(*map_mips)(void *context, uint32_t address, uint32_t size);
   void (*prepare_input)(void *context, void *address, uint32_t size);
   void (*publish_output)(void *context, void *address, uint32_t size);
+  VitaMipsArmMsfsPathPolicy path_policy;
   VitaMipsArmMsfsOps ops;
   void *backend_context;
 } VitaMipsArmMsfsService;
 
 int vitamips_arm_msfs_normalize_path(const char *path, size_t capacity,
                                      const char **relative_path);
+int vitamips_arm_msfs_resolve_path(const char *path, size_t capacity,
+                                   VitaMipsArmMsfsPathPolicy policy,
+                                   const char **backend_path);
 int vitamips_arm_msfs_handle(void *context,
                              const VitaMipsKermitRequest *request,
                              uint64_t *response);
