@@ -47,6 +47,21 @@ The authoritative local declarations are VitaSDK's `psp2/compat.h` and
 `SceCompat.yml`. Names alone are not a complete contract: unknown arguments,
 locations and interrupt codes remain unknown until both sides are traced.
 
+## Bootstrap ordering: confirmed
+
+The ARM client follows `sceCompatInitEx(1)`, license selection,
+`sceCompatStart()` and `sceCompatWaitSpecialRequest(1)`. On MIPS, both the
+original VitaMips payload and its Sony-derived bootstrap configure the PCBC
+registers and complete the `0xBFC00FC0` special-request exchange before
+initializing application-owned CDRAM or the Kermit interrupt state.
+
+This order is part of the platform contract, not a libc concern. The SDK
+temporarily moved shared-ABI, log and clock initialization before the special
+request during the Newlib extraction. It now preserves the observed bootstrap
+order and initializes those facilities only after the handshake. Hardware
+validation must treat a `sceCompatWaitSpecialRequest` error separately from a
+Kermit route failure because the request scanner has not started at that point.
+
 ## Controller contract: confirmed
 
 `ScePspemu` reads a Vita `SceCtrlData`, converts it to the PSP 16-byte layout

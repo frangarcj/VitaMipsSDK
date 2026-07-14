@@ -38,7 +38,9 @@ must not contain VitaSDK or PSPSDK platform types.
 - Services validate their own ABI and use injected backends. Display does not
   poll Kermit and Kermit does not call GXM directly.
 - `runner/vita/main.c` is the composition root. It selects services and owns the
-  application loop, but contains no protocol implementation.
+  application loop, but contains no protocol implementation. Regression
+  runners register only the routes exercised by the selected sample; several
+  commands may share one `(mode, channel)` worker.
 
 ## MIPS ownership
 
@@ -75,6 +77,8 @@ layouts and confines `ms0:` below an application-owned root. See
 
 ## Lifecycle order
 
-Startup is platform, display/backend, service registration, then transport.
+MIPS bootstrap configures PCBC, completes the special request, then initializes
+the shared ABI and Kermit interrupt state. ARM startup is platform,
+display/backend, service registration, then transport.
 Shutdown requests the transport to stop, stops SceCompat to unblock the scanner,
 joins the worker, destroys service backends and finally uninitializes SceCompat.
