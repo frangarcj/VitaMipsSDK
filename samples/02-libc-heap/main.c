@@ -83,7 +83,7 @@ int main(int argc, char **argv)
   CHECK("strtol", strtol("  -0x2a!", &end, 0) == -42 && *end == '!');
 
   errno = 0;
-  CHECK("errno-ENOSYS", close(-1) == -1 && errno == ENOSYS);
+  CHECK("errno-EBADF", close(-1) == -1 && errno == EBADF);
   memset(&status, 0, sizeof(status));
   CHECK("fstat-stdout", fstat(1, &status) == 0 && S_ISCHR(status.st_mode));
   CHECK("isatty", isatty(1) == 1);

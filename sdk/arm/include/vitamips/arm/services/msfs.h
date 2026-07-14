@@ -13,6 +13,8 @@ typedef enum VitaMipsArmMsfsPathPolicy {
 } VitaMipsArmMsfsPathPolicy;
 
 typedef struct VitaMipsArmMsfsOps {
+  int (*init)(void *context, VitaMipsMsfsDeviceArg *arg);
+  int (*exit)(void *context, VitaMipsMsfsDeviceArg *arg);
   int (*open)(void *context, const char *relative_path,
               uint32_t flags, uint32_t mode);
   int (*close)(void *context, int handle);
@@ -30,6 +32,12 @@ typedef struct VitaMipsArmMsfsOps {
   int (*chstat)(void *context, const char *path,
                 const VitaMipsMsfsStat *stat, uint32_t bits);
   int (*chdir)(void *context, const char *path);
+  int (*devctl)(void *context, const char *device, uint32_t command,
+                const void *input, uint32_t input_size,
+                void *output, uint32_t output_size);
+  int (*ioctl)(void *context, int handle, uint32_t command,
+               const void *input, uint32_t input_size,
+               void *output, uint32_t output_size);
 } VitaMipsArmMsfsOps;
 
 typedef struct VitaMipsArmMsfsService {
@@ -37,6 +45,8 @@ typedef struct VitaMipsArmMsfsService {
   void (*prepare_input)(void *context, void *address, uint32_t size);
   void (*publish_output)(void *context, void *address, uint32_t size);
   VitaMipsArmMsfsPathPolicy path_policy;
+  int requires_init;
+  int initialized;
   VitaMipsArmMsfsOps ops;
   void *backend_context;
 } VitaMipsArmMsfsService;

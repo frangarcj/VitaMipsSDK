@@ -17,6 +17,7 @@ typedef struct VitaMipsVitaMsfsHandle {
 typedef struct VitaMipsVitaMsfs {
   VitaMipsVitaPlatform *platform;
   const char *root;
+  int active;
   VitaMipsVitaMsfsHandle handles[VITAMIPS_VITA_MSFS_MAX_HANDLES];
   VitaMipsArmMsfsService service;
 } VitaMipsVitaMsfs;

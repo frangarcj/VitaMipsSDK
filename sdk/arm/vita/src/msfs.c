@@ -1,6 +1,8 @@
 #include <psp2/io/dirent.h>
+#include <psp2/io/devctl.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
+#include <psp2/compat.h>
 
 #include <stdio.h>
 #include <string.h>
@@ -10,6 +12,7 @@
 
 #define MSFS_EMFILE (-24)
 #define MSFS_EBADF  (-9)
+#define MSFS_ENOTSUP (-95)
 
 static VitaMipsVitaMsfs *backend(void *context)
 {
@@ -326,6 +329,89 @@ static int msfs_chdir(void *context, const char *backend_path)
   return sceIoDclose(fd);
 }
 
+static void close_all(VitaMipsVitaMsfs *msfs)
+{
+  uint32_t index;
+  for (index = 0; index < VITAMIPS_VITA_MSFS_MAX_HANDLES; index++)
+    if (msfs->handles[index].used) {
+      if (msfs->handles[index].directory)
+        sceIoDclose(msfs->handles[index].fd);
+      else
+        sceIoClose(msfs->handles[index].fd);
+      msfs->handles[index].used = 0;
+    }
+}
+
+static int msfs_device_init(void *context, VitaMipsMsfsDeviceArg *arg)
+{
+  VitaMipsVitaMsfs *msfs = backend(context);
+  (void)arg;
+  if (!msfs->active) {
+    memset(msfs->handles, 0, sizeof(msfs->handles));
+    msfs->active = 1;
+  }
+  return 0;
+}
+
+static int msfs_device_exit(void *context, VitaMipsMsfsDeviceArg *arg)
+{
+  VitaMipsVitaMsfs *msfs = backend(context);
+  (void)arg;
+  close_all(msfs);
+  msfs->active = 0;
+  return 0;
+}
+
+static int msfs_devctl(void *context, const char *device, uint32_t command,
+                       const void *input, uint32_t input_size,
+                       void *output, uint32_t output_size)
+{
+  SceIoDevInfo native;
+  VitaMipsMsfsDevInfo *wire = output;
+  uint64_t cluster_size;
+  uint64_t max_clusters;
+  uint64_t free_clusters;
+  int result;
+  (void)context;
+  (void)device;
+  if (command != VITAMIPS_PSP_DEVCTL_GET_CAPACITY)
+    return MSFS_ENOTSUP;
+  if (input || input_size || !wire || output_size != sizeof(*wire))
+    return -22;
+  memset(&native, 0, sizeof(native));
+  result = sceCompatGetDevInf(&native);
+  if (result < 0)
+    return result;
+  cluster_size = native.cluster_size ? native.cluster_size : 32768u;
+  max_clusters = (uint64_t)native.max_size / cluster_size;
+  free_clusters = (uint64_t)native.free_size / cluster_size;
+  if (max_clusters > 0xffffffffu)
+    max_clusters = 0xffffffffu;
+  if (free_clusters > max_clusters)
+    free_clusters = max_clusters;
+  wire->max_clusters = (uint32_t)max_clusters;
+  wire->free_clusters = (uint32_t)free_clusters;
+  wire->max_sectors = (uint32_t)max_clusters;
+  wire->sector_size = 512;
+  wire->sector_count = (int32_t)(cluster_size / 512u);
+  if (wire->sector_count < 1)
+    wire->sector_count = 1;
+  return 0;
+}
+
+static int msfs_ioctl(void *context, int handle, uint32_t command,
+                      const void *input, uint32_t input_size,
+                      void *output, uint32_t output_size)
+{
+  int fd = native_handle(backend(context), handle, 0);
+  if (fd < 0)
+    return fd;
+  if (command != VITAMIPS_PSP_IOCTL_FORWARD)
+    return MSFS_ENOTSUP;
+  return sceIoIoctl(fd, command, (void *)input, (int)input_size,
+                    output, (int)output_size);
+}
+
 int vitamips_vita_msfs_init(VitaMipsVitaMsfs *msfs,
                             VitaMipsVitaPlatform *platform,
                             const char *root)
@@ -349,6 +435,9 @@ int vitamips_vita_msfs_init_with_policy(
   msfs->service.prepare_input = prepare_input;
   msfs->service.publish_output = publish_output;
   msfs->service.path_policy = policy;
+  msfs->service.requires_init = 1;
+  msfs->service.ops.init = msfs_device_init;
+  msfs->service.ops.exit = msfs_device_exit;
   msfs->service.ops.open = msfs_open;
   msfs->service.ops.close = msfs_close;
   msfs->service.ops.read = msfs_read;
@@ -364,21 +453,17 @@ int vitamips_vita_msfs_init_with_policy(
   msfs->service.ops.dread = msfs_dread;
   msfs->service.ops.chstat = msfs_chstat;
   msfs->service.ops.chdir = msfs_chdir;
+  msfs->service.ops.devctl = msfs_devctl;
+  msfs->service.ops.ioctl = msfs_ioctl;
   msfs->service.backend_context = msfs;
   return 0;
 }
 
 void vitamips_vita_msfs_finish(VitaMipsVitaMsfs *msfs)
 {
-  uint32_t index;
   if (!msfs)
     return;
-  for (index = 0; index < VITAMIPS_VITA_MSFS_MAX_HANDLES; index++)
-    if (msfs->handles[index].used) {
-      if (msfs->handles[index].directory)
-        sceIoDclose(msfs->handles[index].fd);
-      else
-        sceIoClose(msfs->handles[index].fd);
-      msfs->handles[index].used = 0;
-    }
+  close_all(msfs);
+  msfs->active = 0;
+  msfs->service.initialized = 0;
 }

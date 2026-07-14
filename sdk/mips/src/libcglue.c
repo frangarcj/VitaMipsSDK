@@ -25,6 +25,25 @@ struct __lock {
 struct __lock __lock___sfp_recursive_mutex;
 struct __lock __lock___malloc_recursive_mutex;
 
+static int msfs_failure(int64_t result)
+{
+  errno = vitamips_msfs_decode_errno(result);
+  return -1;
+}
+
+static void copy_msfs_stat(struct stat *output,
+                           const VitaMipsMsfsStat *wire)
+{
+  memset(output, 0, sizeof(*output));
+  output->st_mode = (mode_t)(wire->mode & 0777u);
+  switch (wire->mode & VITAMIPS_PSP_S_IFMT) {
+  case VITAMIPS_PSP_S_IFDIR: output->st_mode |= S_IFDIR; break;
+  case VITAMIPS_PSP_S_IFREG: output->st_mode |= S_IFREG; break;
+  default: break;
+  }
+  output->st_size = (off_t)wire->size;
+}
+
 void __retarget_lock_init(_LOCK_T *lock) { *lock = &__lock___sfp_recursive_mutex; }
 void __retarget_lock_init_recursive(_LOCK_T *lock) { __retarget_lock_init(lock); }
 void __retarget_lock_close(_LOCK_T lock) { (void)lock; }
@@ -45,8 +64,7 @@ ssize_t _write(int fd, const void *buffer, size_t size)
   volatile VitaMipsShared *shared;
   if (fd != 1 && fd != 2) {
     int result = vitamips_msfs_write(fd, buffer, (uint32_t)size);
-    if (result < 0) errno = EIO;
-    return result;
+    return result < 0 ? msfs_failure(result) : result;
   }
   shared = vitamips_mips_shared();
   if (shared->last_error == 40)
@@ -87,36 +105,43 @@ int _open(const char *path, int flags, int mode)
   if (flags & O_EXCL) psp_flags |= VITAMIPS_PSP_O_EXCL;
   {
     int result = vitamips_msfs_open(path, psp_flags, (uint32_t)mode);
-    if (result < 0) errno = EIO;
-    return result;
+    return result < 0 ? msfs_failure(result) : result;
   }
 }
 int _close(int fd)
 {
   int result = vitamips_msfs_close(fd);
-  if (result < 0) errno = EBADF;
-  return result;
+  return result < 0 ? msfs_failure(result) : result;
 }
 ssize_t _read(int fd, void *buffer, size_t size)
 {
   int result = vitamips_msfs_read(fd, buffer, (uint32_t)size);
-  if (result < 0) errno = fd < 3 ? EBADF : EIO;
-  return result;
+  return result < 0 ? msfs_failure(result) : result;
 }
 off_t _lseek(int fd, off_t offset, int whence)
 {
   int64_t result = vitamips_msfs_lseek(fd, offset, whence);
-  if (result < 0) { errno = EIO; return (off_t)-1; }
+  if (result < 0) { msfs_failure(result); return (off_t)-1; }
   return (off_t)result;
 }
 int _fstat(int fd, struct stat *st)
 {
+  VitaMipsMsfsStat wire;
+  int result;
+  if (!st) {
+    errno = EINVAL;
+    return -1;
+  }
   if ((fd == 1 || fd == 2) && st) {
+    memset(st, 0, sizeof(*st));
     st->st_mode = S_IFCHR;
     return 0;
   }
-  errno = EBADF;
-  return -1;
+  result = vitamips_msfs_fstat(fd, &wire);
+  if (result < 0)
+    return msfs_failure(result);
+  copy_msfs_stat(st, &wire);
+  return 0;
 }
 int _stat(const char *path, struct stat *st)
 {
@@ -127,18 +152,9 @@ int _stat(const char *path, struct stat *st)
     return -1;
   }
   result = vitamips_msfs_getstat(path, &wire);
-  if (result < 0) {
-    errno = ENOENT;
-    return -1;
-  }
-  memset(st, 0, sizeof(*st));
-  st->st_mode = (mode_t)(wire.mode & 0777u);
-  switch (wire.mode & VITAMIPS_PSP_S_IFMT) {
-  case VITAMIPS_PSP_S_IFDIR: st->st_mode |= S_IFDIR; break;
-  case VITAMIPS_PSP_S_IFREG: st->st_mode |= S_IFREG; break;
-  default: break;
-  }
-  st->st_size = (off_t)wire.size;
+  if (result < 0)
+    return msfs_failure(result);
+  copy_msfs_stat(st, &wire);
   return 0;
 }
 int _isatty(int fd) { return fd == 1 || fd == 2; }

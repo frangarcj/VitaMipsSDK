@@ -21,5 +21,15 @@ int vitamips_msfs_dread(int handle, VitaMipsMsfsDirent *dirent);
 int vitamips_msfs_chstat(const char *path, const VitaMipsMsfsStat *stat,
                          uint32_t bits);
 int vitamips_msfs_chdir(const char *path);
+int vitamips_msfs_devctl(const char *device, uint32_t command,
+                         const void *input, uint32_t input_size,
+                         void *output, uint32_t output_size);
+int vitamips_msfs_ioctl(int handle, uint32_t command,
+                        const void *input, uint32_t input_size,
+                        void *output, uint32_t output_size);
+int vitamips_msfs_fstat(int handle, VitaMipsMsfsStat *stat);
+int vitamips_msfs_is_file_handle(int handle);
+int vitamips_msfs_device_init(VitaMipsMsfsDeviceArg *arg);
+int vitamips_msfs_device_exit(VitaMipsMsfsDeviceArg *arg);
 
 #endif

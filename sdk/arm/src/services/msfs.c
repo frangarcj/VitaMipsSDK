@@ -118,6 +118,27 @@ static int finish(uint64_t *response, int64_t result)
   return 0;
 }
 
+static int map_control_buffers(VitaMipsArmMsfsService *service,
+                               const VitaMipsKermitRequest *request,
+                               const void **input, void **output)
+{
+  uint32_t input_size = (uint32_t)request->args[3];
+  uint32_t output_size = (uint32_t)request->args[5];
+  if (input_size > VITAMIPS_MSFS_MAX_TRANSFER ||
+      output_size > VITAMIPS_MSFS_MAX_TRANSFER || !service->map_mips)
+    return MSFS_EINVAL;
+  *input = input_size ? service->map_mips(
+      service->backend_context, (uint32_t)request->args[2], input_size) : 0;
+  *output = output_size ? service->map_mips(
+      service->backend_context, (uint32_t)request->args[4], output_size) : 0;
+  if ((input_size && !*input) || (output_size && !*output))
+    return MSFS_EINVAL;
+  if (input_size && service->prepare_input)
+    service->prepare_input(service->backend_context, (void *)*input,
+                           input_size);
+  return 0;
+}
+
 int vitamips_arm_msfs_handle(void *context,
                              const VitaMipsKermitRequest *request,
                              uint64_t *response)
@@ -128,7 +149,31 @@ int vitamips_arm_msfs_handle(void *context,
   int result;
   if (!service || !request || !response)
     return -1;
+  if (service->requires_init && !service->initialized &&
+      request->command != VITAMIPS_MSFS_INIT)
+    return finish(response, -19);
   switch (request->command) {
+  case VITAMIPS_MSFS_INIT:
+  case VITAMIPS_MSFS_EXIT: {
+    VitaMipsMsfsDeviceArg *arg;
+    int (*operation)(void *, VitaMipsMsfsDeviceArg *) =
+        request->command == VITAMIPS_MSFS_INIT ? service->ops.init
+                                              : service->ops.exit;
+    if (!operation || !service->map_mips)
+      return finish(response, operation ? MSFS_EINVAL : MSFS_ENOSYS);
+    arg = service->map_mips(service->backend_context,
+                            (uint32_t)request->args[0], sizeof(*arg));
+    if (!arg)
+      return finish(response, MSFS_EINVAL);
+    if (service->prepare_input)
+      service->prepare_input(service->backend_context, arg, sizeof(*arg));
+    result = operation(service->backend_context, arg);
+    if (result >= 0)
+      service->initialized = request->command == VITAMIPS_MSFS_INIT;
+    if (result >= 0 && service->publish_output)
+      service->publish_output(service->backend_context, arg, sizeof(*arg));
+    return finish(response, result);
+  }
   case VITAMIPS_MSFS_OPEN: {
     const char *relative;
     if (!service->ops.open ||
@@ -278,6 +323,39 @@ int vitamips_arm_msfs_handle(void *context,
       return finish(response, service->ops.chdir ? MSFS_EINVAL : MSFS_ENOSYS);
     return finish(response, service->ops.chdir(service->backend_context,
                                                path));
+  }
+  case VITAMIPS_MSFS_DEVCTL: {
+    const char *device;
+    const void *input;
+    void *output;
+    uint32_t output_size = (uint32_t)request->args[5];
+    if (!service->ops.devctl ||
+        map_path(service, (uint32_t)request->args[0], &device) < 0)
+      return finish(response, service->ops.devctl ? MSFS_EINVAL : MSFS_ENOSYS);
+    if (map_control_buffers(service, request, &input, &output) < 0)
+      return finish(response, MSFS_EINVAL);
+    result = service->ops.devctl(
+        service->backend_context, device, (uint32_t)request->args[1], input,
+        (uint32_t)request->args[3], output, output_size);
+    if (result >= 0 && output_size && service->publish_output)
+      service->publish_output(service->backend_context, output, output_size);
+    return finish(response, result);
+  }
+  case VITAMIPS_MSFS_IOCTL: {
+    const void *input;
+    void *output;
+    uint32_t output_size = (uint32_t)request->args[5];
+    if (!service->ops.ioctl)
+      return finish(response, MSFS_ENOSYS);
+    if (map_control_buffers(service, request, &input, &output) < 0)
+      return finish(response, MSFS_EINVAL);
+    result = service->ops.ioctl(
+        service->backend_context, (int32_t)request->args[0],
+        (uint32_t)request->args[1], input, (uint32_t)request->args[3],
+        output, output_size);
+    if (result >= 0 && output_size && service->publish_output)
+      service->publish_output(service->backend_context, output, output_size);
+    return finish(response, result);
   }
   default:
     return finish(response, MSFS_ENOSYS);

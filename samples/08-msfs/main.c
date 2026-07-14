@@ -4,6 +4,8 @@
 #include <sys/stat.h>
 
 #include <pspiofilemgr.h>
+#include <pspiofilemgr_devctl.h>
+#include <psploadexec.h>
 
 #include <vitamips/msfs.h>
 
@@ -33,6 +35,10 @@ int main(void)
   SceIoStat psp_stat;
   SceIoDirent dirent;
   struct stat libc_stat;
+  struct stat fd_stat;
+  SceDevInf dev_info;
+  SceDevctlCmd capacity_command;
+  SceInt64 async_result;
   size_t written;
   size_t stdio_read_count;
   int read_count;
@@ -40,6 +46,11 @@ int main(void)
   int read_close_result;
   int stdio_match;
   int psp_close_result;
+  int fstat_result;
+  int async_submit_result;
+  int async_wait_result;
+  int devctl_result;
+  int ioctl_reject_result;
   int mkdir_result;
   int chdir_result;
   int rename_result;
@@ -114,6 +125,20 @@ int main(void)
   read_count = position == 0
                    ? sceIoRead(psp_fd, buffer, sizeof(buffer))
                    : -1;
+  memset(&fd_stat, 0, sizeof(fd_stat));
+  fstat_result = psp_fd >= 0 ? fstat((int)psp_fd, &fd_stat) : -1;
+  async_result = -1;
+  async_submit_result = psp_fd >= 0
+                            ? sceIoLseekAsync(psp_fd, 0, PSP_SEEK_SET) : -1;
+  async_wait_result = async_submit_result == 0
+                          ? sceIoWaitAsync(psp_fd, &async_result) : -1;
+  memset(&dev_info, 0, sizeof(dev_info));
+  capacity_command.dev_inf = &dev_info;
+  devctl_result = sceIoDevctl("fatms0:", VITAMIPS_PSP_DEVCTL_GET_CAPACITY,
+                             &capacity_command, sizeof(capacity_command),
+                             0, 0);
+  ioctl_reject_result = psp_fd >= 0
+                            ? sceIoIoctl(psp_fd, 0, 0, 0, 0, 0) : 0;
   psp_close_result = psp_fd >= 0 ? sceIoClose(psp_fd) : -1;
   remove_result = sceIoRemove(REL_RENAMED_PATH);
   parent_chdir_result = sceIoChdir(TEST_PARENT);
@@ -131,6 +156,13 @@ int main(void)
       stdio_match && read_close_result == 0 &&
       read_count == (int)sizeof(source) &&
       memcmp(buffer, source, sizeof(source)) == 0 &&
+      fstat_result == 0 && fd_stat.st_size == (off_t)sizeof(source) &&
+      S_ISREG(fd_stat.st_mode) &&
+      async_submit_result == 0 && async_wait_result == 0 &&
+      async_result == 0 && devctl_result == 0 &&
+      dev_info.maxClusters > 0 && dev_info.freeClusters <= dev_info.maxClusters &&
+      dev_info.sectorSize > 0 && dev_info.sectorCount > 0 &&
+      ioctl_reject_result < 0 &&
       psp_close_result == 0 && remove_result == 0 &&
       parent_chdir_result == 0 && rmdir_result == 0) {
     printf("MSFS round trip PASS: %u bytes, stdio/sceIo/path ops\n",
@@ -138,7 +170,8 @@ int main(void)
   } else {
     printf("MSFS I/O failed: mkdir/chdir=%d/%d write=%u close=%d rename=%d "
            "getstat/chstat=%d/%d/%lld stat=%d/%lld dir=%d/%d/%d fread=%u "
-           "fclose=%d read=%d "
+           "fclose=%d read=%d fstat=%d/%lld async=%d/%d/%lld "
+           "devctl=%d/%u/%u ioctl=%d "
            "pspclose=%d remove=%d parent/rmdir=%d/%d\n",
            mkdir_result, chdir_result, (unsigned)written, close_result,
            rename_result, getstat_result, chstat_result,
@@ -146,8 +179,13 @@ int main(void)
            stat_result, (long long)libc_stat.st_size,
            (int)dir_fd, found_entry, dclose_result,
            (unsigned)stdio_read_count, read_close_result, read_count,
+           fstat_result, (long long)fd_stat.st_size,
+           async_submit_result, async_wait_result, (long long)async_result,
+           devctl_result, (unsigned)dev_info.maxClusters,
+           (unsigned)dev_info.freeClusters,
+           ioctl_reject_result,
            psp_close_result, remove_result, parent_chdir_result, rmdir_result);
   }
-  for (;;) { }
+  sceKernelExitGame();
   return 0;
 }

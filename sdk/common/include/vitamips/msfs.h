@@ -9,6 +9,8 @@
 #define VITAMIPS_MSFS_MAX_PATH         0x4000u
 #define VITAMIPS_MSFS_STAT_SIZE        0x58u
 #define VITAMIPS_MSFS_DIRENT_SIZE      0x160u
+#define VITAMIPS_MSFS_DEVICE_ARG_SIZE  0x0Cu
+#define VITAMIPS_MSFS_DEVINFO_SIZE     0x14u
 
 typedef struct VitaMipsMsfsDateTime {
   uint16_t year;
@@ -37,12 +39,28 @@ typedef struct VitaMipsMsfsDirent {
   int32_t dummy;
 } VitaMipsMsfsDirent;
 
+typedef struct VitaMipsMsfsDeviceArg {
+  uint32_t words[3];
+} VitaMipsMsfsDeviceArg;
+
+typedef struct VitaMipsMsfsDevInfo {
+  uint32_t max_clusters;
+  uint32_t free_clusters;
+  uint32_t max_sectors;
+  int32_t sector_size;
+  int32_t sector_count;
+} VitaMipsMsfsDevInfo;
+
 _Static_assert(sizeof(VitaMipsMsfsDateTime) == 0x10,
                "MSFS datetime wire size");
 _Static_assert(sizeof(VitaMipsMsfsStat) == VITAMIPS_MSFS_STAT_SIZE,
                "MSFS stat wire size");
 _Static_assert(sizeof(VitaMipsMsfsDirent) == VITAMIPS_MSFS_DIRENT_SIZE,
                "MSFS dirent wire size");
+_Static_assert(sizeof(VitaMipsMsfsDeviceArg) == VITAMIPS_MSFS_DEVICE_ARG_SIZE,
+               "MSFS device argument wire size");
+_Static_assert(sizeof(VitaMipsMsfsDevInfo) == VITAMIPS_MSFS_DEVINFO_SIZE,
+               "MSFS device info wire size");
 
 #define VITAMIPS_MSFS_CHSTAT           0xC5Du
 #define VITAMIPS_MSFS_READ             0xC5Eu
@@ -78,5 +96,24 @@ _Static_assert(sizeof(VitaMipsMsfsDirent) == VITAMIPS_MSFS_DIRENT_SIZE,
 #define VITAMIPS_PSP_S_IFDIR           0x1000u
 #define VITAMIPS_PSP_S_IFREG           0x2000u
 #define VITAMIPS_PSP_S_IFLNK           0x4000u
+
+/* Commands which Sony's kermit_msfs producer actually forwards to ARM. */
+#define VITAMIPS_PSP_DEVCTL_GET_CAPACITY 0x02425818u
+#define VITAMIPS_PSP_IOCTL_FORWARD       0x02415050u
+
+/* Convert a negative Vita/PSP errno result to a positive Newlib errno. */
+static inline int vitamips_msfs_decode_errno(int64_t result)
+{
+  uint32_t encoded;
+  if (result >= 0)
+    return 0;
+  if (result >= -4095)
+    return (int)-result;
+  encoded = (uint32_t)result;
+  if ((encoded & 0xffff0000u) == 0x80010000u &&
+      (encoded & 0xffffu) != 0u && (encoded & 0xffffu) < 4096u)
+    return (int)(encoded & 0xffffu);
+  return 5;
+}
 
 #endif
