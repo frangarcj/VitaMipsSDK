@@ -71,8 +71,14 @@ static void resume_interrupts(uint32_t state)
   __asm__ volatile ("sync; mtic %0, $0; sync" :: "r"(state) : "memory");
 }
 
-static void raise_compat_interrupt(uint32_t bits,
-                                   volatile VitaMipsKermitTrace *trace)
+/*
+ * Keep the BC300050 edge in a distinct call, as it is in Sony's Kermit
+ * producer.  Besides preventing surrounding slot/trace stores from being
+ * scheduled into the interrupt-disabled MMIO sequence, this preserves the
+ * ordering that has been observed to reach the ARM consumer on hardware.
+ */
+static __attribute__((noinline)) void
+raise_compat_interrupt(uint32_t bits, volatile VitaMipsKermitTrace *trace)
 {
   uint32_t state = suspend_interrupts();
   uint32_t old = REG32(0xBC300050);
