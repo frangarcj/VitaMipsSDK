@@ -1,0 +1,479 @@
+# Plan vivo de VitaMips SDK
+
+Estado: hoja de ruta activa. Marcar aquí cada tarea al completarla y registrar
+la evidencia (test offline, build o prueba en Vita). La visión de arquitectura
+está en `future-framework.md`; los límites del entorno están en
+`baremetal-boundary.md`.
+
+## Objetivo
+
+Construir un SDK bilateral para ejecutar aplicaciones MIPS bare-metal en el
+Allegrex de Vita y descargar servicios en ARM mediante SceCompat/Kermit.
+
+La experiencia MIPS debe parecerse a PSPSDK siempre que sea razonable:
+
+```c
+#include <pspctrl.h>
+#include <pspaudio.h>
+#include <pspiofilemgr.h>
+```
+
+Los headers y tipos pueden proceder de PSPSDK, pero las implementaciones serán
+locales o proxies de servicios ARM. No se enlazarán stubs de syscalls del kernel
+PSP.
+
+## Decisiones fijadas
+
+- [x] Allegrex ejecuta bare-metal; no existe kernel PSP ni loader de PRX.
+- [x] SceCompat ofrece 16 colas de modo equivalentes y 3 canales de respuesta.
+- [x] En VitaMips standalone se pueden usar los 16 modos.
+- [x] VitaMips decide el routing de las 16 colas, pero primero reutiliza los
+      contratos especializados de SceCompat que estén identificados.
+- [x] Solo se crea un contrato VitaMips cuando no exista uno Sony adecuado o
+      una ruta nativa diferente tenga una ventaja explícita.
+- [x] Datos grandes mediante el contrato Sony aplicable o, en su ausencia,
+      CDRAM compartida con Kermit como control/doorbell.
+- [x] API nativa rápida más una capa de compatibilidad fuente PSPSDK.
+- [x] Tests offline obligatorios antes de pruebas en hardware.
+- [x] Los samples deterministas de hardware hacen fallar `deploy.sh` si falta
+      su marcador funcional, no solo si falta el log de arranque.
+- [x] Caso guía: emulador de arcade basado en PSX, empezando cerca de ZN-1.
+
+## Fase 2.5 — Arquitectura antes de compatibilidad PSPSDK
+
+- [x] Eliminar dependencias de build hacia el repositorio PoC `VitaMips`.
+- [x] Integrar runner Vita, payload packager, PCBC, SDK, tests y samples bajo
+      `VitaMipsSDK`.
+- [x] Separar lifecycle SceCompat en `sdk/arm/vita/platform`.
+- [x] Dedicar un worker a cada ruta `(mode, channel)` porque la espera de Sony
+      bloquea por modo; el productor MIPS síncrono serializa el canal físico.
+- [x] Crear registro extensible por `(mode, channel, command)`.
+- [x] Mantener deduplicación por ruta sólo para RPC VitaMips con secuencia;
+      nunca deduplicar contratos Sony por inferencia.
+- [x] Extraer clock, log y display como servicios con backends inyectados.
+- [x] Reducir el runner ARM a composition root y loop de aplicación.
+- [x] Importar tests de protocolo para que la suite sea autocontenida.
+- [x] Documentar ownership y dirección de dependencias.
+- [x] Añadir HAL y sample de inspección read-only de los cuatro system timers.
+- [x] Ejecutar `03-timer-probe` en Vita: los cuatro quedan estáticos en cero,
+      con control cero, base `0x3fffff` y prescalers `-1/-1`; prueba read-only.
+- [x] Discutir y fijar el papel de Newlib ARM frente a Newlib MIPS.
+
+La decisión Newlib necesaria para continuar está cerrada: heaps y estado libc
+independientes, con servicios explícitos para operaciones de plataforma. Véase
+`VitaMipsSDK/docs/newlib-boundary.md`.
+
+## Auditoría transversal de SceCompat
+
+Esta auditoría precede al diseño de cada servicio. El inventario y la regla de
+selección viven en `VitaMipsSDK/docs/scecompat-contracts.md`.
+
+- [x] Inventariar exports públicos de SceCompat por subsistema.
+- [x] Separar transporte Kermit de contratos especializados SceCompat.
+- [x] Controller: localizar productor ARM, `WriteSharedCtrl`, mailbox MIPS y
+      palabra de commit.
+- [ ] Controller: resolver NID `0x9EF7501D` y `0xBFC00188` sin bloquear el
+      subset actual.
+- [ ] Controller: reproducir ring Sony de 64 muestras y wakeups/event flags.
+- [x] Display: localizar `FrameBufferInit`, `LCDCSync`, `SetDisplayConfig`,
+      `GetPrimaryHead` y el consumidor `kermit_display`.
+- [x] Display bring-up: implementar un límite adaptado con framebuffer PSP y
+      VBlank real, declarando que todavía no equivale al contrato Sony.
+- [x] Revalidar en Vita `06-display-vblank` sin RPC: `pspDebug` visible y
+      `vblank before=157 after=160 delta=3 PASS` (2026-07-14).
+- [ ] Display Sony: completar argumentos, shared state, eventos y buffering de
+      `FrameBufferInit`, `LCDCSync` y `kermit_display`.
+- [ ] Interrupts: catalogar códigos de `Interrupt`/`WaitIntr` y ownership.
+- [ ] Shared32: catalogar locations conocidas y sus efectos laterales.
+- [ ] Power/peripherals y suspend: fijar semántica y lifecycle.
+- [ ] Audio, filesystem y cualquier servicio nuevo: completar su fila de
+      auditoría antes de diseñar ABI propio.
+
+## Fase 5 — MSFS y límite Newlib
+
+- [x] Revertir ambos extremos de `kermit_msfs` y fijar modo 3, canal 0 y
+      comandos `C5D..C6F`.
+- [x] Implementar el core ARM testeable para `open/close/read/write/lseek`.
+- [x] Confinar rutas `ms0:` y rechazar prefijos Vita, `..`, `.` y backslashes.
+- [x] Añadir backend Vita con handles opacos y raíz
+      `ux0:data/VitaMips/ms0`.
+- [x] Añadir cliente MIPS compartido y conectar Newlib.
+- [x] Añadir sample `08-msfs` de round-trip mediante API libc normal.
+- [x] Build offline y tests ASan/UBSan.
+- [ ] Recuperar y añadir `getstat/chstat`, directorios, rename/remove/chdir,
+      devctl/ioctl e init/exit.
+- [ ] Añadir la superficie `sceIo*` de PSPSDK sobre el mismo cliente.
+- [ ] Validar `08-msfs` en Vita tras recuperar un estado limpio de SceCompat;
+      la sesión actual no entrega ninguna IRQ MIPS→ARM ni en modo 0 ni 15.
+- [x] Añadir `09-kermit-basic`: ping constante y marcador PASS utilizable como
+      test de humo, sin depender de EXTRA, MSFS ni GXM. Tras corregir la
+      evidencia histórica, el bring-up usa primero el camino realmente probado
+      por el PoC: `EXTRA_2`/modo 15, canal 0 y slot `0xA8000100`.
+- [x] Hacer pasar `09-kermit-basic` en Vita. La prueba anterior en modo 5/canal
+      1 dejó `0005e000/a8000200` en el slot sin despertar el waiter; queda como
+      futura regresión del canal AUDIO, no como baseline inicial. La sonda del
+      modo 15/canal 0 llegó después a procesar 17/17 requests en ARM y recibió
+      17 IRQ de respuesta MIPS, demostrando ambas direcciones físicas. El fallo
+      restante estaba en la finalización bare-metal: el código reelevaba la IRQ
+      sin semáforo y esperaba una bandera `.bss` cacheada. `74d5f97` usa ahora
+      el destino local conocido y un contador CDRAM uncached. Una validación
+      después de reiniciar reprodujo el fallo anterior a la entrega: se pidió
+      el bit `0x10`, `BC300050` devolvió `0x2000` y ARM no recibió la request.
+      Por tanto no era estado residual. Al impedir que GCC insertase el flanco
+      en línea y recuperar la frontera de llamada de Sony, la prueba pasó en
+      hardware: `raise=0/0/0x10`, una request y una respuesta, `timeout=0` y
+      `[MIPS] Kermit ping PASS`. El build de este sample verifica además esa
+      forma en el ELF enlazado antes de permitir el despliegue.
+      El PASS se endurece a ocho round-trips: el primer ABI ARM corregido dejó
+      `response_addr=0x887fff80`, pero sin devolver el ACK de respuesta el slot
+      no avanzaba a la segunda request. Un latch por canal reproduce ahora el
+      éxito único del semáforo Sony sin convertir el eco en otro ACK. Tras
+      sustituir el `ClearDcache` global por el flush de rango que hace Sony, la
+      aceptación completó 398/398 requests, respuestas y heartbeats en nueve
+      segundos, sin fallo ni timeout; el smoke test de ocho vueltas pasa.
+- [x] Separar la dirección del sample upstream en `10-upstream-interrupt`:
+      ARM llama `sceCompatInterrupt(1)` después de instalar el handler MIPS.
+- [ ] Validar `10-upstream-interrupt` tras un reinicio limpio de la Vita. Si
+      pasa y `09` falla, vector Allegrex/IRQ 31 y ARM->MIPS quedan descartados;
+      el defecto está en la puerta física MIPS->ARM/IRQ ARM `0x44`.
+      Primera ejecución: el hardware sí entregó IRQ 1 (`irq=1`,
+      `pending=0x00020000`), pero el sample había llamado init dos veces y la
+      segunda special request borró el callback. Corregido. La siguiente
+      ejecución falló antes del test en `sceCompatWaitSpecialRequest` con
+      `0x800F1501`; un ciclo posterior no produjo CatLog y VitaCompanion dejó
+      de responder. Falta repetir el gate después de reiniciar la Vita.
+
+## Estado heredado del PoC
+
+Corrección de evidencia (2026-07-14): `VitaMips/vita-debug.log`, que muestra
+el round-trip estable, tiene fecha 2026-07-12 23:42. Los commits de extracción
+`VitaMipsSDK/e24f759` y `VitaMips/a5ba0d3` son del 2026-07-13 18:50. Por tanto,
+ese log demuestra el PoC monolítico no versionado, pero **no** demuestra que la
+primera versión extraída al SDK funcionase. La reconstrucción exacta de
+`a5ba0d3 + e24f759` compila y pasa 103192 checks offline, pero en hardware falla
+igual que `09`: publica requests sin despertar `sceCompatWaitAndGetRequest`.
+
+- [x] Arranque PCBC del payload en `0x88600000`.
+- [~] Vector de excepción Allegrex e IRQ compat: probado en el PoC monolítico;
+      pendiente de revalidación aislada en el SDK con sample 10.
+- [~] Round-trip Kermit probado de forma estable en modo 15/canal físico 0 en el
+      PoC monolítico; el log conservado no demuestra los canales 1 y 2. Todavía
+      no se ha reproducido después de la extracción al SDK.
+- [x] Reverse del proveedor SceCompat y de sus 16 colas.
+- [x] Transporte de buffer probado con contratos Sony AUDIO y ME.
+- [x] Render GXM visible desde el launcher ARM.
+- [x] Contrato experimental propio sobre `MODE_EXTRA_2` implementado.
+- [x] Suite offline inicial con layouts, colas, routing, rangos y EXTRA.
+- [x] Restaurar el orden de bootstrap del PoC/Sony: PCBC y special request
+      antes de tocar el ABI CDRAM (`af50f70`).
+- [x] Aislar el runner a una sola ruta por sample y hacer que el smoke test
+      empiece por el modo 15/canal 0 probado (`e974646`).
+- [x] Añadir una traza MIPS del slot, handshake de bus y readbacks del flanco
+      (`62b14e3`): confirmó `000FE000/A8000100`, `0xB -> 0xF` y
+      `BC300050: 0 -> 0 -> 0x10` en una generación sana.
+- [x] Corregir la finalización de respuesta según `kermit.elf+0xF0`: no
+      reelevar el bit si no existe un semáforo PSP y sincronizar el polling
+      bare-metal mediante CDRAM (`c43e1b6`, `0cd8f3a`, `74d5f97`).
+- [ ] Repetir `09` tras reiniciar. La última generación de la sesión estaba
+      degradada: escribir el request bit `0x10` leyó de vuelta `0x2000`, no
+      despertó ningún waiter y no produjo IRQ; no es una validación de la
+      corrección de finalización.
+- [ ] Resolver la alteración observada en los argumentos del experimento EXTRA.
+- [ ] Validar en hardware el contrato propio definitivo sin reutilizar ME.
+
+## Fase 0 — Congelar la base
+
+- [x] Elegir nombre y versión inicial: VitaMipsSDK `0.1.0-dev`.
+- [x] Crear el árbol `sdk/{common,mips,arm}`, `samples`, `tests` y `tools`.
+- [ ] Mover código del PoC sin cambiar comportamiento:
+  - [x] CRT y linker a `sdk/mips/crt`.
+  - [x] IRQ, caché y MMIO a `sdk/mips/runtime`.
+  - [x] Kermit request/response a `libvitamips_mips.a`.
+  - [x] Lifecycle SceCompat a `sdk/arm/vita/platform`.
+  - [x] Completar el registro de servicios y workers por ruta bloqueante.
+  - [x] ABI wire a `sdk/common`.
+- [x] Mantener el PoC del triángulo como sample/regresión: su `main.c` MIPS
+      vive en `VitaMipsSDK/samples/triangle` y el launcher existente lo empaqueta.
+- [x] Hacer que la suite offline compile contra ABI y dispatcher extraídos.
+
+Evidencia 2026-07-13:
+
+- `make -C VitaMipsSDK test`: 103192 checks de ABI/modelo y test de la máquina
+  de estados ARM, ambos con ASan/UBSan.
+- `make -C VitaMipsSDK mips`: genera `libvitamips_mips.a`.
+- `VitaMips/build.sh`: compila payload, launcher ARM y VPK.
+- Payload MIPS extraído: 2544 bytes antes de PCBC y 4256 bytes empaquetado; el
+  payload ya no compila el runtime monolítico de `VitaMips/payload/main.c`.
+
+Hecho cuando: el VPK conserva el comportamiento actual, los tests pasan y el
+payload de sample ya no contiene implementación genérica del runtime.
+
+## Fase 1 — Sample `01-hello-libc`
+
+Fuente de referencia:
+`$PSPDEV/psp/sdk/samples/libcglue/light_elf/main.c`.
+
+- [x] Importar una copia funcionalmente intacta para conformance.
+- [ ] Crear una variante temporal `bringup` solo si resulta imprescindible.
+- [ ] Completar CRT:
+  - [x] poner a cero `.bss`;
+  - [ ] copiar/inicializar `.data` si el formato final lo requiere;
+  - [x] alinear pila y reservar 128 KiB de guard;
+  - [x] llamar `main(0, NULL)`;
+  - [x] definir comportamiento al retornar de `main` mediante `_exit`.
+- [x] Compilar usando los headers reales de PSPSDK.
+- [x] Neutralizar por GC, de forma documentada, el metadata `PSP_MODULE_INFO`.
+- [x] Implementar `_write()` mediante un ring MIPS→ARM.
+- [x] Implementar `printf("Hello World!\n")` usando Newlib.
+- [x] Mostrar el texto en log ARM con contadores `head/tail/dropped` observables.
+- [x] Añadir test offline del ring de log, overflow y wrap de contadores.
+
+Evidencia offline 2026-07-13:
+
+- El source de PSPSDK compila a un payload bare-metal de 17628 bytes.
+- El ELF final no contiene símbolos sin resolver ni secciones de import PSP.
+- Se genera `VitaMips-hello-libc.vpk` y se observó `[MIPS] Hello World!` en
+  hardware real.
+
+Evidencia hardware 2026-07-13:
+
+- Vita real: `puts -> _write -> ring CDRAM -> ARM` produjo de forma sostenida
+  `[MIPS] Hello World!` por el puerto 8080.
+- El primer intento llegó a `stage=4` pero no escribió: el CRT no incluía
+  `.sbss` en el rango puesto a cero. Se corrigió el linker y se inicializó `$gp`.
+- El consumidor ARM procesa como máximo un bloque por tick para que un productor
+  infinito no impida input, telemetría ni teardown.
+
+Hecho cuando: el source de conformance compila sin cambios funcionales y el
+texto producido por Allegrex se observa de forma estable en la Vita.
+
+## Fase 2 — libc y heap bare-metal
+
+No reimplementar toda libc: usar Newlib de PSPDEV con glue propio. No enlazar
+`libcglue.a`, `libpspkernel` ni stubs PSP.
+
+- [x] Definir símbolos de linker `__heap_start`, `__heap_end` y stack guard.
+- [x] Implementar `_sbrk()` con comprobación de overflow y límites del linker.
+- [x] Habilitar `malloc`, `calloc`, `realloc` y `free`.
+- [x] Implementar `_exit()` y estado observable hacia ARM.
+- [x] Implementar `_gettimeofday()`, `CLOCK_REALTIME` desde SceRtc Vita y
+      monotónico desde `sceKernelGetSystemTimeWide()`.
+- [x] Implementar inicialmente con `ENOSYS` explícito:
+  - [x] `_read`;
+  - [x] `_close`;
+  - [x] `_fstat`;
+  - [x] `_isatty`;
+  - [x] `_lseek`.
+- [x] Implementar hooks de lock/reentrancy de Newlib para un solo thread.
+- [x] Prohibir libc desde contexto IRQ y documentarlo.
+- [x] Añadir allocator lineal separado para offsets de CDRAM compartida.
+- [x] Añadir tests de:
+  - [x] alineación y agotamiento de heap;
+  - [x] realloc y liberación;
+  - [x] `snprintf`, `strtol` y formatting;
+  - [x] errores y `errno`;
+  - [x] límites, overflow y preservación de datos.
+
+Evidencia hardware 2026-07-13 (`02-libc-heap`):
+
+- PASS: malloc, calloc y zero-fill, realloc y preservación, free.
+- PASS: snprintf, strtol, errno/ENOSYS, fstat e isatty.
+- PASS: reloj monotónico ARM y `_gettimeofday` con época Unix desde SceRtc.
+- `RESULT PASS failures=0`; `_exit(0)` observado como `stage=256`.
+- Payload bare-metal 82664 bytes, sin símbolos pendientes ni imports PSP.
+
+Hecho cuando: un sample usa memoria dinámica y formatting bajo tests offline y
+en hardware sin depender del kernel PSP.
+
+## Fase 3 — Compatibilidad PSPSDK básica
+
+Discusión Newlib cerrada para bring-up: heaps independientes y operaciones de
+plataforma mediante adaptadores/servicios, nunca compartiendo estado libc.
+
+Crear `libvitamips_pspcompat.a`. Los headers serán los originales de PSPSDK y
+los símbolos los proporcionará VitaMips.
+
+- [ ] Fijar una revisión soportada de PSPSDK cuando sea necesario; durante
+      bring-up se usan headers instalados sin prometer una revisión exacta.
+- [x] Clasificar APIs como compatible, adaptada o no disponible.
+- [x] Hacer que funciones no soportadas fallen al enlazar, no silenciosamente.
+- [x] No enlazar accidentalmente `-lpspkernel`, `-lpspctrl` o `-lpspaudio`.
+- [x] Implementar debug básico:
+  - [x] `pspDebugScreenInit`;
+  - [x] `pspDebugScreenPrintf`;
+  - [x] cursor/clear mínimos con backend de log documentado.
+- [x] Implementar lifecycle mínimo:
+  - [x] `sceKernelExitGame`;
+  - [x] delays sobre snapshot monotónico, documentados como busy-wait;
+  - [x] callbacks de salida no disponibles hasta existir scheduler.
+- [x] Publicar macros de capacidades `VITAMIPS_HAS_*`.
+
+Evidencia 2026-07-13:
+
+- `libvitamips_pspcompat.a` implementa debug y lifecycle sin stubs PSP.
+- CRT ejecuta módulos enlazados, rollback, `.preinit_array`, `.init_array` y
+  `.fini_array`; test host verifica orden y parada inversa.
+- El source original `template/elf_template/main.c` enlaza sin imports PSP.
+- Vita real produjo `[MIPS] Hello World` mediante `pspDebugScreenPrintf`.
+
+Hecho cuando: un usuario compila con headers PSPSDK conocidos y el linker deja
+claro qué superficie está realmente implementada.
+
+## Fase 3.5 — Display básico y `pspDebugScreen` visible
+
+- [x] Implementar `sceDisplaySetMode/GetMode` para LCD 480x272.
+- [x] Implementar `sceDisplaySetFrameBuf/GetFrameBuf` sobre CDRAM reservada.
+- [x] Publicar en MIPS el VCount real de `SceDisplay` Vita.
+- [x] Implementar `sceDisplayWaitVblankStart`, waits y aliases CB sin callbacks.
+- [x] Importar la fuente 8x8 BSD de PSPSDK y rasterizar en MIPS.
+- [x] Mantener mirror de texto hacia el log ARM.
+- [x] Escalar el framebuffer 480x272 a la superficie Vita 960x544.
+- [x] Añadir test offline de publicación coherente y contador.
+- [x] Añadir y ejecutar el sample `06-display-vblank`.
+- [x] Revertir el servidor `kermit_display.elf`, no sólo sus clientes.
+- [x] Modelar framebuffer activo/pendiente y activación NEXTVSYNC.
+- [x] Implementar HCount de 286 líneas, VBlank de 14 líneas y waits multi.
+- [x] Publicar VBlank y timestamp atómicamente desde ARM.
+- [x] Añadir extensión opt-in 960x544 sin alterar `sceDisplay` PSP.
+- [x] Ejecutar el sample `07-vita-native-display` en hardware.
+
+Evidencia hardware 2026-07-13:
+
+- `04-pspsdk-template`: `[MIPS] Hello World`, `stage=256`, sin requests/bad.
+- `06-display-vblank`: `before=163 after=166 delta=3 PASS`, `stage=256`,
+  `requests=0`, `bad=0`.
+- `07-vita-native-display`: framebuffer 960x544 aceptado, `result=0`,
+  `vcount=169 PASS`, `stage=256`, `requests=0`, `bad=0`.
+- Una regresión tras reiniciar detectó CDRAM persistente (`702 -> 165`); el
+  runtime invalida ahora el snapshot de timing de la generación anterior. La
+  repetición produjo `before=163 after=166 delta=3 PASS`.
+
+Pendiente para compatibilidad completa: brightness/hold/resume, event flags,
+callbacks/scheduler y operaciones privadas LCDC/DMA/GE. La semántica pública
+recuperada y sus límites están en `VitaMipsSDK/docs/kermit-display.md`.
+
+## Fase 4 — Sample `05-controller`
+
+Referencia:
+`$PSPDEV/psp/sdk/samples/controller/basic/main.c`.
+
+- [x] Crear conversión ARM de input Vita a layout PSP.
+- [x] Descartar el snapshot CDRAM provisional tras localizar el contrato Sony.
+- [x] Publicar mediante `sceCompatWriteSharedCtrl`.
+- [x] Leer mailbox `0xBFC00120` con commit `0xBFC00140` como `kermit_ctrl`.
+- [x] Implementar:
+  - [x] `sceCtrlSetSamplingCycle`;
+  - [x] `sceCtrlSetSamplingMode`;
+  - [x] `sceCtrlPeekBufferPositive`;
+  - [x] `sceCtrlReadBufferPositive`.
+- [x] Mapear botones, sticks izquierdo y derecho.
+- [x] Definir timestamps PSP compatibles.
+- [x] Añadir test offline de layout, mapping y campos reservados.
+- [x] Ejecutar primero una variante sin thread de callback.
+- [x] Mantener el sample original de PSPSDK como referencia de conformance
+      posterior, cuando exista ThreadMan/callbacks.
+
+Evidencia 2026-07-13 del transporte provisional: 180 lecturas en Vita real,
+ambos sticks visibles, `stage=256`, `requests=0`, `bad=0`.
+
+Evidencia del contrato Sony: layout de 16 bytes, conversión de botones,
+reservados a cero y suite offline. En Vita real, la implementación
+`sceCompatWriteSharedCtrl` completó 180 lecturas con ambos sticks visibles,
+`stage=256`, `requests=0` y `bad=0`, usando además el nuevo framebuffer visible
+de `pspDebugScreen`. El subset conserva sólo la última muestra; el historial
+interno Sony de 64 entradas queda como capability ausente explícita.
+
+Hecho cuando: Allegrex lee input real sin un RPC síncrono por frame.
+
+## Fase 5 — Filesystem
+
+- [x] Auditar `kermit_msfs`, `kermit_flashfs` y el worker ARM de `pspemu`.
+- [x] Recuperar el mapa `C5D..C6F`, layouts y direcciones de buffers.
+- [x] Confirmar modo 3/canal 0 para MSFS y modo 4/canal 0 para FlashFS.
+- [x] Adaptar el transporte ARM a un worker bloqueante por ruta Kermit.
+- [ ] Implementar proveedor ARM MSFS con raíz confinada y handles opacos.
+- [ ] Implementar cliente MIPS del contrato Sony de modo 3.
+- [ ] Implementar handles ARM seguros y tabla de descriptores MIPS.
+- [ ] Implementar `sceIoOpen/Read/Write/Lseek/Close`.
+- [ ] Traducir una raíz `ms0:/` configurable a almacenamiento Vita.
+- [ ] Conectar hooks Newlib `open/read/write/lseek/close` al mismo servicio.
+- [ ] Usar buffers compartidos y chunks grandes.
+- [ ] Validar paths, tamaños, ownership y errores.
+- [ ] Añadir filesystem falso host para tests offline.
+
+Hecho cuando: el mismo archivo puede abrirse con `sceIo*` y con `fopen/fread`.
+
+## Fase 6 — Sample `05-wavegen`
+
+Referencia: `$PSPDEV/psp/sdk/samples/audio/wavegen/main.c`.
+
+- [ ] Compilar y ejecutar `sinf`, `modf` y `libm` en Allegrex.
+- [ ] Soportar `printf` con floats o documentar una opción de tamaño reducido.
+- [ ] Diseñar ring PCM MIPS→ARM.
+- [ ] Crear servicio ARM de audio Vita.
+- [ ] Implementar primero API nativa `vitamipsAudio*`.
+- [ ] Implementar compatibilidad:
+  - [ ] `sceAudioChReserve`;
+  - [ ] `sceAudioOutputBlocking`;
+  - [ ] `sceAudioGetChannelRestLength`;
+  - [ ] subconjunto necesario de `pspaudiolib`.
+- [ ] Decidir cómo se ejecutan callbacks de rellenado en MIPS.
+- [ ] Implementar VBlank/temporización requerida por el sample.
+- [ ] Integrar input para cambiar frecuencia y forma de onda.
+- [ ] Mantener una copia original intacta como prueba final.
+
+Hecho cuando: el sample genera audio estable, responde a controles y conserva
+la forma de uso de PSPSDK.
+
+## Fase 7 — Servicios extensibles
+
+- [ ] Definir descriptor compartido `VitaMipsService`.
+- [ ] Permitir registrar un par cliente MIPS/servidor ARM.
+- [ ] Asignar dinámicamente modo 0..15 y canal 0..2.
+- [ ] Reservar un servicio de control/negociación.
+- [ ] Negociar `service_id`, versión ABI y capabilities.
+- [ ] Soportar transports RPC, RING y SNAPSHOT.
+- [ ] Serializar servicios que compartan canal de respuesta.
+- [ ] Añadir plantilla/generador de servicio con:
+  - [ ] protocolo común;
+  - [ ] cliente MIPS;
+  - [ ] servidor ARM;
+  - [ ] tests host;
+  - [ ] sample.
+- [ ] Mantener registro de IDs sin colisiones.
+
+Hecho cuando: un tercero puede añadir un servicio sin modificar el núcleo del
+runtime ni conocer los registros Kermit.
+
+## Fase 8 — Camino al emulador arcade PSX
+
+- [ ] Ejecutar tests CPU de SuperPSX headless en Allegrex.
+- [ ] Ejecutar tests GTE/VFPU.
+- [ ] Integrar DRC R3000A→Allegrex.
+- [ ] Implementar stream GPU compartido hacia ARM/GXM.
+- [ ] Integrar input snapshot.
+- [ ] Integrar ring de audio/SPU.
+- [ ] Integrar filesystem/ROMs.
+- [ ] Medir pipeline N/N-1.
+- [ ] Arrancar un target ZN-1 mínimo.
+
+## Validación continua
+
+En cada cambio:
+
+- [ ] `./test.sh` pasa con ASan y UBSan.
+- [ ] Compila el payload MIPS.
+- [ ] Compila el launcher ARM y el VPK.
+- [ ] No aparecen stubs PSP/kernel no autorizados en símbolos sin resolver.
+- [ ] Se registra tamaño de payload y uso de RAM/CDRAM.
+- [ ] Si cambia transporte, caché, IRQ o lifecycle: prueba en Vita con evidencia.
+
+## Deuda y preguntas abiertas
+
+- [ ] ¿Nombre final: VitaMips, VitaMipsSDK u otro?
+- [ ] ¿Allocator local simple, TLSF u otro tras medir cargas reales?
+- [ ] ¿Scheduler cooperativo MIPS mínimo o callbacks integrados en event loop?
+- [ ] ¿Qué subset exacto de ThreadMan merece compatibilidad?
+- [ ] ¿Modo fijo por servicio o asignación negociada al arrancar?
+- [ ] ¿Formato declarativo para generar clientes/servidores de servicios?
+- [ ] ¿Política de ABI y compatibilidad entre versiones del launcher/payload?

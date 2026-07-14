@@ -86,3 +86,6 @@ Architecture and ownership rules are in
 [`docs/architecture.md`](docs/architecture.md). The agreed Newlib boundary and
 remaining deferred decisions are recorded in
 [`docs/newlib-boundary.md`](docs/newlib-boundary.md).
+The active task list is maintained in [`docs/roadmap.md`](docs/roadmap.md),
+with protocol evidence in
+[`docs/kermit-transport.md`](docs/kermit-transport.md).
