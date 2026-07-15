@@ -117,7 +117,8 @@ static int process_entry(VitaMipsVitaAudio *audio,
     result = emit_frame(audio, left, right, entry->volume);
     audio->source_phase += step;
   }
-  audio->source_phase -= limit;
+  audio->source_phase = audio->source_phase >= limit
+                            ? audio->source_phase - limit : 0;
   return result;
 }
 

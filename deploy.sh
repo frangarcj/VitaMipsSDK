@@ -179,7 +179,7 @@ case "$SAMPLE" in
     EXPECTED='\[MIPS\] events=.* PASS'
     ;;
   13-audiolib)
-    EXPECTED='\[MIPS\] callbacks=.* PASS'
+    EXPECTED='\[MIPS\] src=.* PASS'
     ;;
   *)
     EXPECTED=

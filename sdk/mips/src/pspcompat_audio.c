@@ -363,11 +363,17 @@ int sceAudioSRCOutputBlocking(int volume, void *buffer)
     return audio_error(SCE_AUDIO_ERROR_INVALID_VOLUME);
   result = vitamips_audio_output(buffer, g_src.frames, 2u, (uint32_t)volume,
                                  g_src.frequency);
+  if (result >= 0)
+    sceKernelDelayThread((SceUInt)(((uint64_t)g_src.frames * 1000000u +
+                                    g_src.frequency - 1u) /
+                                   g_src.frequency));
   return result < 0 ? result : (int)g_src.frames;
 }
 
 int sceAudioOutput2Reserve(int samplecount)
 {
+  if (samplecount < 17 || samplecount > 4111)
+    return audio_error(SCE_AUDIO_ERROR_INVALID_SIZE);
   return sceAudioSRCChReserve(samplecount, 44100, 2);
 }
 
