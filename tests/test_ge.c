@@ -10,6 +10,8 @@
 
 typedef struct DrawCapture {
   uint32_t calls;
+  uint32_t begins;
+  uint32_t ends;
   VitaMipsGePrimitive primitive;
   uint32_t *mapped;
   uint32_t mapped_offset;
@@ -17,6 +19,20 @@ typedef struct DrawCapture {
   uint32_t invalidated;
   VitaMipsGeRasterState raster;
 } DrawCapture;
+
+static int capture_begin(void *context)
+{
+  DrawCapture *capture = context;
+  capture->begins++;
+  return 0;
+}
+
+static int capture_end(void *context)
+{
+  DrawCapture *capture = context;
+  capture->ends++;
+  return 0;
+}
 
 static int capture_draw(void *context, const VitaMipsGeState *state,
                         const VitaMipsGePrimitive *primitive)
@@ -204,6 +220,8 @@ int main(void)
   capture.mapped = (uint32_t *)(uintptr_t)list;
   service.map_offset = map_offset;
   service.invalidate = invalidate;
+  service.begin_list = capture_begin;
+  service.end_list = capture_end;
   service.draw = capture_draw;
   service.backend_context = &capture;
   request.command = VITAMIPS_GE_SUBMIT;
@@ -213,6 +231,7 @@ int main(void)
   CHECK((int32_t)response == VITAMIPS_GE_DECODE_OK);
   CHECK((uint32_t)(response >> 32) == 1u);
   CHECK(capture.calls == 1u && capture.invalidated == 1u);
+  CHECK(capture.begins == 1u && capture.ends == 1u);
   CHECK(service.last_result == VITAMIPS_GE_DECODE_OK);
   CHECK(service.last_word_count == sizeof(list) / sizeof(list[0]));
   CHECK(service.last_words_consumed == sizeof(list) / sizeof(list[0]));
@@ -235,6 +254,7 @@ int main(void)
   CHECK(vitamips_arm_ge_handle(&service, &request, &response) == 0);
   CHECK((int32_t)response == VITAMIPS_GE_DECODE_OK);
   CHECK(capture.raster.cull_enabled && capture.raster.depth_func == 7u);
+  CHECK(capture.begins == 3u && capture.ends == 3u);
 
   request.args[0] = vitamips_ge_submit_metadata(10u,
                                                 VITAMIPS_CDRAM_SIZE - 4u);

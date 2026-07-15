@@ -1,0 +1,40 @@
+#ifndef VITAMIPS_ARM_VITA_GXM_H
+#define VITAMIPS_ARM_VITA_GXM_H
+
+#include <stdint.h>
+
+#include <vitamips/ge.h>
+
+typedef struct VitaMipsVitaGxm VitaMipsVitaGxm;
+
+int vitamips_vita_gxm_create(VitaMipsVitaGxm **out);
+void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm);
+
+/* PSP framebuffer and GE rendering share this presenter and final surface. */
+int vitamips_vita_gxm_blit(VitaMipsVitaGxm *gxm, const void *pixels,
+                           uint32_t width, uint32_t height, uint32_t stride,
+                           uint32_t pixel_format);
+
+int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm);
+int vitamips_vita_gxm_ge_begin_list(VitaMipsVitaGxm *gxm);
+int vitamips_vita_gxm_ge_end_list(VitaMipsVitaGxm *gxm);
+int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
+                              const VitaMipsGeVertexBasic2D *vertices,
+                              uint32_t vertex_count, uint32_t vertex_type,
+                              uint32_t primitive_type,
+                              const VitaMipsGeRasterState *raster);
+int vitamips_vita_gxm_ge_clear(VitaMipsVitaGxm *gxm,
+                               const VitaMipsGeVertexClear2D *vertices,
+                               uint32_t vertex_count,
+                               const VitaMipsGeRasterState *raster);
+
+/* Historical transport regression. Not part of the public GE design. */
+int vitamips_vita_gxm_draw_legacy(VitaMipsVitaGxm *gxm,
+                                  const int32_t *coords,
+                                  uint32_t vertex_count,
+                                  uint32_t flat_color);
+
+const char *vitamips_vita_gxm_last_stage(const VitaMipsVitaGxm *gxm);
+int vitamips_vita_gxm_display_result(const VitaMipsVitaGxm *gxm);
+
+#endif

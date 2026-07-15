@@ -1,0 +1,81 @@
+#ifndef VITAMIPS_ARM_VITA_GXM_INTERNAL_H
+#define VITAMIPS_ARM_VITA_GXM_INTERNAL_H
+
+#include <psp2/gxm.h>
+#include <psp2/kernel/threadmgr.h>
+
+#include <stdint.h>
+
+#include <vitamips/arm/vita/gxm.h>
+
+#define VITAMIPS_GXM_WIDTH 960u
+#define VITAMIPS_GXM_HEIGHT 544u
+#define VITAMIPS_GXM_STRIDE 960u
+#define VITAMIPS_GXM_FRAMEBUFFER_BYTES \
+  (VITAMIPS_GXM_STRIDE * VITAMIPS_GXM_HEIGHT * 4u)
+#define VITAMIPS_GXM_MAX_VERTICES 96u
+#define VITAMIPS_GXM_TOTAL_LEGACY_VERTICES \
+  (3u + VITAMIPS_GXM_MAX_VERTICES)
+
+typedef struct VitaMipsGxmLegacyVertex {
+  float x;
+  float y;
+} VitaMipsGxmLegacyVertex;
+
+struct VitaMipsVitaGxm {
+  int initialized;
+  int ge_initialized;
+  int ge_list_active;
+  int ge_scene_active;
+  int shark_initialized;
+  int display_result;
+  SceUID mutex;
+  const char *last_stage;
+  void *context_host;
+  SceGxmContext *context;
+  SceGxmRenderTarget *target;
+  SceGxmShaderPatcher *patcher;
+  SceGxmColorSurface surface;
+  SceGxmDepthStencilSurface depth_surface;
+  SceGxmShaderPatcherId vertex_id;
+  SceGxmShaderPatcherId fragment_id;
+  SceGxmVertexProgram *vertex_program;
+  SceGxmFragmentProgram *fragment_program;
+  SceGxmShaderPatcherId ge_vertex_id;
+  SceGxmShaderPatcherId ge_fragment_id;
+  SceGxmVertexProgram *ge_vertex_program;
+  SceGxmFragmentProgram *ge_fragment_program;
+  SceGxmFragmentProgram *ge_fragment_no_color_program;
+  SceGxmProgram *ge_vertex_gxp;
+  SceGxmProgram *ge_fragment_gxp;
+  const SceGxmProgramParameter *color_parameter;
+  SceUID vdm_uid;
+  SceUID vertex_ring_uid;
+  SceUID fragment_ring_uid;
+  SceUID fragment_usse_uid;
+  SceUID patcher_uid;
+  SceUID patcher_vertex_usse_uid;
+  SceUID patcher_fragment_usse_uid;
+  SceUID framebuffer_uid;
+  SceUID depth_uid;
+  SceUID stencil_uid;
+  SceUID vertex_uid;
+  SceUID index_uid;
+  SceUID ge_vertex_uid;
+  void *fragment_usse;
+  void *patcher_vertex_usse;
+  void *patcher_fragment_usse;
+  uint32_t *framebuffer;
+  VitaMipsGxmLegacyVertex *vertices;
+  uint16_t *indices;
+  VitaMipsGeVertexBasic2D *ge_vertices;
+};
+
+int vitamips_vita_gxm_lock(VitaMipsVitaGxm *gxm);
+void vitamips_vita_gxm_unlock(VitaMipsVitaGxm *gxm);
+void *vitamips_vita_gxm_alloc(uint32_t size, uint32_t attributes,
+                              SceUID *uid);
+int vitamips_vita_gxm_present_surface(VitaMipsVitaGxm *gxm,
+                                      const char *complete_stage);
+
+#endif

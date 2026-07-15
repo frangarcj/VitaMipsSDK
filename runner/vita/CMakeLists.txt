@@ -52,8 +52,8 @@ add_resources(vitamips_resources
 
 add_executable(VitaMipsRunner
   main.c
-  screen_gxm.c
-  offscreen_gxm.c
+  ${SDK_ROOT}/sdk/arm/vita/src/gxm/device.c
+  ${SDK_ROOT}/sdk/arm/vita/src/gxm/presenter.c
   ${SDK_ROOT}/sdk/arm/src/dispatcher.c
   ${SDK_ROOT}/sdk/arm/src/service.c
   ${SDK_ROOT}/sdk/arm/src/services/clock.c
@@ -94,6 +94,9 @@ endif()
 if(VITAMIPS_SAMPLE STREQUAL "15-gu-triangle")
   target_compile_definitions(VitaMipsRunner PRIVATE
     VITAMIPS_GE_SAMPLE=1)
+  target_sources(VitaMipsRunner PRIVATE
+    ${SDK_ROOT}/sdk/arm/vita/src/gxm/ge.c
+    ${SDK_ROOT}/sdk/arm/vita/src/gxm/ge_backend.c)
 endif()
 
 target_link_libraries(VitaMipsRunner

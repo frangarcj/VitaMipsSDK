@@ -16,8 +16,8 @@ sdk/common/include/vitamips/  shared, versioned wire ABI
 sdk/mips/include/vitamips/    Allegrex public API
 sdk/mips/                     CRT, HAL, libc glue and MIPS transport
 sdk/arm/                      portable registry, dispatcher and services
-sdk/arm/vita/                 SceCompat platform and Kermit provider
-runner/vita/                  thin Vita composition root and GXM backend
+sdk/arm/vita/                 SceCompat providers and shared GXM subsystem
+runner/vita/                  thin Vita composition root and packaging
 runner/mips/                  sample payload packager
 samples/                      MIPS conformance and regression applications
 tests/                        offline ABI/provider-model tests

@@ -9,11 +9,14 @@
 typedef void *(*VitaMipsArmGeMapOffset)(void *context, uint32_t offset,
                                        uint32_t size);
 typedef void (*VitaMipsArmGeInvalidate)(void *context, void *address,
-                                       uint32_t size);
+                                        uint32_t size);
+typedef int (*VitaMipsArmGeListBoundary)(void *context);
 
 typedef struct VitaMipsArmGeService {
   VitaMipsArmGeMapOffset map_offset;
   VitaMipsArmGeInvalidate invalidate;
+  VitaMipsArmGeListBoundary begin_list;
+  VitaMipsArmGeListBoundary end_list;
   VitaMipsGeDrawCallback draw;
   void *backend_context;
   VitaMipsGeState state;

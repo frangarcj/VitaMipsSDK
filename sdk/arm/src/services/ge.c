@@ -42,8 +42,18 @@ int vitamips_arm_ge_handle(void *context,
   }
   vitamips_ge_state_begin_list(&service->state);
   service->state.list_address = VITAMIPS_CDRAM_PSP_BASE + offset;
-  result = vitamips_ge_decode(&service->state, words, word_count, service->draw,
-                              service->backend_context);
+  if (service->begin_list &&
+      service->begin_list(service->backend_context) < 0) {
+    result = VITAMIPS_GE_DECODE_DRAW_FAILED;
+  } else {
+    int end_result;
+    result = vitamips_ge_decode(&service->state, words, word_count,
+                                service->draw, service->backend_context);
+    end_result = service->end_list ?
+        service->end_list(service->backend_context) : 0;
+    if (result == VITAMIPS_GE_DECODE_OK && end_result < 0)
+      result = VITAMIPS_GE_DECODE_DRAW_FAILED;
+  }
   service->last_result = result;
   service->last_word_count = word_count;
   service->last_words_consumed = service->state.words_consumed;

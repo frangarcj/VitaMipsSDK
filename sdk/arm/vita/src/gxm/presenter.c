@@ -1,0 +1,210 @@
+#include "gxm_internal.h"
+
+#include <psp2/display.h>
+
+#include <string.h>
+
+
+int vitamips_vita_gxm_present_surface(VitaMipsVitaGxm *gxm,
+                                      const char *complete_stage)
+{
+  SceDisplayFrameBuf framebuffer;
+  int result;
+
+  if ((result = sceGxmEndScene(gxm->context, NULL, NULL)) < 0)
+    return result;
+  sceGxmFinish(gxm->context);
+  memset(&framebuffer, 0, sizeof(framebuffer));
+  framebuffer.size = sizeof(framebuffer);
+  framebuffer.base = gxm->framebuffer;
+  framebuffer.pitch = VITAMIPS_GXM_STRIDE;
+  framebuffer.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
+  framebuffer.width = VITAMIPS_GXM_WIDTH;
+  framebuffer.height = VITAMIPS_GXM_HEIGHT;
+  gxm->display_result = sceDisplaySetFrameBuf(
+      &framebuffer, SCE_DISPLAY_SETBUF_NEXTFRAME);
+  gxm->last_stage = complete_stage;
+  return gxm->display_result;
+}
+
+static void unpack_rgba(uint32_t rgba, float out[4]) {
+  out[0] = (float)(rgba & 0xff) / 255.0f;
+  out[1] = (float)((rgba >> 8) & 0xff) / 255.0f;
+  out[2] = (float)((rgba >> 16) & 0xff) / 255.0f;
+  out[3] = (float)((rgba >> 24) & 0xff) / 255.0f;
+}
+
+
+static int draw_legacy_locked(VitaMipsVitaGxm *gxm,
+                              const int32_t *coords, uint32_t vcount,
+                              uint32_t flat_color) {
+  SceDisplayFrameBuf fb;
+  float bg[4];
+  float col[4];
+  void *uniforms;
+  int res;
+  uint32_t count = vcount;
+  uint32_t i;
+  if (!gxm->initialized || coords == NULL)
+    return -1;
+  if (count > VITAMIPS_GXM_MAX_VERTICES)
+    count = VITAMIPS_GXM_MAX_VERTICES;
+  count -= count % 3; /* whole triangles only */
+
+  bg[0] = 0.06f;
+  bg[1] = 0.09f;
+  bg[2] = 0.16f;
+  bg[3] = 1.0f;
+  unpack_rgba(flat_color, col);
+  col[3] = 1.0f;
+
+  /* MIPS coords are 1/1024 fixed-point clip space (integer, no FPU on the
+     Allegrex); convert to float here. Only x,y are used by the position
+     shader. */
+  for (i = 0; i < count; i++) {
+    gxm->vertices[3 + i].x = (float)coords[2 * i] / 1024.0f;
+    gxm->vertices[3 + i].y = (float)coords[2 * i + 1] / 1024.0f;
+  }
+
+  gxm->last_stage = "draw_list beginScene";
+  if ((res = sceGxmBeginScene(gxm->context, 0, gxm->target, NULL, NULL, NULL,
+                              &gxm->surface, &gxm->depth_surface)) < 0)
+    return res;
+
+  sceGxmSetFrontDepthFunc(gxm->context, SCE_GXM_DEPTH_FUNC_ALWAYS);
+  sceGxmSetBackDepthFunc(gxm->context, SCE_GXM_DEPTH_FUNC_ALWAYS);
+  sceGxmSetFrontDepthWriteEnable(gxm->context, SCE_GXM_DEPTH_WRITE_DISABLED);
+  sceGxmSetBackDepthWriteEnable(gxm->context, SCE_GXM_DEPTH_WRITE_DISABLED);
+  sceGxmSetVertexProgram(gxm->context, gxm->vertex_program);
+  sceGxmSetFragmentProgram(gxm->context, gxm->fragment_program);
+  sceGxmSetVertexStream(gxm->context, 0, gxm->vertices);
+
+  /* Background. */
+  if ((res = sceGxmReserveFragmentDefaultUniformBuffer(gxm->context, &uniforms)) < 0)
+    return res;
+  sceGxmSetUniformDataF(uniforms, gxm->color_parameter, 0, 4, bg);
+  if ((res = sceGxmDraw(gxm->context, SCE_GXM_PRIMITIVE_TRIANGLES,
+                        SCE_GXM_INDEX_FORMAT_U16, &gxm->indices[0], 3)) < 0)
+    return res;
+
+  /* MIPS geometry, flat-tinted. */
+  if (count >= 3) {
+    gxm->last_stage = "draw_list draw mips geom";
+    if ((res = sceGxmReserveFragmentDefaultUniformBuffer(gxm->context, &uniforms)) < 0)
+      return res;
+    sceGxmSetUniformDataF(uniforms, gxm->color_parameter, 0, 4, col);
+    if ((res = sceGxmDraw(gxm->context, SCE_GXM_PRIMITIVE_TRIANGLES,
+                          SCE_GXM_INDEX_FORMAT_U16, &gxm->indices[3], count)) < 0)
+      return res;
+  }
+
+  gxm->last_stage = "draw_list endScene";
+  if ((res = sceGxmEndScene(gxm->context, NULL, NULL)) < 0)
+    return res;
+  sceGxmFinish(gxm->context);
+
+  memset(&fb, 0, sizeof(fb));
+  fb.size = sizeof(fb);
+  fb.base = gxm->framebuffer;
+  fb.pitch = VITAMIPS_GXM_STRIDE;
+  fb.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
+  fb.width = VITAMIPS_GXM_WIDTH;
+  fb.height = VITAMIPS_GXM_HEIGHT;
+  gxm->last_stage = "draw_list setFrameBuf";
+  gxm->display_result = sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
+  gxm->last_stage = "draw_list complete";
+  return 0;
+}
+
+int vitamips_vita_gxm_draw_legacy(VitaMipsVitaGxm *gxm,
+                                  const int32_t *coords, uint32_t vcount,
+                                  uint32_t flat_color)
+{
+  int result;
+  if (vitamips_vita_gxm_lock(gxm) < 0)
+    return -1;
+  result = draw_legacy_locked(gxm, coords, vcount, flat_color);
+  vitamips_vita_gxm_unlock(gxm);
+  return result;
+}
+
+int vitamips_vita_gxm_display_result(const VitaMipsVitaGxm *gxm)
+{
+  return gxm ? gxm->display_result : -1;
+}
+
+static uint32_t psp_pixel(const void *pixels, uint32_t index, uint32_t format) {
+  if (format == 3)
+    return ((const uint32_t *)pixels)[index];
+  {
+    uint16_t value = ((const uint16_t *)pixels)[index];
+    uint32_t r, green, b, a = 0xff;
+    if (format == 0) {
+      r = (value & 0x1f) * 255 / 31;
+      green = ((value >> 5) & 0x3f) * 255 / 63;
+      b = ((value >> 11) & 0x1f) * 255 / 31;
+    } else if (format == 1) {
+      r = (value & 0x1f) * 255 / 31;
+      green = ((value >> 5) & 0x1f) * 255 / 31;
+      b = ((value >> 10) & 0x1f) * 255 / 31;
+      a = (value & 0x8000) ? 0xff : 0;
+    } else {
+      r = (value & 0xf) * 17;
+      green = ((value >> 4) & 0xf) * 17;
+      b = ((value >> 8) & 0xf) * 17;
+      a = ((value >> 12) & 0xf) * 17;
+    }
+    return r | (green << 8) | (b << 16) | (a << 24);
+  }
+}
+
+static int blit_locked(VitaMipsVitaGxm *gxm, const void *pixels,
+                       uint32_t width, uint32_t height, uint32_t stride,
+                       uint32_t pixel_format) {
+  SceDisplayFrameBuf fb;
+  uint32_t x, y, scale;
+  if (!gxm->initialized || !pixels || stride < width || pixel_format > 3 ||
+      !((width == 480 && height == 272) ||
+        (width == VITAMIPS_GXM_WIDTH && height == VITAMIPS_GXM_HEIGHT)))
+    return -1;
+  scale = width == 480 ? 2u : 1u;
+  for (y = 0; y < height; y++) {
+    uint32_t *line0 = gxm->framebuffer + (y * scale) * VITAMIPS_GXM_STRIDE;
+    uint32_t *line1 = line0 + VITAMIPS_GXM_STRIDE;
+    for (x = 0; x < width; x++) {
+      uint32_t color = psp_pixel(pixels, y * stride + x, pixel_format);
+      if (scale == 2u) {
+        line0[x * 2u] = line0[x * 2u + 1u] = color;
+        line1[x * 2u] = line1[x * 2u + 1u] = color;
+      } else {
+        line0[x] = color;
+      }
+    }
+  }
+  memset(&fb, 0, sizeof(fb));
+  fb.size = sizeof(fb);
+  fb.base = gxm->framebuffer;
+  fb.pitch = VITAMIPS_GXM_STRIDE;
+  fb.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
+  fb.width = VITAMIPS_GXM_WIDTH;
+  fb.height = VITAMIPS_GXM_HEIGHT;
+  gxm->display_result = sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
+  return gxm->display_result;
+}
+
+int vitamips_vita_gxm_blit(VitaMipsVitaGxm *gxm, const void *pixels,
+                           uint32_t width, uint32_t height, uint32_t stride,
+                           uint32_t pixel_format)
+{
+  int result;
+  if (vitamips_vita_gxm_lock(gxm) < 0)
+    return -1;
+  result = blit_locked(gxm, pixels, width, height, stride, pixel_format);
+  vitamips_vita_gxm_unlock(gxm);
+  return result;
+}
+
+const char *vitamips_vita_gxm_last_stage(const VitaMipsVitaGxm *gxm)
+{
+  return gxm && gxm->last_stage ? gxm->last_stage : "not started";
+}

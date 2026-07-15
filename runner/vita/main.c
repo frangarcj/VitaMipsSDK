@@ -18,12 +18,12 @@
 #include <vitamips/arm/vita/platform.h>
 #include <vitamips/arm/vita/controller.h>
 #include <vitamips/arm/vita/audio.h>
+#include <vitamips/arm/vita/ge_gxm.h>
+#include <vitamips/arm/vita/gxm.h>
 #include <vitamips/arm/vita/msfs.h>
 #include <vitamips/arm/vita/transport.h>
 #include <vitamips/msfs.h>
 #include <vitamips/audio.h>
-
-#include "screen_gxm.h"
 
 #define LICENSE_NAME "AA0000-AAAA00000_00-0000000000000000"
 
@@ -36,6 +36,7 @@ extern uint8_t _binary_res_license_rif_size;
 
 typedef struct RunnerBackend {
   VitaMipsVitaPlatform *platform;
+  VitaMipsVitaGxm *gxm;
   int log_line_start;
 } RunnerBackend;
 
@@ -70,58 +71,10 @@ static void invalidate(void *context, void *address, uint32_t size)
 static int draw(void *context, const int32_t *coords, uint32_t vertex_count,
                 uint32_t color)
 {
-  (void)context;
-  return screen_gxm_draw_list(coords, vertex_count, color);
-}
-
-#ifdef VITAMIPS_GE_SAMPLE
-static int ge_draw(void *context, const VitaMipsGeState *state,
-                   const VitaMipsGePrimitive *primitive)
-{
   RunnerBackend *backend = context;
-  VitaMipsGeVertexBasic2D *vertices;
-  uint32_t size;
-  int result;
-  if (!state || !primitive ||
-      primitive->count == 0u || primitive->count > 96u ||
-      primitive->count > UINT32_MAX / sizeof(*vertices))
-    return -1;
-  if (state->raster.clear_enabled) {
-    VitaMipsGeVertexClear2D *clear_vertices;
-    if (primitive->vertex_type != VITAMIPS_GE_VTYPE_CLEAR_2D ||
-        primitive->type != 6u ||
-        primitive->count > UINT32_MAX / sizeof(*clear_vertices))
-      return -1;
-    size = primitive->count * (uint32_t)sizeof(*clear_vertices);
-    clear_vertices = vitamips_vita_map_mips(
-        backend->platform, primitive->vertex_address, size);
-    if (!clear_vertices)
-      return -1;
-    vitamips_vita_cache_invalidate(clear_vertices, size);
-    result = screen_gxm_clear_ge(clear_vertices, primitive->count,
-                                 &state->raster);
-    sceClibPrintf("[VitaMips] GE clear: flags=%u count=%u result=%d "
-                  "stage=%s\n", state->raster.clear_flags,
-                  primitive->count, result, screen_gxm_last_stage());
-    return result;
-  }
-  if (primitive->vertex_type != VITAMIPS_GE_VTYPE_BASIC_2D)
-    return -1;
-  size = primitive->count * (uint32_t)sizeof(*vertices);
-  vertices = vitamips_vita_map_mips(backend->platform,
-                                    primitive->vertex_address, size);
-  if (!vertices)
-    return -1;
-  vitamips_vita_cache_invalidate(vertices, size);
-  result = screen_gxm_draw_ge(vertices, primitive->count,
-                              primitive->vertex_type, primitive->type,
-                              &state->raster);
-  sceClibPrintf("[VitaMips] GE draw: count=%u type=%u result=%d stage=%s\n",
-                primitive->count, primitive->type, result,
-                screen_gxm_last_stage());
-  return result;
+  return vitamips_vita_gxm_draw_legacy(backend->gxm, coords, vertex_count,
+                                       color);
 }
-#endif
 #endif
 
 static void log_sink(void *context, const char *data, size_t size)
@@ -153,6 +106,7 @@ static void reset_arm_metrics(volatile VitaMipsShared *shared)
 int main(void)
 {
   VitaMipsVitaPlatform platform;
+  VitaMipsVitaGxm *gxm = NULL;
   VitaMipsVitaPlatformConfig config = {
     &_binary_res_payload_bin_start,
     (size_t)&_binary_res_payload_bin_size,
@@ -180,6 +134,7 @@ int main(void)
 #ifdef VITAMIPS_GE_SAMPLE
   VitaMipsArmGeService ge;
   VitaMipsArmService ge_service;
+  VitaMipsVitaGeGxm ge_gxm;
 #endif
 #ifdef VITAMIPS_AUDIO_SAMPLE
   VitaMipsVitaAudio audio;
@@ -205,20 +160,20 @@ int main(void)
                   vitamips_vita_platform_last_stage(&platform), result);
     return result;
   }
-  result = screen_gxm_init();
+  result = vitamips_vita_gxm_create(&gxm);
   if (result < 0) {
     sceClibPrintf("[VitaMips] display init failed at %s: %d\n",
-                  screen_gxm_last_stage(), result);
+                  vitamips_vita_gxm_last_stage(gxm), result);
     vitamips_vita_platform_stop(&platform);
     vitamips_vita_platform_finish(&platform);
     return result;
   }
 #ifdef VITAMIPS_GE_SAMPLE
-  result = screen_gxm_ge_init();
+  result = vitamips_vita_gxm_ge_init(gxm);
   if (result < 0) {
     sceClibPrintf("[VitaMips] GE shader init failed at %s: %d\n",
-                  screen_gxm_last_stage(), result);
-    screen_gxm_fini();
+                  vitamips_vita_gxm_last_stage(gxm), result);
+    vitamips_vita_gxm_destroy(gxm);
     vitamips_vita_platform_stop(&platform);
     vitamips_vita_platform_finish(&platform);
     return result;
@@ -231,6 +186,7 @@ int main(void)
       vitamips_vita_map_mips_uncached(&platform, VITAMIPS_KERMIT_TRACE_ADDR,
                                       sizeof(*kermit_trace));
   backend.platform = &platform;
+  backend.gxm = gxm;
   backend.log_line_start = 1;
 #ifndef VITAMIPS_MSFS_SAMPLE
   memset(&display, 0, sizeof(display));
@@ -256,10 +212,13 @@ int main(void)
   extra_service.context = &display;
 #ifdef VITAMIPS_GE_SAMPLE
   memset(&ge, 0, sizeof(ge));
+  vitamips_vita_ge_gxm_init(&ge_gxm, &platform, gxm);
   ge.map_offset = map_offset;
   ge.invalidate = invalidate;
-  ge.draw = ge_draw;
-  ge.backend_context = &backend;
+  ge.begin_list = vitamips_vita_ge_gxm_begin_list;
+  ge.end_list = vitamips_vita_ge_gxm_end_list;
+  ge.draw = vitamips_vita_ge_gxm_draw;
+  ge.backend_context = &ge_gxm;
   ge_service.name = "vitamips.ge";
   ge_service.mode = VITAMIPS_GE_MODE;
   ge_service.channel = VITAMIPS_GE_CHANNEL;
@@ -271,7 +230,7 @@ int main(void)
   result = vitamips_vita_audio_init(&audio, &platform);
   if (result < 0) {
     sceClibPrintf("[VitaMips] audio init failed: %d\n", result);
-    screen_gxm_fini();
+    vitamips_vita_gxm_destroy(gxm);
     vitamips_vita_platform_stop(&platform);
     vitamips_vita_platform_finish(&platform);
     return result;
@@ -309,7 +268,7 @@ int main(void)
 #endif
   if (result < 0) {
     sceClibPrintf("[VitaMips] MSFS init failed: %d\n", result);
-    screen_gxm_fini();
+    vitamips_vita_gxm_destroy(gxm);
     vitamips_vita_platform_stop(&platform);
     vitamips_vita_platform_finish(&platform);
     return result;
@@ -365,7 +324,7 @@ int main(void)
 #elif defined(VITAMIPS_AUDIO_SAMPLE)
     vitamips_vita_audio_finish(&audio);
 #endif
-    screen_gxm_fini();
+    vitamips_vita_gxm_destroy(gxm);
     vitamips_vita_platform_finish(&platform);
     return result;
   }
@@ -435,7 +394,7 @@ int main(void)
                                               bytes);
         if (pixels) {
           vitamips_vita_cache_invalidate(pixels, bytes);
-          screen_gxm_blit_linear(pixels, config_display.width,
+          vitamips_vita_gxm_blit(gxm, pixels, config_display.width,
                                  config_display.height,
                                  config_display.buffer_width,
                                  config_display.pixel_format);
@@ -471,7 +430,7 @@ int main(void)
                   "primitives=%u stage=%s\n",
                   ge.last_result, ge.last_word_count,
                   ge.last_words_consumed, ge.last_primitive_count,
-                  screen_gxm_last_stage());
+                  vitamips_vita_gxm_last_stage(gxm));
 #endif
     if (kermit_trace &&
         kermit_trace->magic == VITAMIPS_KERMIT_TRACE_MAGIC) {
@@ -496,7 +455,7 @@ int main(void)
 #elif defined(VITAMIPS_AUDIO_SAMPLE)
   vitamips_vita_audio_finish(&audio);
 #endif
-  screen_gxm_fini();
+  vitamips_vita_gxm_destroy(gxm);
   vitamips_vita_platform_finish(&platform);
   return 0;
 }

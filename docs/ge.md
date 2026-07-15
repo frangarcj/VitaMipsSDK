@@ -16,7 +16,8 @@ new internal service, not a claim that Sony provides `kermit_ge`.
 - `sdk/common`: GE opcodes, submit ABI, decoder state and host-testable parser.
 - `sdk/mips`: PSP-compatible queue scheduler and Kermit doorbell client.
 - `sdk/arm`: validation, address mapping and renderer-neutral draw events.
-- `runner/vita`: GXM lowering, program patcher, presentation and shader cache.
+- `sdk/arm/vita/gxm`: GXM device, shared presentation, GE lowering and shader
+  cache. The runner only wires this backend into the portable GE service.
 
 Bulk display-list, vertex and texture data stays in shared CDRAM. The RPC only
 identifies a list, its current stall and its fence. The first sample places the
@@ -81,6 +82,13 @@ The GE register file belongs to the service and persists between display
 lists. Starting a list resets only execution-local state (`FINISH`, `END`, word
 and primitive counters); it does not reset viewport, cull or depth registers.
 This is covered by host regressions.
+
+The service brackets each decoded list with backend begin/end callbacks. The
+Vita backend owns the shared GXM mutex for that interval, lazily begins one
+scene on the first draw, executes every clear and primitive in that scene, and
+presents once when the list ends. PSP framebuffer blits use the same presenter,
+surface and mutex, so framebuffer and GE output can coexist without maintaining
+two GXM contexts.
 
 PSP coordinates used by region and scissor are scaled exactly 2x for the
 960x544 GXM surface. Transformed 2D vertices keep their PSP screen-coordinate

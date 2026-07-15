@@ -12,6 +12,7 @@ PoC material and must not be referenced by build files.
 ```text
 runner/vita
   -> sdk/arm/vita platform + transport
+  -> sdk/arm/vita shared GXM device/presenter + GE backend
   -> sdk/arm portable runtime + services
   -> sdk/common wire ABI
 
@@ -41,6 +42,10 @@ must not contain VitaSDK or PSPSDK platform types.
   application loop, but contains no protocol implementation. Regression
   runners register only the routes exercised by the selected sample; several
   commands may share one `(mode, channel)` worker.
+- `sdk/arm/vita/src/gxm` owns the single GXM context, memory and shader patcher.
+  Its presenter serializes PSP framebuffer blits and GE rendering onto the same
+  CDRAM scanout surface. The GE adapter owns address mapping and vertex-format
+  dispatch; none of those details belong to the runner.
 
 ## MIPS ownership
 
@@ -113,6 +118,11 @@ GE state is a persistent device register file owned by the ARM service, not a
 fresh collection of defaults per RPC. A new list resets its execution cursor,
 fence observations and counters while retaining raster registers changed by
 earlier lists, as the PSP device does.
+
+A GE list is also the Vita rendering transaction: begin/end hooks hold the GXM
+ownership lock, one scene contains all its clear/draw events, and only list end
+presents. Offscreen tests, when needed, must allocate another surface through
+the same device; they must not initialize a second standalone GXM runtime.
 
 The bare-metal payload, static data and heap at `0x88600000..0x88800000` are
 aliases of the shared CDRAM region at physical `0x08600000..0x08800000`, so ARM
