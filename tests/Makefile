@@ -17,9 +17,11 @@ INPUT_TARGET := $(BUILD_DIR)/test_input
 DISPLAY_TARGET := $(BUILD_DIR)/test_display
 MSFS_TARGET := $(BUILD_DIR)/test_msfs
 AUDIOTARGET := $(BUILD_DIR)/test_audio
+ME_TARGET := $(BUILD_DIR)/test_me
 TARGETS := $(RPC_TARGET) $(DISPATCH_TARGET) $(LOG_TARGET) $(MEMORY_TARGET) \
            $(CLOCK_TARGET) $(SERVICE_TARGET) $(TIMER_TARGET) $(MODULE_TARGET) \
-           $(INPUT_TARGET) $(DISPLAY_TARGET) $(MSFS_TARGET) $(AUDIOTARGET)
+           $(INPUT_TARGET) $(DISPLAY_TARGET) $(MSFS_TARGET) $(AUDIOTARGET) \
+           $(ME_TARGET)
 SOURCE := test_rpc.c
 
 .PHONY: all test clean
@@ -98,6 +100,13 @@ $(AUDIOTARGET): test_audio.c ../sdk/arm/src/services/audio.c \
 	$(CC) $(CPPFLAGS) -I../sdk/arm/include $(CFLAGS) $(SANITIZERS) \
 		test_audio.c ../sdk/arm/src/services/audio.c -o $@
 
+$(ME_TARGET): test_me.c ../sdk/arm/src/services/me.c \
+              ../sdk/arm/include/vitamips/arm/services/me.h \
+              ../sdk/common/include/vitamips/me.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) -I../sdk/arm/include $(CFLAGS) $(SANITIZERS) \
+		test_me.c ../sdk/arm/src/services/me.c -o $@
+
 test: $(TARGETS)
 	ASAN_OPTIONS=abort_on_error=1 $(RPC_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(DISPATCH_TARGET)
@@ -111,6 +120,7 @@ test: $(TARGETS)
 	ASAN_OPTIONS=abort_on_error=1 $(DISPLAY_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(MSFS_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(AUDIOTARGET)
+	ASAN_OPTIONS=abort_on_error=1 $(ME_TARGET)
 
 clean:
 	rm -rf $(BUILD_DIR)

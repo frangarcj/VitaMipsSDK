@@ -62,6 +62,7 @@ add_executable(VitaMipsRunner
   ${SDK_ROOT}/sdk/arm/src/services/input.c
   ${SDK_ROOT}/sdk/arm/src/services/msfs.c
   ${SDK_ROOT}/sdk/arm/src/services/audio.c
+  ${SDK_ROOT}/sdk/arm/src/services/me.c
   ${SDK_ROOT}/sdk/arm/vita/src/platform.c
   ${SDK_ROOT}/sdk/arm/vita/src/controller.c
   ${SDK_ROOT}/sdk/arm/vita/src/transport.c

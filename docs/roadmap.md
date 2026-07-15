@@ -487,6 +487,17 @@ la forma de uso de PSPSDK.
 
 ## Fase 7 — Servicios extensibles
 
+Base ME antes de exponer servicios nuevos:
+
+- [x] Revertir el worker Vita de modo 6 y separar los envelopes externos
+      `0xC5E/0xC5F/0xC60` del subcomando ME en `args[0]`.
+- [x] Añadir un core ARM portable con ABI low-word, límite de 400 operaciones
+      largas y tests offline.
+- [ ] Elegir la primera operación ME requerida por un sample real y revertir
+      ambos extremos completos, incluidos sus buffers KermitMemory.
+- [ ] Registrar canal 2 sólo cuando exista ese backend, sin reutilizar el
+      antiguo handler gráfico como falsa compatibilidad ME.
+
 - [ ] Definir descriptor compartido `VitaMipsService`.
 - [ ] Permitir registrar un par cliente MIPS/servidor ARM.
 - [ ] Asignar dinámicamente modo 0..15 y canal 0..2.

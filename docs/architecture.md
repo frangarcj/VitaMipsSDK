@@ -88,6 +88,13 @@ remain in CDRAM and Kermit carries their pointer, frame count, volume and
 frequency. Callback scheduling is a separate MIPS-runtime concern; it is not
 part of the transport or display service. See `kermit-audio.md`.
 
+Media Engine uses Sony's mode 6 and physical channel 2, but its outer commands
+`0xC5E..0xC60` are only envelopes around a much larger internal operation
+dispatcher. VitaMips exposes a typed service boundary for those envelopes and
+implements internal operations only after reversing the matching MIPS caller
+and ARM receiver. The historical GXM PoC over `0xC60` is transport evidence,
+not an ME implementation. See `kermit-me.md`.
+
 ## Lifecycle order
 
 MIPS bootstrap configures PCBC, completes the special request, then initializes
