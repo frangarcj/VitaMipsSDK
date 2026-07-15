@@ -454,7 +454,10 @@ Referencia: `$PSPDEV/psp/sdk/samples/audio/wavegen/main.c`.
 - [x] Enlazar la sonda con `libm` y verificar automáticamente que el ELF no
       contiene símbolos pendientes ni import stubs PSP; ocupa 155.300 bytes
       antes del empaquetado PCBC.
-- [ ] Diseñar ring PCM MIPS→ARM.
+- [x] Revertir ambos extremos de `kermit_audio`: modo 5/canal 1, comandos
+      `0x3DF..0x3E4` y ABI de `0x3E4` con PCM, frames, volumen y frecuencia.
+- [ ] Implementar el stream PCM MIPS→ARM sobre el contrato Sony `0x3E4`; no
+      crear un protocolo de ring público distinto.
 - [ ] Crear servicio ARM de audio Vita.
 - [ ] Implementar primero API nativa `vitamipsAudio*`.
 - [ ] Implementar compatibilidad:

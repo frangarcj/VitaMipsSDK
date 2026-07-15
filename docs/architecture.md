@@ -77,6 +77,12 @@ ARM-owned trusted policy may expose native Vita device paths to trusted MIPS
 applications; it is disabled by default and never changes `ms0:` semantics.
 See `kermit-msfs.md`.
 
+Audio output likewise follows Sony: `kermit_audio` produces the final stereo
+PCM stream with mode 5, physical channel 1 and command `0x3E4`. Bulk samples
+remain in CDRAM and Kermit carries their pointer, frame count, volume and
+frequency. Callback scheduling is a separate MIPS-runtime concern; it is not
+part of the transport or display service. See `kermit-audio.md`.
+
 ## Lifecycle order
 
 MIPS bootstrap configures PCBC, completes the special request, then initializes
