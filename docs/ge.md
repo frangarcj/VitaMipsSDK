@@ -125,7 +125,10 @@ vertices), GXM presented one triangle and `sceGuSync` returned
 zero timeouts and seven observed Kermit interrupts. `deploy.sh
 15-gu-triangle` gates this trace on `GU list bytes=... PASS`.
 
-Phase 8.2 builds offline as a real PSPSDK GU sample and is covered by the host
-decoder/service suite. Hardware validation of its clear, clipped triangle,
-culling and depth behavior is deliberately pending; no Vita deployment was
-available while this step was implemented.
+After the GXM architecture split, phase 8.2 also executed on Vita on
+2026-07-15. The expanded GU list reported `276` bytes and `sync=0`; ARM decoded
+`69` words, consumed `51`, executed the clear plus triangle as two primitives
+inside one GXM scene and presented once at list end. Both draw callbacks and
+the service returned zero, with two Kermit responses, nine observed interrupts
+and no timeout. Exact visual validation of the scissor/cull/depth result remains
+separate from this successful execution trace.

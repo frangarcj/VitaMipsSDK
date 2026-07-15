@@ -576,7 +576,9 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         GXM sin inventar un opcode de clear.
   - [x] Añadir regresiones host para encodings, clear y persistencia de estado.
   - [x] Compilar el sample PSPSDK con clear y triángulo recortado/profundidad.
-  - [ ] Validar clear, scissor, cull y depth en Vita y conservar la traza.
+  - [x] Ejecutar clear y draw en una escena/lista en Vita y conservar la traza
+        (`276` bytes, `69/51` words, `2` primitives, `sync=0`, sin timeouts).
+  - [ ] Validar visualmente los píxeles esperados de scissor, cull y depth.
 - [ ] Fase 8.3 — formatos de vértice, índices y transformaciones 3D/GUM.
 - [ ] Fase 8.4 — texturas, swizzle, mipmaps y CLUT.
 - [ ] Fase 8.5 — alpha/stencil/blend, fog, iluminación y shaders por estado.
