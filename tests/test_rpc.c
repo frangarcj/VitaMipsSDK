@@ -171,6 +171,9 @@ static void test_commands_and_sequences(void)
   CHECK(vitamips_command_supported(VITAMIPS_RPC_AUDIO_PROBE));
   CHECK(vitamips_command_supported(VITAMIPS_RPC_ME_EXEC));
   CHECK(vitamips_command_supported(VITAMIPS_RPC_EXTRA_DRAW));
+  CHECK(vitamips_request_is_sequenced(VITAMIPS_RPC_EXTRA_DRAW));
+  CHECK(!vitamips_request_is_sequenced(VITAMIPS_RPC_AUDIO_PROBE));
+  CHECK(!vitamips_request_is_sequenced(VITAMIPS_RPC_ME_EXEC));
   CHECK(!vitamips_command_supported(0u));
   CHECK(!vitamips_command_supported(0xdeadu));
 

@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include <vitamips/arm/dispatcher.h>
+#include <vitamips/audio.h>
 #include <vitamips/msfs.h>
 
 #define CHECK(value) do { if (!(value)) return __LINE__; } while (0)
@@ -60,6 +61,19 @@ int main(void)
   request.command = VITAMIPS_MSFS_CLOSE;
   request.args[0] = 7;
   CHECK(vitamips_arm_dispatcher_accept(&dispatcher, VITAMIPS_MSFS_MODE, 0,
+                                       &request, &response) ==
+        VITAMIPS_DISPATCH_NEW);
+
+  request.command = VITAMIPS_AUDIO_OUTPUT;
+  request.args[3] = 44100u;
+  CHECK(vitamips_arm_dispatcher_accept(&dispatcher,
+                                       VITAMIPS_AUDIO_OUT_MODE,
+                                       VITAMIPS_AUDIO_OUT_CHANNEL,
+                                       &request, &response) ==
+        VITAMIPS_DISPATCH_NEW);
+  CHECK(vitamips_arm_dispatcher_accept(&dispatcher,
+                                       VITAMIPS_AUDIO_OUT_MODE,
+                                       VITAMIPS_AUDIO_OUT_CHANNEL,
                                        &request, &response) ==
         VITAMIPS_DISPATCH_NEW);
   CHECK(vitamips_arm_dispatcher_accept(&dispatcher, VITAMIPS_MSFS_MODE, 0,
