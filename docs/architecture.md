@@ -86,9 +86,10 @@ See `kermit-msfs.md`.
 Audio output likewise follows Sony: `kermit_audio` produces the final stereo
 PCM stream with mode 5, physical channel 1 and command `0x3E4`. Bulk samples
 remain in CDRAM and Kermit carries their pointer, frame count, volume and
-frequency. Eight PSP channels are mixed into 64-frame blocks on Allegrex;
-PSPSDK callback workers run on cooperative ThreadMan. ARM then owns an
-eight-entry copied queue, resampling and the fixed 44.1-kHz Vita BGM port.
+frequency. Eight PSP channels are coalesced and mixed into logical chunks of
+up to 1024 frames on Allegrex; PSPSDK callback workers run on cooperative
+ThreadMan. ARM then owns an eight-entry copied queue, resampling and the fixed
+44.1-kHz/64-frame Vita BGM port.
 Callback scheduling is not part of Kermit or display. See `kermit-audio.md`.
 
 Media Engine uses Sony's mode 6 and physical channel 2, but its outer commands

@@ -451,9 +451,9 @@ Referencia: `$PSPDEV/psp/sdk/samples/audio/wavegen/main.c`.
   - [x] Reproducir el bootstrap de Sony habilitando CU1/CU2 globalmente en el
         CRT bare-metal e inicializar FCSR; el ELF enlazado se inspecciona en
         cada build para evitar regresiones.
-  - [x] Confirmar la corrección en hardware: primero 64 bloques grandes y,
-        tras reproducir el mixer Sony, 512 bloques Kermit nativos de 64 frames,
-        cero timeouts y `wavegen audio PASS`.
+  - [x] Confirmar la corrección en hardware: 64 requests lógicas ejecutadas,
+        32.768 frames y 512 bloques Vita nativos de 64 frames, cero timeouts y
+        `wavegen audio PASS`.
 - [x] Soportar `printf` con floats o documentar una opción de tamaño reducido.
 - [x] Crear una sonda callback-free con el oscilador de PSPSDK que genera un
       bloque PCM local; permite validar matemáticas y formato antes del
@@ -465,6 +465,8 @@ Referencia: `$PSPDEV/psp/sdk/samples/audio/wavegen/main.c`.
       `0x3DF..0x3E4` y ABI de `0x3E4` con PCM, frames, volumen y frecuencia.
 - [x] Registrar la familia completa `0x3DF..0x3E4` y reproducir sus respuestas
       observadas, incluida la respuesta cero de enqueue para `0x3E4`.
+- [x] Eliminar la colisión del antiguo `AUDIO_PROBE=0x3E4`: los contratos Sony
+      de audio y ME nunca se deduplican usando argumentos como secuencia.
 - [x] Implementar el stream PCM MIPS→ARM sobre `0x3E4` con bounce MIPS
       uncached, validación portable y worker dedicado en canal 1.
 - [x] Crear backend ARM de audio Vita sobre puerto BGM `SceAudioOut` fijo a
@@ -488,9 +490,14 @@ Referencia: `$PSPDEV/psp/sdk/samples/audio/wavegen/main.c`.
 Evidencia hardware 2026-07-15:
 
 - `12-threadman`: `events=1,2,11,12 count=4 PASS`, preservación FPU y cero RPC.
-- `11-wavegen`: 512/512 respuestas de bloques mezclados, cero timeout, PASS.
+- `11-wavegen`: 64/64 requests realmente ejecutadas, 32.768 frames, 512
+  bloques Vita nativos, cero errores y PASS.
 - `13-audiolib`: callbacks concurrentes `4/4`, panning, SRC no alineado de
-  257 frames a 22.05 kHz y Output2 de 128 frames; 83/83 respuestas y PASS.
+  257 frames a 22.05 kHz y Output2 de 128 frames; 8/8 requests ejecutadas,
+  107 bloques nativos, cero errores y PASS.
+- `14-audio-audible`: prueba humana de ~4.5 segundos, 440 Hz izquierda,
+  660 Hz derecha y ambos canales simultáneos; 193/193 callbacks, 196/196
+  requests ejecutadas, 3.136 bloques nativos y cero errores.
 - El audio de entrada/micrófono y routing queda fuera de este contrato de
   salida y requiere reverse separado.
 

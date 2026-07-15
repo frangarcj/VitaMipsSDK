@@ -57,6 +57,7 @@ VITAMIPS_SAMPLE=10-upstream-interrupt ./build.sh
 VITAMIPS_SAMPLE=11-wavegen ./build.sh
 VITAMIPS_SAMPLE=12-threadman ./build.sh
 VITAMIPS_SAMPLE=13-audiolib ./build.sh
+VITAMIPS_SAMPLE=14-audio-audible ./build.sh  # ~4.5 s stereo listening test
 ```
 
 MSFS is confined to `ux0:data/VitaMips/ms0` by default. A trusted application

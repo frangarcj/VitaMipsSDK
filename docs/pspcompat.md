@@ -42,7 +42,7 @@ when compatibility requires it.
 | `sceIoIoctl` | compatible command subset | C6F; only reversed MSFS command `0x02415050` is admitted |
 | `sceIo*Async`, `Wait/Poll/GetAsyncStat` | adapted | Runs synchronously and stores an immediately observable completion result |
 | `sceAudioChReserve/Release` | compatible output subset | Eight logical mono/stereo channels and PSP size validation |
-| `sceAudioOutput*` and panned variants | adapted | Allegrex mixer combines active channels into 64-frame stereo blocks |
+| `sceAudioOutput*` and panned variants | adapted | Allegrex coalesces active channels into stereo chunks; ARM emits native 64-frame blocks |
 | channel length/config/volume/rest | compatible output subset | MIPS-owned channel state and pending-frame count |
 | `sceAudioSRC*`, `sceAudioOutput2*` | adapted | Sony `0x3E4` envelope plus ARM streaming resampling to 44.1 kHz |
 | `pspaudiolib` | compatible subset | Original four-thread/double-buffer callback topology on VitaMips ThreadMan |
@@ -104,7 +104,7 @@ called from VBlank or an interrupt.
 ARM copies every accepted block into Sony's eight-entry queue before returning
 from Kermit. A separate Vita thread performs streaming linear resampling for
 the frequencies accepted by `sceAudioSRCChReserve` and feeds a fixed stereo,
-44.1-kHz, 64-frame BGM port. Hardware regressions cover 512 mixed blocks,
+44.1-kHz, 64-frame BGM port. Hardware regressions cover sustained PCM,
 concurrent callbacks, panning, a non-aligned 257-frame 22.05-kHz SRC buffer and
 Output2. Microphone/input and system audio routing are separate, unimplemented
 services rather than part of this output claim. See `kermit-audio.md`.

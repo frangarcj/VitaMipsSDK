@@ -79,14 +79,26 @@ software before native output. Shutdown stops producers, drains the queue,
 flushes a partial native block and releases the port.
 
 Standard PSP audio exposes eight independently reserved logical channels and
-Sony mixes them before the final Kermit stream. VitaMips now performs that
-mix on Allegrex in 64-frame steps, including mono expansion, independent
-left/right volume and clipping. `pspaudiolib` reproduces PSPSDK's four worker
-threads and double buffers on cooperative ThreadMan. Hardware evidence:
+Sony mixes them before the final Kermit stream. VitaMips now coalesces ready
+channels and mixes logical chunks of up to 1024 frames on Allegrex, including
+mono expansion, independent left/right volume and clipping. ARM alone splits
+those chunks into native 64-frame blocks. `pspaudiolib` reproduces PSPSDK's
+four worker threads and double buffers on cooperative ThreadMan.
 
-- `11-wavegen`: 512/512 mixed requests, zero timeouts, `PASS`;
+The dispatcher must not treat `0x3E4` as VitaMips' obsolete private
+`AUDIO_PROBE`. That historical ID collision used `args[3]` (the frequency) as
+a fake sequence and cached every later response. Identical Sony requests now
+always execute, protected by an offline duplicate regression.
+
+Hardware evidence:
+
+- `11-wavegen`: 64/64 executed requests, 32,768 source frames, 512 native
+  blocks and zero backend errors, `PASS`;
 - `13-audiolib`: two concurrent callback tones, panning, SRC 257 frames at
-  22,050 Hz and Output2 128 frames, 83/83 responses, zero timeouts, `PASS`.
+  22,050 Hz and Output2 128 frames; 8/8 executed requests, 107 native blocks,
+  zero errors, `PASS`;
+- `14-audio-audible`: 193/193 callbacks, 196/196 executed requests, 200,704
+  source frames and 3,136 native blocks across three audible stereo phases.
 
 This closes PCM output. Audio input/microphone and system routing have distinct
 APIs and require their own reverse and services.
