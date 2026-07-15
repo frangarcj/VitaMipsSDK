@@ -61,12 +61,9 @@ layer converts a non-negative transport result to the logical sample count.
 
 ## VitaMips policy
 
-The first implementation keeps the exact mode/command/argument ABI and the
-dedicated physical channel. Its callback-free `sceAudioOutputBlocking` lets
-the channel-1 worker call the Vita blocking output directly: the sole MIPS
-caller must retain its buffer anyway, and no filesystem/display route shares
-that physical response channel. This is a scheduling adaptation, not a wire
-ABI change.
+VitaMips keeps the exact mode/command/argument ABI and dedicated physical
+channel. The Kermit worker only maps, validates, copies into an owned queue
+slot and signals the audio thread. It never calls blocking `sceAudioOutOutput`.
 
 MIPS application buffers live in the same CDRAM window but may be cached. The
 initial client therefore copies into an aligned uncached bounce buffer before
@@ -74,14 +71,22 @@ publishing `args[0]`. A later native VitaMips zero-copy API can require an
 explicit shared/uncached allocation; ordinary PSPSDK pointers must remain
 correct without such knowledge.
 
-The Vita backend opens a BGM port on the first block, reconfigures it if frame
-count or frequency changes, applies the PSP volume to both channels and calls
-`sceAudioOutOutput`. Shutdown drains and releases that port after stopping the
-Kermit worker.
+The Vita backend owns eight maximum-sized slots so the single MIPS bounce may
+be reused immediately after the `0x3E4` response. Its consumer converts all
+accepted source rates with a streaming linear phase accumulator and feeds a
+fixed stereo 44,100-Hz BGM port in 64-frame blocks. Volume is applied in
+software before native output. Shutdown stops producers, drains the queue,
+flushes a partial native block and releases the port.
 
 Standard PSP audio exposes eight independently reserved logical channels and
-Sony mixes them before the final Kermit stream. The initial direct-output
-subset is sufficient for one active channel and must be labelled adapted until
-multi-channel mixing is reproduced. `pspaudiolib` callbacks additionally need
-a MIPS scheduler or an explicit cooperative pump; they must not run from an
-interrupt handler or be hidden inside an unrelated display call.
+Sony mixes them before the final Kermit stream. VitaMips now performs that
+mix on Allegrex in 64-frame steps, including mono expansion, independent
+left/right volume and clipping. `pspaudiolib` reproduces PSPSDK's four worker
+threads and double buffers on cooperative ThreadMan. Hardware evidence:
+
+- `11-wavegen`: 512/512 mixed requests, zero timeouts, `PASS`;
+- `13-audiolib`: two concurrent callback tones, panning, SRC 257 frames at
+  22,050 Hz and Output2 128 frames, 83/83 responses, zero timeouts, `PASS`.
+
+This closes PCM output. Audio input/microphone and system routing have distinct
+APIs and require their own reverse and services.

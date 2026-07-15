@@ -52,7 +52,11 @@ VITAMIPS_SAMPLE=05-controller ./build.sh
 VITAMIPS_SAMPLE=06-display-vblank ./build.sh
 VITAMIPS_SAMPLE=07-vita-native-display ./build.sh
 VITAMIPS_SAMPLE=08-msfs ./build.sh
+VITAMIPS_SAMPLE=09-kermit-basic ./build.sh
+VITAMIPS_SAMPLE=10-upstream-interrupt ./build.sh
 VITAMIPS_SAMPLE=11-wavegen ./build.sh
+VITAMIPS_SAMPLE=12-threadman ./build.sh
+VITAMIPS_SAMPLE=13-audiolib ./build.sh
 ```
 
 MSFS is confined to `ux0:data/VitaMips/ms0` by default. A trusted application
@@ -103,6 +107,8 @@ Architecture and ownership rules are in
 [`docs/architecture.md`](docs/architecture.md). The agreed Newlib boundary and
 remaining deferred decisions are recorded in
 [`docs/newlib-boundary.md`](docs/newlib-boundary.md).
+The cooperative Allegrex scheduler and its deliberate limits are in
+[`docs/threadman.md`](docs/threadman.md).
 The active task list is maintained in [`docs/roadmap.md`](docs/roadmap.md),
 with protocol evidence in
 [`docs/kermit-transport.md`](docs/kermit-transport.md).

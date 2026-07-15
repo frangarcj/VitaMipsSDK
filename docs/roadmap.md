@@ -335,8 +335,9 @@ los símbolos los proporcionará VitaMips.
   - [x] cursor/clear mínimos con backend de log documentado.
 - [x] Implementar lifecycle mínimo:
   - [x] `sceKernelExitGame`;
-  - [x] delays sobre snapshot monotónico, documentados como busy-wait;
-  - [x] callbacks de salida no disponibles hasta existir scheduler.
+  - [x] delays sobre snapshot monotónico integrados como espera del scheduler;
+  - [x] ThreadMan cooperativo con contextos, prioridades, sleep/wakeup y wait;
+  - [x] callbacks de audio ejecutados en threads MIPS, nunca desde IRQ/VBlank.
 - [x] Publicar macros de capacidades `VITAMIPS_HAS_*`.
 
 Evidencia 2026-07-13:
@@ -450,8 +451,9 @@ Referencia: `$PSPDEV/psp/sdk/samples/audio/wavegen/main.c`.
   - [x] Reproducir el bootstrap de Sony habilitando CU1/CU2 globalmente en el
         CRT bare-metal e inicializar FCSR; el ELF enlazado se inspecciona en
         cada build para evitar regresiones.
-  - [x] Confirmar la corrección en hardware con el sample completo: 64 bloques
-        Kermit `MODE_AUDIO/0x3E4`, cero timeouts y `wavegen audio PASS`.
+  - [x] Confirmar la corrección en hardware: primero 64 bloques grandes y,
+        tras reproducir el mixer Sony, 512 bloques Kermit nativos de 64 frames,
+        cero timeouts y `wavegen audio PASS`.
 - [x] Soportar `printf` con floats o documentar una opción de tamaño reducido.
 - [x] Crear una sonda callback-free con el oscilador de PSPSDK que genera un
       bloque PCM local; permite validar matemáticas y formato antes del
@@ -465,22 +467,32 @@ Referencia: `$PSPDEV/psp/sdk/samples/audio/wavegen/main.c`.
       observadas, incluida la respuesta cero de enqueue para `0x3E4`.
 - [x] Implementar el stream PCM MIPS→ARM sobre `0x3E4` con bounce MIPS
       uncached, validación portable y worker dedicado en canal 1.
-- [x] Crear backend ARM de audio Vita sobre puerto BGM `SceAudioOut`, con
-      configuración de frames/frecuencia y volumen estéreo por bloque.
-- [ ] Implementar primero API nativa `vitamipsAudio*`.
-- [ ] Implementar compatibilidad:
+- [x] Crear backend ARM de audio Vita sobre puerto BGM `SceAudioOut` fijo a
+      44.1 kHz/estéreo/64 frames, con resampling streaming.
+- [x] Implementar API nativa `vitamips_audio_output`.
+- [x] Implementar compatibilidad de salida:
   - [x] `sceAudioChReserve`/`sceAudioChRelease`;
-  - [x] `sceAudioOutputBlocking` para una voz activa;
-  - [x] `sceAudioGetChannelRestLength` adaptado al backend bloqueante;
-  - [ ] subconjunto necesario de `pspaudiolib`.
-- [ ] Decidir cómo se ejecutan callbacks de rellenado en MIPS.
-- [ ] Reproducir la cola ARM de ocho entradas, el hilo consumidor y su
+  - [x] output normal/bloqueante, panning, length/config/volume/rest;
+  - [x] ocho voces mezcladas en Allegrex antes de Kermit;
+  - [x] `sceAudioSRC*` y `sceAudioOutput2*`;
+  - [x] `pspaudiolib` con cuatro threads y doble buffer como PSPSDK.
+- [x] Ejecutar callbacks de rellenado en ThreadMan MIPS cooperativo.
+- [x] Reproducir la cola ARM de ocho entradas, el hilo consumidor y su
       conversión a bloques nativos de 64 frames sin romper ownership del
       buffer MIPS.
 - [x] Reutilizar el VBlank real ya implementado para el ritmo visual del
       sample callback-free; el ritmo PCM lo impone `sceAudioOutOutput`.
 - [ ] Integrar input para cambiar frecuencia y forma de onda.
 - [ ] Mantener una copia original intacta como prueba final.
+
+Evidencia hardware 2026-07-15:
+
+- `12-threadman`: `events=1,2,11,12 count=4 PASS`, preservación FPU y cero RPC.
+- `11-wavegen`: 512/512 respuestas de bloques mezclados, cero timeout, PASS.
+- `13-audiolib`: callbacks concurrentes `4/4`, panning, SRC no alineado de
+  257 frames a 22.05 kHz y Output2 de 128 frames; 83/83 respuestas y PASS.
+- El audio de entrada/micrófono y routing queda fuera de este contrato de
+  salida y requiere reverse separado.
 
 Hecho cuando: el sample genera audio estable, responde a controles y conserva
 la forma de uso de PSPSDK.
@@ -543,8 +555,9 @@ En cada cambio:
 
 - [ ] ¿Nombre final: VitaMips, VitaMipsSDK u otro?
 - [ ] ¿Allocator local simple, TLSF u otro tras medir cargas reales?
-- [ ] ¿Scheduler cooperativo MIPS mínimo o callbacks integrados en event loop?
-- [ ] ¿Qué subset exacto de ThreadMan merece compatibilidad?
+- [x] Scheduler cooperativo MIPS mínimo; callbacks nunca integrados en VBlank.
+- [ ] Ampliar ThreadMan con preempción, objetos de sincronización, callbacks y
+      contexto VFPU completo cuando un sample real lo exija.
 - [ ] ¿Modo fijo por servicio o asignación negociada al arrancar?
 - [ ] ¿Formato declarativo para generar clientes/servidores de servicios?
 - [ ] ¿Política de ABI y compatibilidad entre versiones del launcher/payload?

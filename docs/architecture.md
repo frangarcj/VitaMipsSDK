@@ -45,11 +45,12 @@ must not contain VitaSDK or PSPSDK platform types.
 ## MIPS ownership
 
 - `crt` owns entry, sections, stack and transition to `main`.
-- Because the payload is a single bare-metal execution context without
-  ThreadMan's lazy coprocessor switching, `crt` enables Allegrex CU1/CU2 and
-  initializes FCSR before any constructor or Newlib/libm code. PSP module
-  thread attributes remain source-compatibility metadata; they are not the
-  mechanism that makes floating point available in VitaMips.
+- `ThreadMan` owns cooperative MIPS contexts, priorities, stacks and blocking
+  waits. It saves the Allegrex ABI's callee-saved scalar FPU state; preemption,
+  callbacks and the complete VFPU bank remain separate milestones.
+- `crt` enables Allegrex CU1/CU2 and initializes FCSR before any module or
+  Newlib/libm code. Thread attributes are accepted as PSP metadata, but full
+  `THREAD_ATTR_VFPU` isolation is not claimed yet.
 - `hal` owns MMIO, IRQ, cache and hardware timers.
 - `runtime` owns Kermit client state and shared ABI startup.
 - `libc` provides only the syscall boundary required by the selected Newlib.
@@ -85,8 +86,10 @@ See `kermit-msfs.md`.
 Audio output likewise follows Sony: `kermit_audio` produces the final stereo
 PCM stream with mode 5, physical channel 1 and command `0x3E4`. Bulk samples
 remain in CDRAM and Kermit carries their pointer, frame count, volume and
-frequency. Callback scheduling is a separate MIPS-runtime concern; it is not
-part of the transport or display service. See `kermit-audio.md`.
+frequency. Eight PSP channels are mixed into 64-frame blocks on Allegrex;
+PSPSDK callback workers run on cooperative ThreadMan. ARM then owns an
+eight-entry copied queue, resampling and the fixed 44.1-kHz Vita BGM port.
+Callback scheduling is not part of Kermit or display. See `kermit-audio.md`.
 
 Media Engine uses Sony's mode 6 and physical channel 2, but its outer commands
 `0xC5E..0xC60` are only envelopes around a much larger internal operation

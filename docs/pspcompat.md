@@ -25,8 +25,9 @@ when compatibility requires it.
 | `sceDisplayIsVblank/GetVblankRest/IsVsync` | adapted | Uses Sony's 14-line VBlank interval |
 | `vitamipsDisplaySetFrameBuf` | native extension | Opt-in 960x544 surface without the 2x scaling pass |
 | `sceKernelExitGame` | adapted | Runs fini/module stop and exits the payload |
-| `sceKernelDelayThread` | adapted | Waits at least the requested microseconds |
-| `sceKernelDelayThreadCB` | adapted | Same as delay; callbacks unavailable |
+| ThreadMan create/start/exit/delete/wait | compatible cooperative subset | Separate MIPS stacks and priority scheduling |
+| ThreadMan delay/sleep/wakeup/yield | compatible cooperative subset | Blocking waits schedule another ready context |
+| `sceKernelDelayThreadCB` and other CB aliases | adapted | Same wait semantics; PSP callback objects are not implemented |
 | `sceCtrlSetSamplingCycle` | compatible subset | 0 selects ~VBlank; accepts Sony's 5555–20000 us range |
 | `sceCtrlSetSamplingMode` | compatible | Digital centers axes; analog exposes both Vita sticks |
 | `sceCtrlPeekBufferPositive` | adapted | Returns the latest stable SceCompat mailbox sample |
@@ -40,14 +41,15 @@ when compatibility requires it.
 | `sceIoDevctl` | compatible command subset | C60 and Sony's normalized 20-byte result for capacity command `0x02425818` |
 | `sceIoIoctl` | compatible command subset | C6F; only reversed MSFS command `0x02415050` is admitted |
 | `sceIo*Async`, `Wait/Poll/GetAsyncStat` | adapted | Runs synchronously and stores an immediately observable completion result |
-| `sceAudioChReserve/Release` | compatible single-voice subset | Tracks PSP channel shape and validates 64-aligned frame counts and mono/stereo format |
-| `sceAudioOutputBlocking` | adapted | Copies to uncached stereo PCM and sends Sony mode-5 command `0x3E4` to Vita `SceAudioOut` |
-| `sceAudioGetChannelRestLen/Length` | adapted | Returns zero after the blocking backend has consumed the buffer |
+| `sceAudioChReserve/Release` | compatible output subset | Eight logical mono/stereo channels and PSP size validation |
+| `sceAudioOutput*` and panned variants | adapted | Allegrex mixer combines active channels into 64-frame stereo blocks |
+| channel length/config/volume/rest | compatible output subset | MIPS-owned channel state and pending-frame count |
+| `sceAudioSRC*`, `sceAudioOutput2*` | adapted | Sony `0x3E4` envelope plus ARM streaming resampling to 44.1 kHz |
+| `pspaudiolib` | compatible subset | Original four-thread/double-buffer callback topology on VitaMips ThreadMan |
 
-Delay currently busy-waits on the ARM monotonic snapshot because Allegrex has
-no scheduler and its hardware timers remain stopped. It blocks the sole MIPS
-execution context and has roughly the snapshot publication granularity. This
-is source-compatible but not yet equivalent to Sony ThreadMan scheduling.
+Delay uses the ARM monotonic snapshot as its clock source but now blocks only
+the calling cooperative context. The scheduler has no timer preemption, PSP
+callback objects or full VFPU context switching; see `threadman.md`.
 
 Capability macros are published by
 `<vitamips/mips/capabilities.h>` so applications can distinguish adaptations
@@ -93,18 +95,19 @@ callback delivery until the MIPS runtime gains a scheduler. See
 
 ## Audio
 
-The first output subset keeps Sony's mode 5/channel 1/command `0x3E4` envelope.
-MIPS copies cached application PCM into an uncached stereo bounce buffer; ARM
-maps exactly `frames * 4` bytes and a dedicated Vita backend configures a BGM
-port with the requested block length and frequency. Mono PSP buffers are
-expanded to stereo before crossing Kermit.
+The output stack keeps Sony's mode 5/channel 1/command `0x3E4` envelope. Eight
+logical PSP channels own copied buffers on MIPS and are mixed with panning and
+clipping into final stereo blocks. `pspaudiolib` retains PSPSDK's four callback
+threads and double buffers; those threads block in the mixer rather than being
+called from VBlank or an interrupt.
 
-`sceAudioOutputBlocking` is currently a single-voice adaptation: the dedicated
-channel-1 worker blocks in `sceAudioOutOutput`, so the caller retains its
-buffer and no unrelated Kermit route is stalled. Multiple logical PSP channels
-can be reserved for source compatibility, but simultaneous output is not mixed.
-The `pspaudiolib` callback threads remain unavailable until the MIPS runtime has
-a scheduler or an explicit cooperative audio pump. See `kermit-audio.md`.
+ARM copies every accepted block into Sony's eight-entry queue before returning
+from Kermit. A separate Vita thread performs streaming linear resampling for
+the frequencies accepted by `sceAudioSRCChReserve` and feeds a fixed stereo,
+44.1-kHz, 64-frame BGM port. Hardware regressions cover 512 mixed blocks,
+concurrent callbacks, panning, a non-aligned 257-frame 22.05-kHz SRC buffer and
+Output2. Microphone/input and system audio routing are separate, unimplemented
+services rather than part of this output claim. See `kermit-audio.md`.
 
 ## Display and debug screen
 
