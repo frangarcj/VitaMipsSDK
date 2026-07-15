@@ -7,3 +7,5 @@
 /tools/pcbctool/*.o
 /tools/pcbctool/pcbctool
 /vita-*.log
+/ge-frame.ppm
+/ge-frame.png

@@ -14,6 +14,7 @@
 #define VITAMIPS_GXM_FRAMEBUFFER_BYTES \
   (VITAMIPS_GXM_STRIDE * VITAMIPS_GXM_HEIGHT * 4u)
 #define VITAMIPS_GXM_MAX_VERTICES 96u
+#define VITAMIPS_GXM_GE_VERTEX_CAPACITY 512u
 #define VITAMIPS_GXM_TOTAL_LEGACY_VERTICES \
   (3u + VITAMIPS_GXM_MAX_VERTICES)
 
@@ -69,6 +70,7 @@ struct VitaMipsVitaGxm {
   VitaMipsGxmLegacyVertex *vertices;
   uint16_t *indices;
   VitaMipsGeVertexBasic2D *ge_vertices;
+  uint32_t ge_vertex_cursor;
 };
 
 int vitamips_vita_gxm_lock(VitaMipsVitaGxm *gxm);

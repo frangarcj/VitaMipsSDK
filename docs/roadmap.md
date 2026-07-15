@@ -578,7 +578,9 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
   - [x] Compilar el sample PSPSDK con clear y triángulo recortado/profundidad.
   - [x] Ejecutar clear y draw en una escena/lista en Vita y conservar la traza
         (`276` bytes, `69/51` words, `2` primitives, `sync=0`, sin timeouts).
-  - [ ] Validar visualmente los píxeles esperados de scissor, cull y depth.
+  - [x] Volcar el framebuffer y validar clear uniforme y frontera exacta del
+        scissor (`x=831` dentro, `x=832` fuera en la superficie Vita).
+  - [ ] Añadir patrones enfrentados que distingan inequívocamente cull y depth.
 - [ ] Fase 8.3 — formatos de vértice, índices y transformaciones 3D/GUM.
 - [ ] Fase 8.4 — texturas, swizzle, mipmaps y CLUT.
 - [ ] Fase 8.5 — alpha/stencil/blend, fog, iluminación y shaders por estado.

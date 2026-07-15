@@ -135,6 +135,7 @@ int main(void)
   VitaMipsArmGeService ge;
   VitaMipsArmService ge_service;
   VitaMipsVitaGeGxm ge_gxm;
+  int frame_capture_attempted = 0;
 #endif
 #ifdef VITAMIPS_AUDIO_SAMPLE
   VitaMipsVitaAudio audio;
@@ -402,6 +403,16 @@ int main(void)
       }
     }
     vitamips_arm_log_drain(platform.shared, log_sink, &backend);
+#ifdef VITAMIPS_GE_SAMPLE
+    if (!frame_capture_attempted && ge.last_primitive_count >= 2u) {
+      frame_capture_attempted = 1;
+      sceIoMkdir("ux0:data/VitaMips", 0777);
+      result = vitamips_vita_gxm_capture_ppm(
+          gxm, "ux0:data/VitaMips/ge-frame.ppm");
+      sceClibPrintf("[VitaMips] GE frame capture: result=%d path=%s\n",
+                    result, "ux0:data/VitaMips/ge-frame.ppm");
+    }
+#endif
     if (pad.buttons & SCE_CTRL_START)
       break;
     sceKernelDelayThread(1000);

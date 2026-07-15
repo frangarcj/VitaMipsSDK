@@ -54,6 +54,7 @@ add_executable(VitaMipsRunner
   main.c
   ${SDK_ROOT}/sdk/arm/vita/src/gxm/device.c
   ${SDK_ROOT}/sdk/arm/vita/src/gxm/presenter.c
+  ${SDK_ROOT}/sdk/arm/vita/src/gxm/capture.c
   ${SDK_ROOT}/sdk/arm/src/dispatcher.c
   ${SDK_ROOT}/sdk/arm/src/service.c
   ${SDK_ROOT}/sdk/arm/src/services/clock.c

@@ -132,3 +132,27 @@ inside one GXM scene and presented once at list end. Both draw callbacks and
 the service returned zero, with two Kermit responses, nine observed interrupts
 and no timeout. Exact visual validation of the scissor/cull/depth result remains
 separate from this successful execution trace.
+
+## Frame capture regression
+
+The GE sample writes the final shared scanout surface as a binary 960x544 PPM
+to `ux0:data/VitaMips/ge-frame.ppm` after the list has presented. Capture takes
+the same GXM mutex as framebuffer blits and waits for the GPU before reading;
+it cannot observe a half-written scene. After the runner stops, retrieve it
+with one bounded FTP connection:
+
+```sh
+./capture-frame.sh
+```
+
+The 2026-07-16 capture has SHA-256
+`5e783f745b22c287ea0158b3e8bd364e26e84959b2ada49ac3fec691e860ebce`.
+All four corners are the clear color `RGB(8,16,24)`. On the bottom triangle
+row, pixel `x=831` contains the interpolated triangle and `x=832` is the clear
+color, proving the inclusive PSP scissor endpoint `415` scaled exactly 2x.
+
+Keeping clear and draw in one asynchronous GXM scene also requires vertex
+ownership until scene completion. The GE backend therefore allocates each draw
+a distinct slice of a per-list vertex arena. Reusing offset zero caused the
+following draw to overwrite the clear vertices before the GPU consumed them;
+the framebuffer capture exposed that bug as a diagonal half-clear.

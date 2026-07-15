@@ -14,6 +14,7 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm);
 int vitamips_vita_gxm_blit(VitaMipsVitaGxm *gxm, const void *pixels,
                            uint32_t width, uint32_t height, uint32_t stride,
                            uint32_t pixel_format);
+int vitamips_vita_gxm_capture_ppm(VitaMipsVitaGxm *gxm, const char *path);
 
 int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm);
 int vitamips_vita_gxm_ge_begin_list(VitaMipsVitaGxm *gxm);
