@@ -8,7 +8,8 @@ PSP_OBJDUMP ?= psp-objdump
 PSP_NM ?= psp-nm
 PSP_READELF ?= psp-readelf
 
-.PHONY: check-payload check-runtime-codegen check-kermit-codegen
+.PHONY: check-payload check-runtime-codegen check-threadman-codegen \
+	check-kermit-codegen
 
 ifeq ($(SAMPLE),01-hello-libc)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/01-hello-libc/main.c
@@ -42,6 +43,9 @@ else ifeq ($(SAMPLE),11-wavegen)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/11-wavegen/main.c
 PSPCOMPAT_LIBS = -lvitamips_pspcompat
 SAMPLE_LIBS = -lm
+else ifeq ($(SAMPLE),12-threadman)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/12-threadman/main.c
+PSPCOMPAT_LIBS = -lvitamips_pspcompat
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else
@@ -63,7 +67,7 @@ start.o: $(SDK_ROOT)/sdk/mips/crt/start.S
 main.o: $(SAMPLE_SOURCE)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-check-payload: payload.elf check-runtime-codegen
+check-payload: payload.elf check-runtime-codegen check-threadman-codegen
 	@if $(PSP_NM) -u $< | grep -q .; then \
 		$(PSP_NM) -u $< >&2; exit 1; \
 	fi
@@ -82,6 +86,20 @@ check-runtime-codegen: payload.elf
 	@$(PSP_OBJDUMP) -dr $< | \
 		sed -n '/<_start>:/,/^$$/p' | grep -q 'ctc1'
 	@echo "ok: Allegrex CU1/CU2 and FCSR initialized by CRT"
+
+check-threadman-codegen: payload.elf
+	@if $(PSP_NM) $< | grep -q 'vitamips_thread_context_switch'; then \
+		$(PSP_OBJDUMP) -dr $< | \
+			sed -n '/<vitamips_thread_context_switch>:/,/^$$/p' | \
+			grep -q 'swc1.*f20' || exit 1; \
+		$(PSP_OBJDUMP) -dr $< | \
+			sed -n '/<vitamips_thread_context_switch>:/,/^$$/p' | \
+			grep -q 'lwc1.*f31' || exit 1; \
+		$(PSP_OBJDUMP) -dr $< | \
+			sed -n '/<vitamips_thread_context_switch>:/,/^$$/p' | \
+			grep -q 'ctc1' || exit 1; \
+		echo "ok: ThreadMan context saves Allegrex callee-saved FPU state"; \
+	fi
 
 # The hardware accepts the Sony-shaped out-of-line BC300050 edge and rejected
 # an otherwise equivalent generation after GCC inlined it.  Check the linked

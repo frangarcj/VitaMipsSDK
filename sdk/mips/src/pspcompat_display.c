@@ -6,6 +6,7 @@
 #include <vitamips/display_model.h>
 #include <vitamips/mips/display.h>
 #include <vitamips/mips/runtime.h>
+#include <vitamips/mips/threadman.h>
 #include <vitamips/mips/time.h>
 #include <vitamips/rpc_contract.h>
 
@@ -167,7 +168,7 @@ static int wait_vblank_start(unsigned int count)
     return PSP_ERROR_ARGUMENT;
   start = sceDisplayGetVcount();
   while ((uint32_t)(sceDisplayGetVcount() - start) < count)
-    __asm__ volatile("nop");
+    vitamips_thread_yield();
   commit_pending();
   return 0;
 }
