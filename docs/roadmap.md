@@ -535,12 +535,55 @@ Base ME antes de exponer servicios nuevos:
 Hecho cuando: un tercero puede añadir un servicio sin modificar el núcleo del
 runtime ni conocer los registros Kermit.
 
-## Fase 8 — Camino al emulador arcade PSX
+## Fase 8 — GE de PSP sobre GXM
+
+Decisión de arquitectura: el antiguo `VitaMipsDrawList` no es una API pública
+ni la base del renderer. Sólo queda como evidencia histórica del puente
+MIPS→ARM→GXM. Las aplicaciones enlazan la GU/GUM real de PSPSDK, que produce
+display lists GE, y VitaMips implementa la frontera `sceGe*` observada por esas
+librerías. El reverse de `ge.prx` indica que Sony conserva ese contrato de
+dispositivo delante del MIPS; no existe un servicio Kermit GE equivalente a
+audio o MSFS que podamos activar sin más.
+
+Pipeline fijado:
+
+```text
+PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
+  -> doorbell VitaMips -> decoder GE portable -> IR
+  -> Cg generado/caché vitaShaRK -> programas GXM -> framebuffer/display
+```
+
+- [x] Separar conceptualmente GU (productor user-mode) de GE (contrato y cola).
+- [x] Confirmar mediante reverse que `ge.prx` usa MMIO GE y no importa Kermit.
+- [x] Elegir vitaShaRK/SceShaccCg como compilador dinámico de shaders Cg.
+- [ ] Fase 8.1 — primer triángulo GU real:
+  - [ ] definir ABI compartida mínima para submit/fence sin serializar
+        primitivas inventadas;
+  - [ ] implementar decoder host de `BASE`, `OFFSET`, `VADDR`, `VTYPE`,
+        `PRIM`, `FINISH` y `END`;
+  - [ ] cubrir listas truncadas, stalls y rangos CDRAM con tests offline;
+  - [ ] implementar el subset MIPS `sceGeListEnQueue`, update-stall y sync;
+  - [ ] enlazar un sample con `libpspgu.a`, sin reimplementar `sceGu*`;
+  - [ ] compilar en ARM shaders Cg 2D con color por vértice;
+  - [ ] ejecutar el triángulo en Vita y guardar la traza como regresión.
+- [ ] Fase 8.2 — estado raster básico: clear, viewport, scissor, cull, depth.
+- [ ] Fase 8.3 — formatos de vértice, índices y transformaciones 3D/GUM.
+- [ ] Fase 8.4 — texturas, swizzle, mipmaps y CLUT.
+- [ ] Fase 8.5 — alpha/stencil/blend, fog, iluminación y shaders por estado.
+- [ ] Fase 8.6 — scheduler fiel: listas múltiples, `CALL/RET`, `SIGNAL`,
+      callbacks, break/continue y actualización incremental del stall.
+- [ ] Mantener una caché RAM de GXP y programas GXM por clave normalizada de
+      estado GE; añadir caché persistente sólo después de medir compilación.
+- [ ] Mantener 480x272 como semántica PSP y ofrecer 960x544 como extensión
+      explícita, no como cambio silencioso de `sceDisplay`.
+
+## Fase 9 — Camino al emulador arcade PSX
 
 - [ ] Ejecutar tests CPU de SuperPSX headless en Allegrex.
 - [ ] Ejecutar tests GTE/VFPU.
 - [ ] Integrar DRC R3000A→Allegrex.
-- [ ] Implementar stream GPU compartido hacia ARM/GXM.
+- [ ] Reutilizar el frontend GE/GXM para las listas producidas por POPS o por
+      el backend GPU del emulador, sin crear un segundo protocolo gráfico.
 - [ ] Integrar input snapshot.
 - [ ] Integrar ring de audio/SPU.
 - [ ] Integrar filesystem/ROMs.

@@ -99,6 +99,22 @@ implements internal operations only after reversing the matching MIPS caller
 and ARM receiver. The historical GXM PoC over `0xC60` is transport evidence,
 not an ME implementation. See `kermit-me.md`.
 
+Graphics follows the PSP API boundary rather than the historical VitaMips draw
+packet. PSPSDK GU/GUM remains MIPS user code and emits ordinary GE command
+lists. The MIPS compatibility library owns `sceGe` queue IDs, stalls, waits and
+callbacks; a VitaMips doorbell publishes descriptors for CDRAM-resident lists.
+The portable ARM GE frontend decodes those commands into a renderer-neutral IR.
+The Vita adapter lowers that IR to GXM and generates fixed-function shader
+variants as Cg source, compiled at runtime by vitaShaRK/SceShaccCg and cached by
+normalized GE state. Kermit never carries copied vertices or textures when the
+referenced memory is already visible in CDRAM.
+
+The first bring-up sample may require its GU list and immediate vertices to be
+allocated explicitly from shared CDRAM. General compatibility must not assume
+that all MIPS RAM is ARM-visible: it will either prove a mapping for the
+`0x88xxxxxx` application region or introduce bounded staging/mirroring before
+accepting ordinary heap pointers.
+
 ## Lifecycle order
 
 MIPS bootstrap configures PCBC, completes the special request, then initializes
