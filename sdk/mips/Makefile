@@ -18,6 +18,7 @@ PSPCOMPAT_OBJS := $(BUILD_DIR)/pspcompat_debug.o \
                   $(BUILD_DIR)/pspcompat_ctrl.o \
                   $(BUILD_DIR)/pspcompat_io.o
 PSPCOMPAT_OBJS += $(BUILD_DIR)/pspcompat_audio.o
+PSPCOMPAT_OBJS += $(BUILD_DIR)/pspcompat_audiolib.o
 
 MIPS_CC ?= psp-gcc
 MIPS_AR ?= psp-ar
@@ -120,6 +121,10 @@ $(BUILD_DIR)/pspcompat_io.o: src/pspcompat_io.c \
 $(BUILD_DIR)/pspcompat_audio.o: src/pspcompat_audio.c \
                                 include/vitamips/mips/audio.h \
                                 $(COMMON_INCLUDE)/vitamips/audio.h
+	@mkdir -p $(BUILD_DIR)
+	$(MIPS_CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/pspcompat_audiolib.o: src/pspcompat_audiolib.c
 	@mkdir -p $(BUILD_DIR)
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
 

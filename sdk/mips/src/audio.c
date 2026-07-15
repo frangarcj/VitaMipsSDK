@@ -34,7 +34,7 @@ int vitamips_audio_output(const int16_t *pcm, uint32_t frames,
   int transport;
 
   if (!pcm || frames < VITAMIPS_AUDIO_MIN_FRAMES ||
-      frames > VITAMIPS_AUDIO_MAX_FRAMES || (frames & 63u) != 0u ||
+      frames > VITAMIPS_AUDIO_MAX_FRAMES ||
       (channels != 1u && channels != 2u) ||
       volume > VITAMIPS_AUDIO_MAX_VOLUME ||
       !vitamips_audio_frequency_valid(frequency))

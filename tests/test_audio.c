@@ -103,7 +103,7 @@ int main(void)
         (int64_t)response == 0 && service.output_state == 0u);
 
   req = request();
-  req.args[1] = 65;
+  req.args[1] = 0;
   CHECK(vitamips_arm_audio_handle(&service, &req, &response) == 0 &&
         (int64_t)response == -22);
   req = request();

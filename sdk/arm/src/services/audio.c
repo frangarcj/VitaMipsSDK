@@ -66,7 +66,7 @@ int vitamips_arm_audio_handle(void *context,
   volume = (uint32_t)request->args[2];
   frequency = (uint32_t)request->args[3];
   if (frames < VITAMIPS_AUDIO_MIN_FRAMES ||
-      frames > VITAMIPS_AUDIO_MAX_FRAMES || (frames & 63u) != 0u ||
+      frames > VITAMIPS_AUDIO_MAX_FRAMES ||
       volume > VITAMIPS_AUDIO_MAX_VOLUME ||
       !vitamips_audio_frequency_valid(frequency) || !service->map_mips)
     return finish(response, AUDIO_EINVAL);
