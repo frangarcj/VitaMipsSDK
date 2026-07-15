@@ -38,8 +38,13 @@ int vitamips_arm_ge_handle(void *context,
     service->invalidate(service->backend_context, words, size);
 
   vitamips_ge_state_init(&state);
+  state.list_address = VITAMIPS_CDRAM_PSP_BASE + offset;
   result = vitamips_ge_decode(&state, words, word_count, service->draw,
                               service->backend_context);
+  service->last_result = result;
+  service->last_word_count = word_count;
+  service->last_words_consumed = state.words_consumed;
+  service->last_primitive_count = state.primitive_count;
   *response = make_response(result, state.primitive_count);
   return 0;
 }

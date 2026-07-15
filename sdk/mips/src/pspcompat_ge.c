@@ -35,6 +35,13 @@ static uint32_t physical_address(const void *address)
   return (uint32_t)(uintptr_t)address & 0x1fffffffu;
 }
 
+static const uint32_t *producer_list(const void *address)
+{
+  uint32_t value = vitamips_ge_mips_producer_alias(
+      (uint32_t)(uintptr_t)address);
+  return (const uint32_t *)(uintptr_t)value;
+}
+
 static int cdram_pointer(const void *address, uint32_t size, uint32_t *offset)
 {
   return vitamips_mips_cdram_offset(physical_address(address), size, offset);
@@ -78,6 +85,20 @@ static uint32_t find_finish_id(const uint32_t *words, uint32_t word_count)
   return 0;
 }
 
+/* PSPSDK GU records through the 0x40000000 alias.  Allegrex cache operations
+   cannot safely target that KSEG2 address in our bare-metal setup, so publish
+   every list word through its uncached CDRAM alias before ringing Kermit. */
+static void publish_list(const uint32_t *source, uint32_t physical,
+                         uint32_t word_count)
+{
+  volatile uint32_t *wire =
+      (volatile uint32_t *)(uintptr_t)(physical | 0xa0000000u);
+  uint32_t index;
+  for (index = 0; index < word_count; index++)
+    wire[index] = source[index];
+  __asm__ volatile("sync" ::: "memory");
+}
+
 static int submit_queue(VitaMipsMipsGeQueue *queue)
 {
   uint32_t list_address;
@@ -96,7 +117,7 @@ static int submit_queue(VitaMipsMipsGeQueue *queue)
   list_address = physical_address(queue->list);
   stall_address = physical_address(queue->stall);
   if (!queue->stall) {
-    volatile const uint32_t *scan;
+    const uint32_t *scan;
     uint32_t list_offset;
     uint32_t limit;
     if (!cdram_pointer(queue->list, 4u, &list_offset))
@@ -104,7 +125,7 @@ static int submit_queue(VitaMipsMipsGeQueue *queue)
     limit = (VITAMIPS_CDRAM_SIZE - list_offset) / 4u;
     if (limit > VITAMIPS_GE_MAX_LIST_WORDS)
       limit = VITAMIPS_GE_MAX_LIST_WORDS;
-    scan = (volatile const uint32_t *)(uintptr_t)(list_address | 0xa0000000u);
+    scan = producer_list(queue->list);
     for (words = 0; words < limit; words++)
       if (scan[words] >> 24 == VITAMIPS_GE_CMD_END) {
         words++;
@@ -126,7 +147,7 @@ static int submit_queue(VitaMipsMipsGeQueue *queue)
   if (!cdram_pointer(queue->list, words * 4u, &offset))
     return VITAMIPS_GE_ERROR_ARGUMENT;
 
-  __asm__ volatile("sync" ::: "memory");
+  publish_list(producer_list(queue->list), list_address, words);
   clear_request();
   g_request->args[0] = vitamips_ge_submit_metadata(++g_sequence, offset);
   g_request->args[1] = words;

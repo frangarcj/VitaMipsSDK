@@ -81,6 +81,7 @@ static int ge_draw(void *context, const VitaMipsGeState *state,
   RunnerBackend *backend = context;
   VitaMipsGeVertexBasic2D *vertices;
   uint32_t size;
+  int result;
   (void)state;
   if (!primitive || primitive->vertex_type != VITAMIPS_GE_VTYPE_BASIC_2D ||
       primitive->count == 0u || primitive->count > 96u ||
@@ -92,8 +93,12 @@ static int ge_draw(void *context, const VitaMipsGeState *state,
   if (!vertices)
     return -1;
   vitamips_vita_cache_invalidate(vertices, size);
-  return screen_gxm_draw_ge(vertices, primitive->count,
-                            primitive->vertex_type, primitive->type);
+  result = screen_gxm_draw_ge(vertices, primitive->count,
+                              primitive->vertex_type, primitive->type);
+  sceClibPrintf("[VitaMips] GE draw: count=%u type=%u result=%d stage=%s\n",
+                primitive->count, primitive->type, result,
+                screen_gxm_last_stage());
+  return result;
 }
 #endif
 #endif
@@ -440,6 +445,13 @@ int main(void)
                   platform.shared->dbg_response_seen[0],
                   platform.shared->dbg_response_seen[1],
                   platform.shared->dbg_response_seen[2]);
+#ifdef VITAMIPS_GE_SAMPLE
+    sceClibPrintf("[VitaMips] GE service: result=%d words=%u consumed=%u "
+                  "primitives=%u stage=%s\n",
+                  ge.last_result, ge.last_word_count,
+                  ge.last_words_consumed, ge.last_primitive_count,
+                  screen_gxm_last_stage());
+#endif
     if (kermit_trace &&
         kermit_trace->magic == VITAMIPS_KERMIT_TRACE_MAGIC) {
       sceClibPrintf("[VitaMips] Kermit trace: seq=%u phase=%u "

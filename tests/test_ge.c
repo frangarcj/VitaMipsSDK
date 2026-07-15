@@ -65,7 +65,13 @@ int main(void)
     0x0f001234u,
     0x0c000000u
   };
-  static const uint32_t flow[] = { 0x08000000u };
+  static const uint32_t flow[] = { 0x0a000000u };
+  static const uint32_t jumped[] = {
+    0x10080000u, 0x08040010u, 0xdeadbeefu, 0xcafebabeu,
+    0x01040100u, 0x1280019cu, 0x04030003u, 0x0f000000u,
+    0x0c000000u
+  };
+  static const uint32_t bad_jump[] = { 0x10080000u, 0x08050000u };
   static const uint32_t overflow[] = {
     0x10ff0000u, 0x13ffffffu, 0x01ffffffu
   };
@@ -74,6 +80,10 @@ int main(void)
   VitaMipsKermitRequest request;
   DrawCapture capture;
   uint64_t response;
+
+  CHECK(vitamips_ge_mips_producer_alias(0x08040000u) == 0x88040000u);
+  CHECK(vitamips_ge_mips_producer_alias(0x88040000u) == 0x88040000u);
+  CHECK(vitamips_ge_mips_producer_alias(0xc8040000u) == 0xc8040000u);
 
   memset(&capture, 0, sizeof(capture));
   vitamips_ge_state_init(&state);
@@ -87,6 +97,21 @@ int main(void)
   CHECK(capture.primitive.vertex_type == 0x0080019cu);
   CHECK(state.saw_finish && state.saw_end && state.finish_id == 0x1234u);
   CHECK(state.words_consumed == sizeof(list) / sizeof(list[0]));
+
+  memset(&capture, 0, sizeof(capture));
+  vitamips_ge_state_init(&state);
+  state.list_address = 0x08040000u;
+  CHECK(vitamips_ge_decode(
+            &state, jumped,
+            (uint32_t)(sizeof(jumped) / sizeof(jumped[0])),
+            capture_draw, &capture) == VITAMIPS_GE_DECODE_OK);
+  CHECK(capture.calls == 1u &&
+        capture.primitive.vertex_address == 0x08040100u);
+
+  vitamips_ge_state_init(&state);
+  state.list_address = 0x08040000u;
+  CHECK(vitamips_ge_decode(&state, bad_jump, 2u, 0, 0) ==
+        VITAMIPS_GE_DECODE_BAD_FLOW_TARGET);
 
   vitamips_ge_state_init(&state);
   CHECK(vitamips_ge_decode(&state, list, 5u, capture_draw, &capture) ==
@@ -123,6 +148,10 @@ int main(void)
   CHECK((int32_t)response == VITAMIPS_GE_DECODE_OK);
   CHECK((uint32_t)(response >> 32) == 1u);
   CHECK(capture.calls == 1u && capture.invalidated == 1u);
+  CHECK(service.last_result == VITAMIPS_GE_DECODE_OK);
+  CHECK(service.last_word_count == sizeof(list) / sizeof(list[0]));
+  CHECK(service.last_words_consumed == sizeof(list) / sizeof(list[0]));
+  CHECK(service.last_primitive_count == 1u);
   CHECK(capture.mapped_offset == 0x40000u &&
         capture.mapped_size == sizeof(list));
 

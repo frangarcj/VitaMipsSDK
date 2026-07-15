@@ -556,16 +556,18 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
 - [x] Separar conceptualmente GU (productor user-mode) de GE (contrato y cola).
 - [x] Confirmar mediante reverse que `ge.prx` usa MMIO GE y no importa Kermit.
 - [x] Elegir vitaShaRK/SceShaccCg como compilador dinámico de shaders Cg.
-- [ ] Fase 8.1 — primer triángulo GU real:
-  - [ ] definir ABI compartida mínima para submit/fence sin serializar
+- [x] Fase 8.1 — primer triángulo GU real:
+  - [x] definir ABI compartida mínima para submit/fence sin serializar
         primitivas inventadas;
-  - [ ] implementar decoder host de `BASE`, `OFFSET`, `VADDR`, `VTYPE`,
-        `PRIM`, `FINISH` y `END`;
-  - [ ] cubrir listas truncadas, stalls y rangos CDRAM con tests offline;
-  - [ ] implementar el subset MIPS `sceGeListEnQueue`, update-stall y sync;
-  - [ ] enlazar un sample con `libpspgu.a`, sin reimplementar `sceGu*`;
-  - [ ] compilar en ARM shaders Cg 2D con color por vértice;
-  - [ ] ejecutar el triángulo en Vita y guardar la traza como regresión.
+  - [x] implementar decoder host de `BASE`, `OFFSET`, `VADDR`, `VTYPE`,
+        `JUMP`, `PRIM`, `FINISH` y `END`;
+  - [x] cubrir listas truncadas, stalls, aliases del productor, saltos y
+        rangos CDRAM con tests offline;
+  - [x] implementar el subset MIPS `sceGeListEnQueue`, update-stall y sync;
+  - [x] enlazar un sample con `libpspgu.a`, sin reimplementar `sceGu*`;
+  - [x] compilar en ARM shaders Cg 2D con color por vértice;
+  - [x] ejecutar el triángulo en Vita y guardar la traza como regresión
+        (`34` words, `136` bytes, `1` primitive, `sync=0`, 2026-07-15).
 - [ ] Fase 8.2 — estado raster básico: clear, viewport, scissor, cull, depth.
 - [ ] Fase 8.3 — formatos de vértice, índices y transformaciones 3D/GUM.
 - [ ] Fase 8.4 — texturas, swizzle, mipmaps y CLUT.

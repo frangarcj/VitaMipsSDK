@@ -23,20 +23,21 @@ int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
                        uint32_t word_count, VitaMipsGeDrawCallback draw,
                        void *draw_context)
 {
-  uint32_t index;
+  uint32_t cursor = 0;
+  uint32_t steps;
   if (!state || !words || word_count == 0u ||
       word_count > VITAMIPS_GE_MAX_LIST_WORDS)
     return VITAMIPS_GE_DECODE_INVALID;
 
-  for (index = 0; index < word_count; index++) {
+  for (steps = 0; steps < word_count * 2u && cursor < word_count; steps++) {
     VitaMipsGePrimitive primitive;
-    uint32_t word = words[index];
+    uint32_t word = words[cursor];
     uint32_t command = word >> 24;
     uint32_t argument = word & 0x00ffffffu;
     int result;
 
     state->command[command] = word;
-    state->words_consumed = index + 1u;
+    state->words_consumed = steps + 1u;
     switch (command) {
     case VITAMIPS_GE_CMD_BASE:
       state->base = argument;
@@ -76,6 +77,21 @@ int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
       state->saw_end = 1;
       return VITAMIPS_GE_DECODE_OK;
     case VITAMIPS_GE_CMD_JUMP:
+      {
+        uint32_t target;
+        uint32_t end;
+        result = resolve_address(state, argument, &target);
+        if (result != VITAMIPS_GE_DECODE_OK)
+          return result;
+        if (word_count > (UINT32_MAX - state->list_address) / 4u)
+          return VITAMIPS_GE_DECODE_BAD_FLOW_TARGET;
+        end = state->list_address + word_count * 4u;
+        if (!state->list_address || target < state->list_address ||
+            target >= end || ((target - state->list_address) & 3u) != 0u)
+          return VITAMIPS_GE_DECODE_BAD_FLOW_TARGET;
+        cursor = (target - state->list_address) / 4u;
+        continue;
+      }
     case VITAMIPS_GE_CMD_BJUMP:
     case VITAMIPS_GE_CMD_CALL:
     case VITAMIPS_GE_CMD_RET:
@@ -83,6 +99,7 @@ int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
     default:
       break;
     }
+    cursor++;
   }
   return VITAMIPS_GE_DECODE_STALLED;
 }

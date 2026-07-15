@@ -26,8 +26,9 @@ int main(void)
     sceKernelExitGame();
     return 1;
   }
+  printf("sceGuInit=%d\n", init_result);
 
-  sceGuStart(GU_DIRECT, list);
+  printf("sceGuStart=%d\n", sceGuStart(GU_DIRECT, list));
   sceGuDisable(GU_TEXTURE_2D);
   sceGuDisable(GU_DEPTH_TEST);
   sceGuDisable(GU_CULL_FACE);
@@ -49,6 +50,7 @@ int main(void)
   sceGuDrawArray(GU_TRIANGLES,
                  GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D,
                  3, 0, vertices);
+  printf("sceGuDrawArray emitted\n");
   finish_bytes = sceGuFinish();
   sync_result = sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
   printf("GU list bytes=%d sync=%d %s\n", finish_bytes, sync_result,

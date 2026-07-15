@@ -8,7 +8,7 @@
 #define VITAMIPS_GE_CHANNEL          0u
 #define VITAMIPS_GE_SUBMIT           0xE010u
 #define VITAMIPS_GE_MAX_LIST_WORDS   0x20000u
-#define VITAMIPS_GE_LIST_ARENA_ADDR  0x08040000u
+#define VITAMIPS_GE_LIST_ARENA_ADDR  0x88040000u
 #define VITAMIPS_GE_LIST_ARENA_SIZE  0x00080000u
 
 #define VITAMIPS_GE_VTYPE_COLOR_8888   (7u << 2)
@@ -41,7 +41,8 @@ enum VitaMipsGeDecodeResult {
   VITAMIPS_GE_DECODE_INVALID = -1,
   VITAMIPS_GE_DECODE_UNSUPPORTED_FLOW = -2,
   VITAMIPS_GE_DECODE_ADDRESS_OVERFLOW = -3,
-  VITAMIPS_GE_DECODE_DRAW_FAILED = -4
+  VITAMIPS_GE_DECODE_DRAW_FAILED = -4,
+  VITAMIPS_GE_DECODE_BAD_FLOW_TARGET = -5
 };
 
 typedef struct VitaMipsGeState {
@@ -52,6 +53,7 @@ typedef struct VitaMipsGeState {
   uint32_t index_address;
   uint32_t vertex_type;
   uint32_t finish_id;
+  uint32_t list_address;
   uint32_t words_consumed;
   uint32_t primitive_count;
   uint8_t saw_finish;
@@ -93,6 +95,16 @@ static inline uint64_t vitamips_ge_submit_metadata(uint32_t sequence,
                                                    uint32_t list_offset)
 {
   return ((uint64_t)sequence << 32) | list_offset;
+}
+
+/* sceGuInit can submit a PSP physical address while GU_DIRECT records through
+   the PSPSDK 0x40000000 alias.  Only unsegmented addresses need promotion to
+   the cached bare-metal alias; already-segmented producer addresses survive. */
+static inline uint32_t vitamips_ge_mips_producer_alias(uint32_t address)
+{
+  if ((address & 0xe0000000u) == 0u)
+    return (address & 0x1fffffffu) | 0x80000000u;
+  return address;
 }
 
 _Static_assert(sizeof(VitaMipsGeVertexBasic2D) == 16,
