@@ -52,6 +52,7 @@ VITAMIPS_SAMPLE=05-controller ./build.sh
 VITAMIPS_SAMPLE=06-display-vblank ./build.sh
 VITAMIPS_SAMPLE=07-vita-native-display ./build.sh
 VITAMIPS_SAMPLE=08-msfs ./build.sh
+VITAMIPS_SAMPLE=11-wavegen ./build.sh
 ```
 
 MSFS is confined to `ux0:data/VitaMips/ms0` by default. A trusted application

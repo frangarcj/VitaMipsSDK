@@ -8,7 +8,7 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 SAMPLE=${VITAMIPS_SAMPLE:-triangle}
 MSFS_TRUSTED=${VITAMIPS_MSFS_TRUSTED:-0}
 case "$SAMPLE" in
-  triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller|06-display-vblank|07-vita-native-display|08-msfs|09-kermit-basic|10-upstream-interrupt) ;;
+  triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller|06-display-vblank|07-vita-native-display|08-msfs|09-kermit-basic|10-upstream-interrupt|11-wavegen) ;;
   *) echo "Unknown VITAMIPS_SAMPLE=$SAMPLE" >&2; exit 2 ;;
 esac
 case "$MSFS_TRUSTED" in
@@ -19,6 +19,8 @@ esac
 make -C "$ROOT" test mips
 make -C "$ROOT/tools/pcbctool" clean all
 make -C "$ROOT/runner/mips" clean SAMPLE="$SAMPLE" \
+  MSFS_TRUSTED="$MSFS_TRUSTED"
+make -C "$ROOT/runner/mips" check-payload SAMPLE="$SAMPLE" \
   MSFS_TRUSTED="$MSFS_TRUSTED"
 if [ "$SAMPLE" = 09-kermit-basic ]; then
   make -C "$ROOT/runner/mips" check-kermit-codegen SAMPLE="$SAMPLE" \
@@ -51,6 +53,7 @@ case "$SAMPLE" in
   08-msfs) NAME=VitaMips-msfs ;;
   09-kermit-basic) NAME=VitaMips-kermit-basic ;;
   10-upstream-interrupt) NAME=VitaMips-upstream-interrupt ;;
+  11-wavegen) NAME=VitaMips-wavegen ;;
 esac
 cp "$ROOT/build/vita/VitaMips.vpk" "$ROOT/dist/$NAME.vpk"
 shasum -a 256 "$ROOT/dist/$NAME.vpk" > "$ROOT/dist/$NAME.vpk.sha256"

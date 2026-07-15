@@ -45,3 +45,8 @@ after the MIPS has installed its virtual handler; the MIPS must report
 `upstream interrupt PASS`. It deliberately does not claim to test Kermit RPC.
 Like every SDK sample, it relies on the CRT to initialize the runtime before
 `main()`; application code must not call `vitamips_mips_init()` a second time.
+
+`11-wavegen` starts from the oscillator used by PSPSDK's `audio/wavegen`
+sample. Its first bring-up stage renders a 44.1 kHz stereo block in MIPS memory
+and verifies `sinf`, `modf` and Newlib `%.2f` formatting before any audio
+transport is introduced. The same oscillator will drive the PCM service.

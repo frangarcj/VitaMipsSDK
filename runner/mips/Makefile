@@ -5,8 +5,10 @@ OBJS = start.o main.o
 SDK_ROOT = ../..
 SAMPLE ?= triangle
 PSP_OBJDUMP ?= psp-objdump
+PSP_NM ?= psp-nm
+PSP_READELF ?= psp-readelf
 
-.PHONY: check-kermit-codegen
+.PHONY: check-payload check-kermit-codegen
 
 ifeq ($(SAMPLE),01-hello-libc)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/01-hello-libc/main.c
@@ -36,6 +38,10 @@ else ifeq ($(SAMPLE),09-kermit-basic)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/09-kermit-basic/main.c
 else ifeq ($(SAMPLE),10-upstream-interrupt)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/10-upstream-interrupt/main.c
+else ifeq ($(SAMPLE),11-wavegen)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/11-wavegen/main.c
+PSPCOMPAT_LIBS = -lvitamips_pspcompat
+SAMPLE_LIBS = -lm
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else
@@ -47,7 +53,7 @@ CFLAGS = -Os -G0 -Wall -fno-pic -ffunction-sections -fdata-sections \
 	$(SAMPLE_DEFINES)
 ASFLAGS = $(CFLAGS)
 LIBS = -L$(SDK_ROOT)/build/mips $(PSPCOMPAT_LIBS) \
-	-lvitamips_mips -lc -lgcc
+	-lvitamips_mips $(SAMPLE_LIBS) -lc -lgcc
 LDFLAGS = -nostdlib -Wl,--gc-sections \
 	-T $(SDK_ROOT)/sdk/mips/crt/linker.x
 
@@ -56,6 +62,15 @@ start.o: $(SDK_ROOT)/sdk/mips/crt/start.S
 
 main.o: $(SAMPLE_SOURCE)
 	$(CC) $(CFLAGS) -c $< -o $@
+
+check-payload: payload.elf
+	@if $(PSP_NM) -u $< | grep -q .; then \
+		$(PSP_NM) -u $< >&2; exit 1; \
+	fi
+	@if $(PSP_READELF) -S $< | grep -Eq '\.lib\.stub|\.sceStub'; then \
+		echo "PSP import stubs found in $(SAMPLE)" >&2; exit 1; \
+	fi
+	@echo "ok: $(SAMPLE) has no unresolved symbols or PSP import stubs"
 
 # The hardware accepts the Sony-shaped out-of-line BC300050 edge and rejected
 # an otherwise equivalent generation after GCC inlined it.  Check the linked

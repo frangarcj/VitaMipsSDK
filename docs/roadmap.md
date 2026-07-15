@@ -442,12 +442,18 @@ Hecho cuando: Allegrex lee input real sin un RPC síncrono por frame.
 Hecho: el mismo archivo se escribe y lee mediante stdio de Newlib y mediante
 `sceIo*`, con datos multichunk idénticos y lifecycle de ruta completo.
 
-## Fase 6 — Sample `05-wavegen`
+## Fase 6 — Sample `11-wavegen`
 
 Referencia: `$PSPDEV/psp/sdk/samples/audio/wavegen/main.c`.
 
 - [ ] Compilar y ejecutar `sinf`, `modf` y `libm` en Allegrex.
 - [ ] Soportar `printf` con floats o documentar una opción de tamaño reducido.
+- [x] Crear una sonda callback-free con el oscilador de PSPSDK que genera un
+      bloque PCM local; permite validar matemáticas y formato antes del
+      transporte de audio.
+- [x] Enlazar la sonda con `libm` y verificar automáticamente que el ELF no
+      contiene símbolos pendientes ni import stubs PSP; ocupa 155.300 bytes
+      antes del empaquetado PCBC.
 - [ ] Diseñar ring PCM MIPS→ARM.
 - [ ] Crear servicio ARM de audio Vita.
 - [ ] Implementar primero API nativa `vitamipsAudio*`.
