@@ -19,10 +19,11 @@ MSFS_TARGET := $(BUILD_DIR)/test_msfs
 AUDIOTARGET := $(BUILD_DIR)/test_audio
 AUDIO_QUEUE_TARGET := $(BUILD_DIR)/test_audio_queue
 ME_TARGET := $(BUILD_DIR)/test_me
+GE_TARGET := $(BUILD_DIR)/test_ge
 TARGETS := $(RPC_TARGET) $(DISPATCH_TARGET) $(LOG_TARGET) $(MEMORY_TARGET) \
            $(CLOCK_TARGET) $(SERVICE_TARGET) $(TIMER_TARGET) $(MODULE_TARGET) \
            $(INPUT_TARGET) $(DISPLAY_TARGET) $(MSFS_TARGET) $(AUDIOTARGET) \
-           $(AUDIO_QUEUE_TARGET) $(ME_TARGET)
+           $(AUDIO_QUEUE_TARGET) $(ME_TARGET) $(GE_TARGET)
 SOURCE := test_rpc.c
 
 .PHONY: all test clean
@@ -114,6 +115,12 @@ $(ME_TARGET): test_me.c ../sdk/arm/src/services/me.c \
 	$(CC) $(CPPFLAGS) -I../sdk/arm/include $(CFLAGS) $(SANITIZERS) \
 		test_me.c ../sdk/arm/src/services/me.c -o $@
 
+$(GE_TARGET): test_ge.c ../sdk/common/src/ge.c \
+              ../sdk/common/include/vitamips/ge.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) \
+		test_ge.c ../sdk/common/src/ge.c -o $@
+
 test: $(TARGETS)
 	ASAN_OPTIONS=abort_on_error=1 $(RPC_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(DISPATCH_TARGET)
@@ -129,6 +136,7 @@ test: $(TARGETS)
 	ASAN_OPTIONS=abort_on_error=1 $(AUDIOTARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(AUDIO_QUEUE_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(ME_TARGET)
+	ASAN_OPTIONS=abort_on_error=1 $(GE_TARGET)
 
 clean:
 	rm -rf $(BUILD_DIR)
