@@ -11,16 +11,18 @@ that route, subtracts `0x3DF` and dispatches six commands:
 
 | Command | Reversed ARM behavior |
 |---:|---|
-| `0x3DF` | registers the producer-side control object |
-| `0x3E0` | returns output state |
-| `0x3E1` | suspends/stops output |
-| `0x3E2` | resumes/starts output |
-| `0x3E3` | returns the queued/rest state |
+| `0x3DF` | maps 0x100 bytes from `args[0]` and registers the producer control object |
+| `0x3E0` | returns the current output-state scalar |
+| `0x3E1` | clears output state and runs the stop transition |
+| `0x3E2` | sets output state and runs the start transition |
+| `0x3E3` | returns the literal value zero in this receiver build |
 | `0x3E4` | accepts one final stereo PCM block |
 
-Only `0x3E4` is required for the first callback-free output subset. The other
-commands remain unimplemented until their complete public semantics and state
-objects are needed.
+The receiver dispatch was recovered from the `tbb` table at
+`pspemu_eboot.elf:0x8100D594`: indices `0..5` map in order to the six commands
+above. VitaMips registers the complete family on the same mode/channel. The
+deeper producer-control contents and transition timing belong to the MIPS
+audio scheduler and must not be replaced by invented wire fields.
 
 ## Command `0x3E4`
 
@@ -52,6 +54,10 @@ volume and frequency. It advances an eight-entry queue and wakes a separate
 audio thread. Sony opens a Vita BGM port with `sceAudioOutOpenPort`, stereo
 mode, 44,100 Hz and a 64-frame native block, then feeds it through blocking
 `sceAudioOutOutput` calls.
+
+The `0x3E4` response is the result of signalling that audio thread, normally
+zero; it is not the return value of `sceAudioOutOutput`. The PSP-facing MIPS
+layer converts a non-negative transport result to the logical sample count.
 
 ## VitaMips policy
 

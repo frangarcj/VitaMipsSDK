@@ -47,7 +47,9 @@ static int audio_output(void *context, const int16_t *pcm, uint32_t frames,
   result = sceAudioOutSetVolume(
       audio->port, SCE_AUDIO_VOLUME_FLAG_L_CH | SCE_AUDIO_VOLUME_FLAG_R_CH,
       volumes);
-  return result < 0 ? result : sceAudioOutOutput(audio->port, pcm);
+  result = result < 0 ? result : sceAudioOutOutput(audio->port, pcm);
+  /* Sony returns the queue signal result for 0x3E4, not a frame count. */
+  return result < 0 ? result : 0;
 }
 
 int vitamips_vita_audio_init(VitaMipsVitaAudio *audio,

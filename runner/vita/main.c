@@ -129,7 +129,7 @@ int main(void)
   VitaMipsArmService extra_service;
 #ifdef VITAMIPS_AUDIO_SAMPLE
   VitaMipsVitaAudio audio;
-  VitaMipsArmService audio_service;
+  VitaMipsArmService audio_services[6];
 #endif
 #endif
   RunnerBackend backend;
@@ -197,12 +197,22 @@ int main(void)
     vitamips_vita_platform_finish(&platform);
     return result;
   }
-  audio_service.name = "kermit.audio.output";
-  audio_service.mode = VITAMIPS_AUDIO_OUT_MODE;
-  audio_service.channel = VITAMIPS_AUDIO_OUT_CHANNEL;
-  audio_service.command = VITAMIPS_AUDIO_OUTPUT;
-  audio_service.handle = vitamips_arm_audio_handle;
-  audio_service.context = &audio.service;
+  {
+    static const uint32_t commands[6] = {
+      VITAMIPS_AUDIO_REGISTER, VITAMIPS_AUDIO_GET_STATE,
+      VITAMIPS_AUDIO_STOP, VITAMIPS_AUDIO_START,
+      VITAMIPS_AUDIO_GET_REST, VITAMIPS_AUDIO_OUTPUT
+    };
+    uint32_t index;
+    for (index = 0; index < 6u; index++) {
+      audio_services[index].name = "kermit.audio";
+      audio_services[index].mode = VITAMIPS_AUDIO_OUT_MODE;
+      audio_services[index].channel = VITAMIPS_AUDIO_OUT_CHANNEL;
+      audio_services[index].command = commands[index];
+      audio_services[index].handle = vitamips_arm_audio_handle;
+      audio_services[index].context = &audio.service;
+    }
+  }
 #endif
 #endif
 
@@ -252,8 +262,12 @@ int main(void)
   if (result >= 0)
     result = vitamips_vita_transport_register(&transport, &extra_service);
 #ifdef VITAMIPS_AUDIO_SAMPLE
-  if (result >= 0)
-    result = vitamips_vita_transport_register(&transport, &audio_service);
+  {
+    uint32_t index;
+    for (index = 0; result >= 0 && index < 6u; index++)
+      result = vitamips_vita_transport_register(&transport,
+                                                &audio_services[index]);
+  }
 #endif
 #endif
   if (result >= 0)

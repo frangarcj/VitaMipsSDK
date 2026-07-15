@@ -81,6 +81,28 @@ int main(void)
   CHECK(fake.volume == 0x8000u && fake.frequency == 44100u);
   CHECK(fake.pcm == (const int16_t *)(fake.memory + 0x100));
 
+  req = request();
+  req.command = VITAMIPS_AUDIO_REGISTER;
+  req.args[0] = 0x08000200u;
+  CHECK(vitamips_arm_audio_handle(&service, &req, &response) == 0 &&
+        (int64_t)response == 0);
+  CHECK(service.producer_control == fake.memory + 0x200);
+  CHECK(fake.prepared == VITAMIPS_AUDIO_CONTROL_BYTES);
+
+  req.command = VITAMIPS_AUDIO_START;
+  CHECK(vitamips_arm_audio_handle(&service, &req, &response) == 0 &&
+        (int64_t)response == 0 && service.output_state == 1u);
+  req.command = VITAMIPS_AUDIO_GET_STATE;
+  CHECK(vitamips_arm_audio_handle(&service, &req, &response) == 0 &&
+        response == 1u);
+  req.command = VITAMIPS_AUDIO_GET_REST;
+  CHECK(vitamips_arm_audio_handle(&service, &req, &response) == 0 &&
+        response == 0u);
+  req.command = VITAMIPS_AUDIO_STOP;
+  CHECK(vitamips_arm_audio_handle(&service, &req, &response) == 0 &&
+        (int64_t)response == 0 && service.output_state == 0u);
+
+  req = request();
   req.args[1] = 65;
   CHECK(vitamips_arm_audio_handle(&service, &req, &response) == 0 &&
         (int64_t)response == -22);
@@ -101,7 +123,7 @@ int main(void)
   CHECK(vitamips_arm_audio_handle(&service, &req, &response) == 0 &&
         (int64_t)response == -22);
   req = request();
-  req.command = VITAMIPS_AUDIO_START;
+  req.command = 0x3e5u;
   CHECK(vitamips_arm_audio_handle(&service, &req, &response) == 0 &&
         (int64_t)response == -38);
   service.ops.output = 0;

@@ -17,6 +17,7 @@
 #define VITAMIPS_AUDIO_MIN_FRAMES     64u
 #define VITAMIPS_AUDIO_MAX_FRAMES     65472u
 #define VITAMIPS_AUDIO_MAX_VOLUME     0x8000u
+#define VITAMIPS_AUDIO_CONTROL_BYTES  0x100u
 
 static inline int vitamips_audio_frequency_valid(uint32_t frequency)
 {
