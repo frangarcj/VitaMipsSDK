@@ -15,6 +15,7 @@ typedef struct DrawCapture {
   uint32_t mapped_offset;
   uint32_t mapped_size;
   uint32_t invalidated;
+  VitaMipsGeRasterState raster;
 } DrawCapture;
 
 static int capture_draw(void *context, const VitaMipsGeState *state,
@@ -24,6 +25,7 @@ static int capture_draw(void *context, const VitaMipsGeState *state,
   CHECK(state->vertex_type == primitive->vertex_type);
   capture->calls++;
   capture->primitive = *primitive;
+  capture->raster = state->raster;
   return 0;
 }
 
@@ -75,6 +77,22 @@ int main(void)
   static const uint32_t overflow[] = {
     0x10ff0000u, 0x13ffffffu, 0x01ffffffu
   };
+  static const uint32_t raster_list[] = {
+    0x15000000u, 0x16043ddfu,
+    0x42437000u, 0x43c30800u, 0x4446ffffu,
+    0x45450000u, 0x46450000u, 0x4746ffffu,
+    0x4c007100u, 0x4d007780u,
+    0xd4006020u, 0xd503dd9fu,
+    0x1d000001u, 0x9b000000u,
+    0x23000001u, 0xde000007u, 0xe7000000u,
+    0xd6000000u, 0xd700ffffu,
+    0x10080000u, 0x01040000u, 0x1280019cu, 0x04030003u,
+    0x0f000000u, 0x0c000000u
+  };
+  static const uint32_t clear_list[] = {
+    0xd3000701u, 0x10080000u, 0x01040100u, 0x1280011cu,
+    0x04060002u, 0xd3000000u, 0x0f000000u, 0x0c000000u
+  };
   VitaMipsGeState state;
   VitaMipsArmGeService service;
   VitaMipsKermitRequest request;
@@ -97,6 +115,53 @@ int main(void)
   CHECK(capture.primitive.vertex_type == 0x0080019cu);
   CHECK(state.saw_finish && state.saw_end && state.finish_id == 0x1234u);
   CHECK(state.words_consumed == sizeof(list) / sizeof(list[0]));
+
+  memset(&capture, 0, sizeof(capture));
+  vitamips_ge_state_init(&state);
+  CHECK(vitamips_ge_decode(
+            &state, raster_list,
+            (uint32_t)(sizeof(raster_list) / sizeof(raster_list[0])),
+            capture_draw, &capture) == VITAMIPS_GE_DECODE_OK);
+  CHECK(capture.calls == 1u);
+  CHECK(capture.raster.viewport_x_scale == 240.0f);
+  CHECK(capture.raster.viewport_y_scale == -136.0f);
+  CHECK(capture.raster.viewport_z_scale == 32767.5f);
+  CHECK(capture.raster.viewport_x_center == 2048.0f &&
+        capture.raster.viewport_y_center == 2048.0f);
+  CHECK(capture.raster.offset_x == 0x7100u &&
+        capture.raster.offset_y == 0x7780u);
+  CHECK(capture.raster.region_x2 == 479u &&
+        capture.raster.region_y2 == 271u);
+  CHECK(capture.raster.scissor_x1 == 32u &&
+        capture.raster.scissor_y1 == 24u &&
+        capture.raster.scissor_x2 == 415u &&
+        capture.raster.scissor_y2 == 247u);
+  CHECK(capture.raster.cull_enabled &&
+        capture.raster.cull_direction == 0u);
+  CHECK(capture.raster.depth_test_enabled &&
+        capture.raster.depth_func == 7u &&
+        capture.raster.depth_write_enabled);
+  CHECK(capture.raster.min_depth == 0u &&
+        capture.raster.max_depth == 65535u);
+
+  memset(&capture, 0, sizeof(capture));
+  vitamips_ge_state_init(&state);
+  CHECK(vitamips_ge_decode(
+            &state, clear_list,
+            (uint32_t)(sizeof(clear_list) / sizeof(clear_list[0])),
+            capture_draw, &capture) == VITAMIPS_GE_DECODE_OK);
+  CHECK(capture.calls == 1u && capture.raster.clear_enabled &&
+        capture.raster.clear_flags == 7u);
+  CHECK(capture.primitive.type == 6u && capture.primitive.count == 2u &&
+        capture.primitive.vertex_type == VITAMIPS_GE_VTYPE_CLEAR_2D);
+  CHECK(!state.raster.clear_enabled && state.raster.clear_flags == 0u);
+
+  state.raster.depth_func = 6u;
+  state.saw_end = 1u;
+  state.primitive_count = 9u;
+  vitamips_ge_state_begin_list(&state);
+  CHECK(state.raster.depth_func == 6u && !state.saw_end &&
+        state.primitive_count == 0u);
 
   memset(&capture, 0, sizeof(capture));
   vitamips_ge_state_init(&state);
@@ -152,10 +217,26 @@ int main(void)
   CHECK(service.last_word_count == sizeof(list) / sizeof(list[0]));
   CHECK(service.last_words_consumed == sizeof(list) / sizeof(list[0]));
   CHECK(service.last_primitive_count == 1u);
+  CHECK(service.state_initialized == 1u);
   CHECK(capture.mapped_offset == 0x40000u &&
         capture.mapped_size == sizeof(list));
 
-  request.args[0] = vitamips_ge_submit_metadata(8u,
+  capture.mapped = (uint32_t *)(uintptr_t)raster_list;
+  request.args[0] = vitamips_ge_submit_metadata(8u, 0x50000u);
+  request.args[1] = sizeof(raster_list) / sizeof(raster_list[0]);
+  CHECK(vitamips_arm_ge_handle(&service, &request, &response) == 0);
+  CHECK((int32_t)response == VITAMIPS_GE_DECODE_OK);
+  CHECK(service.state.raster.cull_enabled &&
+        service.state.raster.depth_func == 7u);
+
+  capture.mapped = (uint32_t *)(uintptr_t)list;
+  request.args[0] = vitamips_ge_submit_metadata(9u, 0x40000u);
+  request.args[1] = sizeof(list) / sizeof(list[0]);
+  CHECK(vitamips_arm_ge_handle(&service, &request, &response) == 0);
+  CHECK((int32_t)response == VITAMIPS_GE_DECODE_OK);
+  CHECK(capture.raster.cull_enabled && capture.raster.depth_func == 7u);
+
+  request.args[0] = vitamips_ge_submit_metadata(10u,
                                                 VITAMIPS_CDRAM_SIZE - 4u);
   request.args[1] = 2u;
   CHECK(vitamips_arm_ge_handle(&service, &request, &response) == 0 &&

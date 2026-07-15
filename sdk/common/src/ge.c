@@ -13,10 +13,50 @@ static int resolve_address(const VitaMipsGeState *state, uint32_t argument,
   return VITAMIPS_GE_DECODE_OK;
 }
 
+static float decode_float24(uint32_t argument)
+{
+  uint32_t bits = (argument & 0x00ffffffu) << 8;
+  float value;
+  memcpy(&value, &bits, sizeof(value));
+  return value;
+}
+
+static void decode_xy(uint32_t argument, uint16_t *x, uint16_t *y)
+{
+  *x = (uint16_t)(argument & 0x3ffu);
+  *y = (uint16_t)((argument >> 10) & 0x3ffu);
+}
+
 void vitamips_ge_state_init(VitaMipsGeState *state)
 {
-  if (state)
+  if (state) {
     memset(state, 0, sizeof(*state));
+    state->raster.viewport_x_scale = 240.0f;
+    state->raster.viewport_y_scale = -136.0f;
+    state->raster.viewport_z_scale = 32767.5f;
+    state->raster.viewport_x_center = 2048.0f;
+    state->raster.viewport_y_center = 2048.0f;
+    state->raster.viewport_z_center = 32767.5f;
+    state->raster.offset_x = 1808u << 4;
+    state->raster.offset_y = 1912u << 4;
+    state->raster.region_x2 = state->raster.scissor_x2 = 479u;
+    state->raster.region_y2 = state->raster.scissor_y2 = 271u;
+    state->raster.max_depth = 65535u;
+    state->raster.depth_func = 1u;
+    state->raster.depth_write_enabled = 1u;
+  }
+}
+
+void vitamips_ge_state_begin_list(VitaMipsGeState *state)
+{
+  if (!state)
+    return;
+  state->list_address = 0;
+  state->words_consumed = 0;
+  state->primitive_count = 0;
+  state->finish_id = 0;
+  state->saw_finish = 0;
+  state->saw_end = 0;
 }
 
 int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
@@ -57,6 +97,72 @@ int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
       break;
     case VITAMIPS_GE_CMD_VTYPE:
       state->vertex_type = argument;
+      break;
+    case VITAMIPS_GE_CMD_REGION1:
+      decode_xy(argument, &state->raster.region_x1,
+                &state->raster.region_y1);
+      break;
+    case VITAMIPS_GE_CMD_REGION2:
+      decode_xy(argument, &state->raster.region_x2,
+                &state->raster.region_y2);
+      break;
+    case VITAMIPS_GE_CMD_SCISSOR1:
+      decode_xy(argument, &state->raster.scissor_x1,
+                &state->raster.scissor_y1);
+      break;
+    case VITAMIPS_GE_CMD_SCISSOR2:
+      decode_xy(argument, &state->raster.scissor_x2,
+                &state->raster.scissor_y2);
+      break;
+    case VITAMIPS_GE_CMD_VIEWPORT_X_SCALE:
+      state->raster.viewport_x_scale = decode_float24(argument);
+      break;
+    case VITAMIPS_GE_CMD_VIEWPORT_Y_SCALE:
+      state->raster.viewport_y_scale = decode_float24(argument);
+      break;
+    case VITAMIPS_GE_CMD_VIEWPORT_Z_SCALE:
+      state->raster.viewport_z_scale = decode_float24(argument);
+      break;
+    case VITAMIPS_GE_CMD_VIEWPORT_X_CENTER:
+      state->raster.viewport_x_center = decode_float24(argument);
+      break;
+    case VITAMIPS_GE_CMD_VIEWPORT_Y_CENTER:
+      state->raster.viewport_y_center = decode_float24(argument);
+      break;
+    case VITAMIPS_GE_CMD_VIEWPORT_Z_CENTER:
+      state->raster.viewport_z_center = decode_float24(argument);
+      break;
+    case VITAMIPS_GE_CMD_OFFSET_X:
+      state->raster.offset_x = (uint16_t)argument;
+      break;
+    case VITAMIPS_GE_CMD_OFFSET_Y:
+      state->raster.offset_y = (uint16_t)argument;
+      break;
+    case VITAMIPS_GE_CMD_CULL_ENABLE:
+      state->raster.cull_enabled = (uint8_t)(argument & 1u);
+      break;
+    case VITAMIPS_GE_CMD_CULL_DIRECTION:
+      state->raster.cull_direction = (uint8_t)(argument & 1u);
+      break;
+    case VITAMIPS_GE_CMD_DEPTH_TEST_ENABLE:
+      state->raster.depth_test_enabled = (uint8_t)(argument & 1u);
+      break;
+    case VITAMIPS_GE_CMD_DEPTH_FUNC:
+      state->raster.depth_func = (uint8_t)(argument & 7u);
+      break;
+    case VITAMIPS_GE_CMD_DEPTH_MASK:
+      state->raster.depth_write_enabled = (uint8_t)((argument & 1u) == 0u);
+      break;
+    case VITAMIPS_GE_CMD_MIN_DEPTH:
+      state->raster.min_depth = (uint16_t)argument;
+      break;
+    case VITAMIPS_GE_CMD_MAX_DEPTH:
+      state->raster.max_depth = (uint16_t)argument;
+      break;
+    case VITAMIPS_GE_CMD_CLEAR_MODE:
+      state->raster.clear_enabled = (uint8_t)(argument & 1u);
+      state->raster.clear_flags =
+          state->raster.clear_enabled ? (uint8_t)((argument >> 8) & 7u) : 0u;
       break;
     case VITAMIPS_GE_CMD_PRIM:
       primitive.type = (argument >> 16) & 7u;

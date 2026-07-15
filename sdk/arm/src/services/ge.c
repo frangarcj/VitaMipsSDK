@@ -11,7 +11,6 @@ int vitamips_arm_ge_handle(void *context,
                            uint64_t *response)
 {
   VitaMipsArmGeService *service = context;
-  VitaMipsGeState state;
   uint32_t offset;
   uint32_t word_count;
   uint32_t size;
@@ -37,14 +36,18 @@ int vitamips_arm_ge_handle(void *context,
   if (service->invalidate)
     service->invalidate(service->backend_context, words, size);
 
-  vitamips_ge_state_init(&state);
-  state.list_address = VITAMIPS_CDRAM_PSP_BASE + offset;
-  result = vitamips_ge_decode(&state, words, word_count, service->draw,
+  if (!service->state_initialized) {
+    vitamips_ge_state_init(&service->state);
+    service->state_initialized = 1u;
+  }
+  vitamips_ge_state_begin_list(&service->state);
+  service->state.list_address = VITAMIPS_CDRAM_PSP_BASE + offset;
+  result = vitamips_ge_decode(&service->state, words, word_count, service->draw,
                               service->backend_context);
   service->last_result = result;
   service->last_word_count = word_count;
-  service->last_words_consumed = state.words_consumed;
-  service->last_primitive_count = state.primitive_count;
-  *response = make_response(result, state.primitive_count);
+  service->last_words_consumed = service->state.words_consumed;
+  service->last_primitive_count = service->state.primitive_count;
+  *response = make_response(result, service->state.primitive_count);
   return 0;
 }

@@ -14,6 +14,7 @@
 #define VITAMIPS_GE_VTYPE_COLOR_8888   (7u << 2)
 #define VITAMIPS_GE_VTYPE_VERTEX_F32   (3u << 7)
 #define VITAMIPS_GE_VTYPE_TRANSFORM_2D (1u << 23)
+#define VITAMIPS_GE_VTYPE_CLEAR_2D     0x0080011cu
 #define VITAMIPS_GE_VTYPE_BASIC_2D \
   (VITAMIPS_GE_VTYPE_COLOR_8888 | VITAMIPS_GE_VTYPE_VERTEX_F32 | \
    VITAMIPS_GE_VTYPE_TRANSFORM_2D)
@@ -32,7 +33,33 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_FINISH = 0x0F,
   VITAMIPS_GE_CMD_BASE = 0x10,
   VITAMIPS_GE_CMD_VTYPE = 0x12,
-  VITAMIPS_GE_CMD_OFFSET = 0x13
+  VITAMIPS_GE_CMD_OFFSET = 0x13,
+  VITAMIPS_GE_CMD_REGION1 = 0x15,
+  VITAMIPS_GE_CMD_REGION2 = 0x16,
+  VITAMIPS_GE_CMD_CULL_ENABLE = 0x1D,
+  VITAMIPS_GE_CMD_DEPTH_TEST_ENABLE = 0x23,
+  VITAMIPS_GE_CMD_VIEWPORT_X_SCALE = 0x42,
+  VITAMIPS_GE_CMD_VIEWPORT_Y_SCALE = 0x43,
+  VITAMIPS_GE_CMD_VIEWPORT_Z_SCALE = 0x44,
+  VITAMIPS_GE_CMD_VIEWPORT_X_CENTER = 0x45,
+  VITAMIPS_GE_CMD_VIEWPORT_Y_CENTER = 0x46,
+  VITAMIPS_GE_CMD_VIEWPORT_Z_CENTER = 0x47,
+  VITAMIPS_GE_CMD_OFFSET_X = 0x4C,
+  VITAMIPS_GE_CMD_OFFSET_Y = 0x4D,
+  VITAMIPS_GE_CMD_CULL_DIRECTION = 0x9B,
+  VITAMIPS_GE_CMD_CLEAR_MODE = 0xD3,
+  VITAMIPS_GE_CMD_SCISSOR1 = 0xD4,
+  VITAMIPS_GE_CMD_SCISSOR2 = 0xD5,
+  VITAMIPS_GE_CMD_MIN_DEPTH = 0xD6,
+  VITAMIPS_GE_CMD_MAX_DEPTH = 0xD7,
+  VITAMIPS_GE_CMD_DEPTH_FUNC = 0xDE,
+  VITAMIPS_GE_CMD_DEPTH_MASK = 0xE7
+};
+
+enum VitaMipsGeClearFlag {
+  VITAMIPS_GE_CLEAR_COLOR = 1u,
+  VITAMIPS_GE_CLEAR_STENCIL = 2u,
+  VITAMIPS_GE_CLEAR_DEPTH = 4u
 };
 
 enum VitaMipsGeDecodeResult {
@@ -45,6 +72,35 @@ enum VitaMipsGeDecodeResult {
   VITAMIPS_GE_DECODE_BAD_FLOW_TARGET = -5
 };
 
+typedef struct VitaMipsGeRasterState {
+  float viewport_x_scale;
+  float viewport_y_scale;
+  float viewport_z_scale;
+  float viewport_x_center;
+  float viewport_y_center;
+  float viewport_z_center;
+  uint16_t offset_x;
+  uint16_t offset_y;
+  uint16_t region_x1;
+  uint16_t region_y1;
+  uint16_t region_x2;
+  uint16_t region_y2;
+  uint16_t scissor_x1;
+  uint16_t scissor_y1;
+  uint16_t scissor_x2;
+  uint16_t scissor_y2;
+  uint16_t min_depth;
+  uint16_t max_depth;
+  uint8_t cull_enabled;
+  uint8_t cull_direction;
+  uint8_t depth_test_enabled;
+  uint8_t depth_func;
+  uint8_t depth_write_enabled;
+  uint8_t clear_enabled;
+  uint8_t clear_flags;
+  uint8_t reserved;
+} VitaMipsGeRasterState;
+
 typedef struct VitaMipsGeState {
   uint32_t command[256];
   uint32_t base;
@@ -56,6 +112,7 @@ typedef struct VitaMipsGeState {
   uint32_t list_address;
   uint32_t words_consumed;
   uint32_t primitive_count;
+  VitaMipsGeRasterState raster;
   uint8_t saw_finish;
   uint8_t saw_end;
   uint8_t reserved[2];
@@ -76,11 +133,20 @@ typedef struct VitaMipsGeVertexBasic2D {
   float z;
 } VitaMipsGeVertexBasic2D;
 
+typedef struct VitaMipsGeVertexClear2D {
+  uint32_t color;
+  uint16_t x;
+  uint16_t y;
+  uint16_t z;
+  uint16_t reserved;
+} VitaMipsGeVertexClear2D;
+
 typedef int (*VitaMipsGeDrawCallback)(void *context,
                                      const VitaMipsGeState *state,
                                      const VitaMipsGePrimitive *primitive);
 
 void vitamips_ge_state_init(VitaMipsGeState *state);
+void vitamips_ge_state_begin_list(VitaMipsGeState *state);
 int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
                        uint32_t word_count, VitaMipsGeDrawCallback draw,
                        void *draw_context);
@@ -109,5 +175,7 @@ static inline uint32_t vitamips_ge_mips_producer_alias(uint32_t address)
 
 _Static_assert(sizeof(VitaMipsGeVertexBasic2D) == 16,
                "basic GE vertex layout");
+_Static_assert(sizeof(VitaMipsGeVertexClear2D) == 12,
+               "PSPSDK GU clear vertex layout");
 
 #endif

@@ -109,6 +109,11 @@ variants as Cg source, compiled at runtime by vitaShaRK/SceShaccCg and cached by
 normalized GE state. Kermit never carries copied vertices or textures when the
 referenced memory is already visible in CDRAM.
 
+GE state is a persistent device register file owned by the ARM service, not a
+fresh collection of defaults per RPC. A new list resets its execution cursor,
+fence observations and counters while retaining raster registers changed by
+earlier lists, as the PSP device does.
+
 The bare-metal payload, static data and heap at `0x88600000..0x88800000` are
 aliases of the shared CDRAM region at physical `0x08600000..0x08800000`, so ARM
 can map their GE lists after normalizing the MIPS address. The first sample

@@ -16,10 +16,12 @@ typedef struct VitaMipsArmGeService {
   VitaMipsArmGeInvalidate invalidate;
   VitaMipsGeDrawCallback draw;
   void *backend_context;
+  VitaMipsGeState state;
   int32_t last_result;
   uint32_t last_word_count;
   uint32_t last_words_consumed;
   uint32_t last_primitive_count;
+  uint8_t state_initialized;
 } VitaMipsArmGeService;
 
 int vitamips_arm_ge_handle(void *context,
