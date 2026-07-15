@@ -46,6 +46,10 @@ SAMPLE_LIBS = -lm
 else ifeq ($(SAMPLE),12-threadman)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/12-threadman/main.c
 PSPCOMPAT_LIBS = -lvitamips_pspcompat
+else ifeq ($(SAMPLE),13-audiolib)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/13-audiolib/main.c
+PSPCOMPAT_LIBS = -lvitamips_pspcompat
+SAMPLE_LIBS = -lm
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else

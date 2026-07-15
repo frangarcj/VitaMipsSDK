@@ -83,7 +83,8 @@ if(VITAMIPS_SAMPLE STREQUAL "08-msfs")
       VITAMIPS_MSFS_TRUSTED=1)
   endif()
 endif()
-if(VITAMIPS_SAMPLE STREQUAL "11-wavegen")
+if(VITAMIPS_SAMPLE STREQUAL "11-wavegen" OR
+   VITAMIPS_SAMPLE STREQUAL "13-audiolib")
   target_compile_definitions(VitaMipsRunner PRIVATE
     VITAMIPS_AUDIO_SAMPLE=1)
 endif()
