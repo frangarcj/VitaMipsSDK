@@ -9,6 +9,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <vitamips/mips/runtime.h>
+
 PSP_MODULE_INFO("VitaMipsWavegen", 0, 1, 0);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 
@@ -84,12 +86,18 @@ int main(void)
   int output_result = -1;
   int release_result = -1;
   int passed;
+  volatile VitaMipsShared *shared = vitamips_mips_shared();
 
+  shared->last_error = 110;
   pspDebugScreenInit();
+  shared->last_error = 111;
+  pspDebugScreenPrintf("VitaMips PSPSDK wavegen bring-up\n");
   memset(pcm, 0, sizeof(pcm));
+  shared->last_error = 112;
   fraction = modf(2.75, &whole);
   sine = sinf(kPi * 0.5f);
   render_audio(pcm, SAMPLE_COUNT);
+  shared->last_error = 113;
 
   for (index = 0; index < SAMPLE_COUNT; index++) {
     if (pcm[index].left != pcm[index].right)
@@ -106,9 +114,9 @@ int main(void)
            fraction > 0.749 && fraction < 0.751 && stereo &&
            minimum < -30000 && maximum > 30000 && format_ok;
 
-  pspDebugScreenPrintf("VitaMips PSPSDK wavegen bring-up\n");
   pspDebugScreenPrintf("math: %s min=%d max=%d\n",
                        formatted, minimum, maximum);
+  shared->last_error = 114;
   channel = sceAudioChReserve(PSP_AUDIO_NEXT_CHANNEL, SAMPLE_COUNT,
                               PSP_AUDIO_FORMAT_STEREO);
   if (channel >= 0) {
@@ -121,6 +129,7 @@ int main(void)
     }
     release_result = sceAudioChRelease(channel);
   }
+  shared->last_error = 115;
   passed = passed && channel >= 0 && output_result == SAMPLE_COUNT &&
            release_result == 0;
   pspDebugScreenPrintf("audio: channel=%d output=%d release=%d\n",

@@ -447,6 +447,10 @@ Hecho: el mismo archivo se escribe y lee mediante stdio de Newlib y mediante
 Referencia: `$PSPDEV/psp/sdk/samples/audio/wavegen/main.c`.
 
 - [ ] Compilar y ejecutar `sinf`, `modf` y `libm` en Allegrex.
+  - [x] Reproducir el bootstrap de Sony habilitando CU1/CU2 globalmente en el
+        CRT bare-metal e inicializar FCSR; el ELF enlazado se inspecciona en
+        cada build para evitar regresiones.
+  - [ ] Confirmar la corrección en hardware con el sample completo.
 - [ ] Soportar `printf` con floats o documentar una opción de tamaño reducido.
 - [x] Crear una sonda callback-free con el oscilador de PSPSDK que genera un
       bloque PCM local; permite validar matemáticas y formato antes del

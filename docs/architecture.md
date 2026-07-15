@@ -45,6 +45,11 @@ must not contain VitaSDK or PSPSDK platform types.
 ## MIPS ownership
 
 - `crt` owns entry, sections, stack and transition to `main`.
+- Because the payload is a single bare-metal execution context without
+  ThreadMan's lazy coprocessor switching, `crt` enables Allegrex CU1/CU2 and
+  initializes FCSR before any constructor or Newlib/libm code. PSP module
+  thread attributes remain source-compatibility metadata; they are not the
+  mechanism that makes floating point available in VitaMips.
 - `hal` owns MMIO, IRQ, cache and hardware timers.
 - `runtime` owns Kermit client state and shared ABI startup.
 - `libc` provides only the syscall boundary required by the selected Newlib.

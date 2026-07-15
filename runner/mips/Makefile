@@ -8,7 +8,7 @@ PSP_OBJDUMP ?= psp-objdump
 PSP_NM ?= psp-nm
 PSP_READELF ?= psp-readelf
 
-.PHONY: check-payload check-kermit-codegen
+.PHONY: check-payload check-runtime-codegen check-kermit-codegen
 
 ifeq ($(SAMPLE),01-hello-libc)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/01-hello-libc/main.c
@@ -63,7 +63,7 @@ start.o: $(SDK_ROOT)/sdk/mips/crt/start.S
 main.o: $(SAMPLE_SOURCE)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-check-payload: payload.elf
+check-payload: payload.elf check-runtime-codegen
 	@if $(PSP_NM) -u $< | grep -q .; then \
 		$(PSP_NM) -u $< >&2; exit 1; \
 	fi
@@ -71,6 +71,17 @@ check-payload: payload.elf
 		echo "PSP import stubs found in $(SAMPLE)" >&2; exit 1; \
 	fi
 	@echo "ok: $(SAMPLE) has no unresolved symbols or PSP import stubs"
+
+# Bare-metal payloads do not have Sony's ThreadMan to enable the Allegrex
+# coprocessors lazily.  Inspect the linked entry point so a CRT refactor cannot
+# silently turn the first Newlib/libm float instruction into Coprocessor
+# Unusable on hardware.
+check-runtime-codegen: payload.elf
+	@$(PSP_OBJDUMP) -dr $< | \
+		sed -n '/<_start>:/,/^$$/p' | grep -Eq 'lui[[:space:]].*,0x6000'
+	@$(PSP_OBJDUMP) -dr $< | \
+		sed -n '/<_start>:/,/^$$/p' | grep -q 'ctc1'
+	@echo "ok: Allegrex CU1/CU2 and FCSR initialized by CRT"
 
 # The hardware accepts the Sony-shaped out-of-line BC300050 edge and rejected
 # an otherwise equivalent generation after GCC inlined it.  Check the linked
