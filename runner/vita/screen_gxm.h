@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include <vitamips/draw_rpc.h>
+#include <vitamips/ge.h>
 
 /* On-screen GXM renderer with a static Vita framebuffer and no private GXM
    display queue. The PSP debug path currently presents with SceDisplay; the
@@ -24,6 +25,16 @@ int screen_gxm_present(uint32_t rgba);
    convert here. `vcount` is a multiple of 3 (triangles). */
 int screen_gxm_draw_list(const int32_t *coords, uint32_t vcount,
                          uint32_t flat_color);
+
+/* Compile the first GE fixed-function shader key through vitaShaRK/SceShaccCg
+   and register it with the existing GXM patcher. */
+int screen_gxm_ge_init(void);
+
+/* Render the currently supported PSP GE primitive: unindexed triangles using
+   RGBA8888 + float xyz + GU_TRANSFORM_2D. */
+int screen_gxm_draw_ge(const VitaMipsGeVertexBasic2D *vertices,
+                       uint32_t vertex_count, uint32_t vertex_type,
+                       uint32_t primitive_type);
 
 int screen_gxm_blit_psp(const void *pixels, uint32_t stride,
                         uint32_t pixel_format);

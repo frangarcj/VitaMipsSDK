@@ -12,6 +12,7 @@
 #define VITAMIPS_MAX_THREADS 16
 #define VITAMIPS_MAIN_THREAD_ID 1
 #define VITAMIPS_MIN_STACK 0x400u
+#define VITAMIPS_MAX_EVENT_FLAGS 16
 
 enum VitaMipsWaitType {
   VITAMIPS_WAIT_NONE = 0,
@@ -58,6 +59,14 @@ static VitaMipsThread g_threads[VITAMIPS_MAX_THREADS];
 static int g_current;
 static int g_initialized;
 static SceUID g_next_id = VITAMIPS_MAIN_THREAD_ID + 1;
+
+typedef struct VitaMipsEventFlag {
+  SceUID id;
+  uint32_t bits;
+} VitaMipsEventFlag;
+
+static VitaMipsEventFlag g_event_flags[VITAMIPS_MAX_EVENT_FLAGS];
+static SceUID g_next_event_id = 0x1000;
 
 extern void vitamips_thread_context_switch(VitaMipsThreadContext *from,
                                            VitaMipsThreadContext *to);
@@ -181,6 +190,7 @@ static int threadman_start(void *context)
   VitaMipsThread *main_thread;
   (void)context;
   memset(g_threads, 0, sizeof(g_threads));
+  memset(g_event_flags, 0, sizeof(g_event_flags));
   main_thread = &g_threads[0];
   main_thread->id = VITAMIPS_MAIN_THREAD_ID;
   memcpy(main_thread->name, "VitaMipsMain", 13);
@@ -415,4 +425,57 @@ int sceKernelGetThreadExitStatus(SceUID id)
 {
   VitaMipsThread *thread = find_thread(id);
   return thread ? thread->exit_status : (int)SCE_KERNEL_ERROR_UNKNOWN_THID;
+}
+
+SceUID sceKernelCreateEventFlag(const char *name, int attr, int bits,
+                                SceKernelEventFlagOptParam *option)
+{
+  int index;
+  (void)attr;
+  (void)option;
+  if (!name)
+    return SCE_KERNEL_ERROR_ILLEGAL_ENTRY;
+  for (index = 0; index < VITAMIPS_MAX_EVENT_FLAGS; index++)
+    if (!g_event_flags[index].id) {
+      g_event_flags[index].id = g_next_event_id++;
+      g_event_flags[index].bits = (uint32_t)bits;
+      return g_event_flags[index].id;
+    }
+  return SCE_KERNEL_ERROR_NO_MEMORY;
+}
+
+static VitaMipsEventFlag *find_event_flag(SceUID id)
+{
+  int index;
+  for (index = 0; index < VITAMIPS_MAX_EVENT_FLAGS; index++)
+    if (g_event_flags[index].id == id)
+      return &g_event_flags[index];
+  return 0;
+}
+
+int sceKernelSetEventFlag(SceUID id, uint32_t bits)
+{
+  VitaMipsEventFlag *event = find_event_flag(id);
+  if (!event)
+    return SCE_KERNEL_ERROR_UNKNOWN_UID;
+  event->bits |= bits;
+  return 0;
+}
+
+int sceKernelClearEventFlag(SceUID id, uint32_t bits)
+{
+  VitaMipsEventFlag *event = find_event_flag(id);
+  if (!event)
+    return SCE_KERNEL_ERROR_UNKNOWN_UID;
+  event->bits &= bits;
+  return 0;
+}
+
+int sceKernelDeleteEventFlag(SceUID id)
+{
+  VitaMipsEventFlag *event = find_event_flag(id);
+  if (!event)
+    return SCE_KERNEL_ERROR_UNKNOWN_UID;
+  memset(event, 0, sizeof(*event));
+  return 0;
 }

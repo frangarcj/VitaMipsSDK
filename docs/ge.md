@@ -20,8 +20,10 @@ new internal service, not a claim that Sony provides `kermit_ge`.
 
 Bulk display-list, vertex and texture data stays in shared CDRAM. The RPC only
 identifies a list, its current stall and its fence. The first sample places the
-list and its immediate vertices there deliberately. Support for arbitrary MIPS
-RAM is pending an ARM-visibility probe or an explicit staging mechanism.
+list and its immediate vertices there deliberately. The current payload,
+static data and heap at `0x88600000..0x88800000` alias shared CDRAM and are
+visible after address normalization. Memory outside that linker range still
+requires a proven mapping or explicit staging.
 
 ## Dynamic shaders
 

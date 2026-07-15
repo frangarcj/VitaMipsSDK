@@ -109,11 +109,13 @@ variants as Cg source, compiled at runtime by vitaShaRK/SceShaccCg and cached by
 normalized GE state. Kermit never carries copied vertices or textures when the
 referenced memory is already visible in CDRAM.
 
-The first bring-up sample may require its GU list and immediate vertices to be
-allocated explicitly from shared CDRAM. General compatibility must not assume
-that all MIPS RAM is ARM-visible: it will either prove a mapping for the
-`0x88xxxxxx` application region or introduce bounded staging/mirroring before
-accepting ordinary heap pointers.
+The bare-metal payload, static data and heap at `0x88600000..0x88800000` are
+aliases of the shared CDRAM region at physical `0x08600000..0x08800000`, so ARM
+can map their GE lists after normalizing the MIPS address. The first sample
+still places its list explicitly in a separate CDRAM arena to make ownership
+obvious. General PSP compatibility must not extrapolate this result to memory
+outside the VitaMips linker range; such pointers require a proven ARM mapping
+or bounded staging.
 
 ## Lifecycle order
 

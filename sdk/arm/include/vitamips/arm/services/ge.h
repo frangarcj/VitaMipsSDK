@@ -1,0 +1,25 @@
+#ifndef VITAMIPS_ARM_SERVICES_GE_H
+#define VITAMIPS_ARM_SERVICES_GE_H
+
+#include <stdint.h>
+
+#include <vitamips/arm/service.h>
+#include <vitamips/ge.h>
+
+typedef void *(*VitaMipsArmGeMapOffset)(void *context, uint32_t offset,
+                                       uint32_t size);
+typedef void (*VitaMipsArmGeInvalidate)(void *context, void *address,
+                                       uint32_t size);
+
+typedef struct VitaMipsArmGeService {
+  VitaMipsArmGeMapOffset map_offset;
+  VitaMipsArmGeInvalidate invalidate;
+  VitaMipsGeDrawCallback draw;
+  void *backend_context;
+} VitaMipsArmGeService;
+
+int vitamips_arm_ge_handle(void *context,
+                           const VitaMipsKermitRequest *request,
+                           uint64_t *response);
+
+#endif

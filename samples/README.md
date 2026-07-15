@@ -52,3 +52,11 @@ and verifies `sinf`, `modf` and Newlib `%.2f` formatting before any audio
 transport is introduced. It now reserves one PSPSDK-style channel and sends 64
 successive blocks through Sony mode-5 command `0x3E4` to the Vita BGM port. The
 callback-free loop deliberately precedes the unchanged `pspaudiolib` version.
+
+`15-gu-triangle` is the first graphics conformance sample. It links PSPSDK's
+real `libpspgu.a`, places a `GU_DIRECT` list plus its immediate vertices in
+shared CDRAM and calls the ordinary `sceGuDrawArray` API. VitaMips implements
+the `sceGe` queue boundary; ARM decodes the resulting PSP GE words and renders
+the colored triangle through the GXM backend. The explicit CDRAM list is a
+bring-up constraint until visibility or staging for normal Allegrex RAM is
+implemented.

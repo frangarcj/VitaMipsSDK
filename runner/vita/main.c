@@ -10,6 +10,7 @@
 
 #include <vitamips/arm/service.h>
 #include <vitamips/arm/services/display.h>
+#include <vitamips/arm/services/ge.h>
 #include <vitamips/arm/services/audio.h>
 #include <vitamips/arm/services/input.h>
 #include <vitamips/arm/services/log.h>
@@ -72,6 +73,29 @@ static int draw(void *context, const int32_t *coords, uint32_t vertex_count,
   (void)context;
   return screen_gxm_draw_list(coords, vertex_count, color);
 }
+
+#ifdef VITAMIPS_GE_SAMPLE
+static int ge_draw(void *context, const VitaMipsGeState *state,
+                   const VitaMipsGePrimitive *primitive)
+{
+  RunnerBackend *backend = context;
+  VitaMipsGeVertexBasic2D *vertices;
+  uint32_t size;
+  (void)state;
+  if (!primitive || primitive->vertex_type != VITAMIPS_GE_VTYPE_BASIC_2D ||
+      primitive->count == 0u || primitive->count > 96u ||
+      primitive->count > UINT32_MAX / sizeof(*vertices))
+    return -1;
+  size = primitive->count * (uint32_t)sizeof(*vertices);
+  vertices = vitamips_vita_map_mips(backend->platform,
+                                    primitive->vertex_address, size);
+  if (!vertices)
+    return -1;
+  vitamips_vita_cache_invalidate(vertices, size);
+  return screen_gxm_draw_ge(vertices, primitive->count,
+                            primitive->vertex_type, primitive->type);
+}
+#endif
 #endif
 
 static void log_sink(void *context, const char *data, size_t size)
@@ -127,6 +151,10 @@ int main(void)
   VitaMipsArmDisplayService display;
   VitaMipsArmService ping_service;
   VitaMipsArmService extra_service;
+#ifdef VITAMIPS_GE_SAMPLE
+  VitaMipsArmGeService ge;
+  VitaMipsArmService ge_service;
+#endif
 #ifdef VITAMIPS_AUDIO_SAMPLE
   VitaMipsVitaAudio audio;
   VitaMipsArmService audio_services[6];
@@ -159,6 +187,18 @@ int main(void)
     vitamips_vita_platform_finish(&platform);
     return result;
   }
+#ifdef VITAMIPS_GE_SAMPLE
+  result = screen_gxm_ge_init();
+  if (result < 0) {
+    sceClibPrintf("[VitaMips] GE shader init failed at %s: %d\n",
+                  screen_gxm_last_stage(), result);
+    screen_gxm_fini();
+    vitamips_vita_platform_stop(&platform);
+    vitamips_vita_platform_finish(&platform);
+    return result;
+  }
+  sceClibPrintf("[VitaMips] GE dynamic Cg shader ready\n");
+#endif
 
   reset_arm_metrics(platform.shared);
   kermit_trace = (volatile VitaMipsKermitTrace *)
@@ -188,6 +228,19 @@ int main(void)
   extra_service.command = VITAMIPS_RPC_EXTRA_DRAW;
   extra_service.handle = vitamips_arm_display_handle_extra;
   extra_service.context = &display;
+#ifdef VITAMIPS_GE_SAMPLE
+  memset(&ge, 0, sizeof(ge));
+  ge.map_offset = map_offset;
+  ge.invalidate = invalidate;
+  ge.draw = ge_draw;
+  ge.backend_context = &backend;
+  ge_service.name = "vitamips.ge";
+  ge_service.mode = VITAMIPS_GE_MODE;
+  ge_service.channel = VITAMIPS_GE_CHANNEL;
+  ge_service.command = VITAMIPS_GE_SUBMIT;
+  ge_service.handle = vitamips_arm_ge_handle;
+  ge_service.context = &ge;
+#endif
 #ifdef VITAMIPS_AUDIO_SAMPLE
   result = vitamips_vita_audio_init(&audio, &platform);
   if (result < 0) {
@@ -261,6 +314,10 @@ int main(void)
   result = vitamips_vita_transport_register(&transport, &ping_service);
   if (result >= 0)
     result = vitamips_vita_transport_register(&transport, &extra_service);
+#ifdef VITAMIPS_GE_SAMPLE
+  if (result >= 0)
+    result = vitamips_vita_transport_register(&transport, &ge_service);
+#endif
 #ifdef VITAMIPS_AUDIO_SAMPLE
   {
     uint32_t index;

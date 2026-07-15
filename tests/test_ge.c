@@ -3,12 +3,18 @@
 #include <string.h>
 
 #include <vitamips/ge.h>
+#include <vitamips/arm/services/ge.h>
+#include <vitamips/rpc_contract.h>
 
 #define CHECK(value) do { if (!(value)) return __LINE__; } while (0)
 
 typedef struct DrawCapture {
   uint32_t calls;
   VitaMipsGePrimitive primitive;
+  uint32_t *mapped;
+  uint32_t mapped_offset;
+  uint32_t mapped_size;
+  uint32_t invalidated;
 } DrawCapture;
 
 static int capture_draw(void *context, const VitaMipsGeState *state,
@@ -30,6 +36,24 @@ static int reject_draw(void *context, const VitaMipsGeState *state,
   return -1;
 }
 
+static void *map_offset(void *context, uint32_t offset, uint32_t size)
+{
+  DrawCapture *capture = context;
+  capture->mapped_offset = offset;
+  capture->mapped_size = size;
+  return capture->mapped;
+}
+
+static void invalidate(void *context, void *address, uint32_t size)
+{
+  DrawCapture *capture = context;
+  if (address != capture->mapped || size != capture->mapped_size) {
+    capture->invalidated = UINT32_MAX;
+    return;
+  }
+  capture->invalidated++;
+}
+
 int main(void)
 {
   static const uint32_t list[] = {
@@ -46,7 +70,10 @@ int main(void)
     0x10ff0000u, 0x13ffffffu, 0x01ffffffu
   };
   VitaMipsGeState state;
+  VitaMipsArmGeService service;
+  VitaMipsKermitRequest request;
   DrawCapture capture;
+  uint64_t response;
 
   memset(&capture, 0, sizeof(capture));
   vitamips_ge_state_init(&state);
@@ -81,6 +108,33 @@ int main(void)
   CHECK(vitamips_ge_decode(&state, list, 0u, 0, 0) ==
         VITAMIPS_GE_DECODE_INVALID);
 
-  puts("ok: PSP GE list state, stall, flow and draw events");
+  memset(&capture, 0, sizeof(capture));
+  memset(&service, 0, sizeof(service));
+  memset(&request, 0, sizeof(request));
+  capture.mapped = (uint32_t *)(uintptr_t)list;
+  service.map_offset = map_offset;
+  service.invalidate = invalidate;
+  service.draw = capture_draw;
+  service.backend_context = &capture;
+  request.command = VITAMIPS_GE_SUBMIT;
+  request.args[0] = vitamips_ge_submit_metadata(7u, 0x40000u);
+  request.args[1] = sizeof(list) / sizeof(list[0]);
+  CHECK(vitamips_arm_ge_handle(&service, &request, &response) == 0);
+  CHECK((int32_t)response == VITAMIPS_GE_DECODE_OK);
+  CHECK((uint32_t)(response >> 32) == 1u);
+  CHECK(capture.calls == 1u && capture.invalidated == 1u);
+  CHECK(capture.mapped_offset == 0x40000u &&
+        capture.mapped_size == sizeof(list));
+
+  request.args[0] = vitamips_ge_submit_metadata(8u,
+                                                VITAMIPS_CDRAM_SIZE - 4u);
+  request.args[1] = 2u;
+  CHECK(vitamips_arm_ge_handle(&service, &request, &response) == 0 &&
+        (int32_t)response == VITAMIPS_GE_DECODE_INVALID);
+  request.command = VITAMIPS_GE_SUBMIT + 1u;
+  CHECK(vitamips_arm_ge_handle(&service, &request, &response) == 0 &&
+        (int32_t)response == VITAMIPS_GE_DECODE_INVALID);
+
+  puts("ok: PSP GE list state, stall, service validation and draw events");
   return 0;
 }

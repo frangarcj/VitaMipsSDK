@@ -11,6 +11,13 @@
 #define VITAMIPS_GE_LIST_ARENA_ADDR  0x08040000u
 #define VITAMIPS_GE_LIST_ARENA_SIZE  0x00080000u
 
+#define VITAMIPS_GE_VTYPE_COLOR_8888   (7u << 2)
+#define VITAMIPS_GE_VTYPE_VERTEX_F32   (3u << 7)
+#define VITAMIPS_GE_VTYPE_TRANSFORM_2D (1u << 23)
+#define VITAMIPS_GE_VTYPE_BASIC_2D \
+  (VITAMIPS_GE_VTYPE_COLOR_8888 | VITAMIPS_GE_VTYPE_VERTEX_F32 | \
+   VITAMIPS_GE_VTYPE_TRANSFORM_2D)
+
 enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_NOP = 0x00,
   VITAMIPS_GE_CMD_VADDR = 0x01,
@@ -60,6 +67,13 @@ typedef struct VitaMipsGePrimitive {
   uint32_t vertex_type;
 } VitaMipsGePrimitive;
 
+typedef struct VitaMipsGeVertexBasic2D {
+  uint32_t color;
+  float x;
+  float y;
+  float z;
+} VitaMipsGeVertexBasic2D;
+
 typedef int (*VitaMipsGeDrawCallback)(void *context,
                                      const VitaMipsGeState *state,
                                      const VitaMipsGePrimitive *primitive);
@@ -80,5 +94,8 @@ static inline uint64_t vitamips_ge_submit_metadata(uint32_t sequence,
 {
   return ((uint64_t)sequence << 32) | list_offset;
 }
+
+_Static_assert(sizeof(VitaMipsGeVertexBasic2D) == 16,
+               "basic GE vertex layout");
 
 #endif

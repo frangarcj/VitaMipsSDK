@@ -1,0 +1,290 @@
+#include <pspge.h>
+
+#include <stdint.h>
+#include <string.h>
+
+#include <vitamips/ge.h>
+#include <vitamips/mips/runtime.h>
+#include <vitamips/rpc_contract.h>
+
+#define VITAMIPS_GE_MAX_QUEUES 8
+#define VITAMIPS_GE_MAX_CALLBACKS 8
+#define VITAMIPS_GE_ERROR_ARGUMENT ((int)0x80000107u)
+#define VITAMIPS_GE_ERROR_BUSY     ((int)0x80000021u)
+
+typedef struct VitaMipsMipsGeQueue {
+  const void *list;
+  void *stall;
+  int callback_id;
+  int id;
+  int state;
+  int submitted;
+} VitaMipsMipsGeQueue;
+
+static VitaMipsMipsGeQueue g_queues[VITAMIPS_GE_MAX_QUEUES];
+static PspGeCallbackData g_callbacks[VITAMIPS_GE_MAX_CALLBACKS];
+static uint32_t g_sequence;
+static int g_last_queue = -1;
+static int g_edram_translation;
+
+static volatile VitaMipsKermitRequest *const g_request =
+    (volatile VitaMipsKermitRequest *)VITAMIPS_REQUEST_BASE;
+
+static uint32_t physical_address(const void *address)
+{
+  return (uint32_t)(uintptr_t)address & 0x1fffffffu;
+}
+
+static int cdram_pointer(const void *address, uint32_t size, uint32_t *offset)
+{
+  return vitamips_mips_cdram_offset(physical_address(address), size, offset);
+}
+
+static void clear_request(void)
+{
+  volatile uint32_t *word = (volatile uint32_t *)g_request;
+  uint32_t index;
+  for (index = 0; index < sizeof(*g_request) / sizeof(*word); index++)
+    word[index] = 0;
+}
+
+static VitaMipsMipsGeQueue *find_queue(int id)
+{
+  int index;
+  for (index = 0; index < VITAMIPS_GE_MAX_QUEUES; index++)
+    if (g_queues[index].id == id)
+      return &g_queues[index];
+  return 0;
+}
+
+static void signal_finish(const VitaMipsMipsGeQueue *queue,
+                          uint32_t finish_id)
+{
+  PspGeCallbackData *callback;
+  if (queue->callback_id < 0 ||
+      queue->callback_id >= VITAMIPS_GE_MAX_CALLBACKS)
+    return;
+  callback = &g_callbacks[queue->callback_id];
+  if (callback->finish_func)
+    callback->finish_func((int)finish_id, callback->finish_arg);
+}
+
+static uint32_t find_finish_id(const uint32_t *words, uint32_t word_count)
+{
+  uint32_t index;
+  for (index = 0; index < word_count; index++)
+    if (words[index] >> 24 == VITAMIPS_GE_CMD_FINISH)
+      return words[index] & 0xffffu;
+  return 0;
+}
+
+static int submit_queue(VitaMipsMipsGeQueue *queue)
+{
+  uint32_t list_address;
+  uint32_t stall_address;
+  uint32_t offset;
+  uint32_t words;
+  uint64_t response;
+  int transport;
+  int result;
+
+  if (!queue)
+    return VITAMIPS_GE_ERROR_ARGUMENT;
+  if (queue->submitted)
+    return queue->state == PSP_GE_LIST_DONE ? 0 : queue->state;
+
+  list_address = physical_address(queue->list);
+  stall_address = physical_address(queue->stall);
+  if (!queue->stall) {
+    volatile const uint32_t *scan;
+    uint32_t list_offset;
+    uint32_t limit;
+    if (!cdram_pointer(queue->list, 4u, &list_offset))
+      return VITAMIPS_GE_ERROR_ARGUMENT;
+    limit = (VITAMIPS_CDRAM_SIZE - list_offset) / 4u;
+    if (limit > VITAMIPS_GE_MAX_LIST_WORDS)
+      limit = VITAMIPS_GE_MAX_LIST_WORDS;
+    scan = (volatile const uint32_t *)(uintptr_t)(list_address | 0xa0000000u);
+    for (words = 0; words < limit; words++)
+      if (scan[words] >> 24 == VITAMIPS_GE_CMD_END) {
+        words++;
+        break;
+      }
+    if (words == limit && scan[words - 1u] >> 24 != VITAMIPS_GE_CMD_END)
+      return VITAMIPS_GE_ERROR_ARGUMENT;
+  } else {
+    if (stall_address < list_address ||
+        ((stall_address - list_address) & 3u) != 0u)
+      return VITAMIPS_GE_ERROR_ARGUMENT;
+    words = (stall_address - list_address) / 4u;
+  }
+  if (words == 0u || words > VITAMIPS_GE_MAX_LIST_WORDS) {
+    queue->state = PSP_GE_LIST_STALL_REACHED;
+    return queue->state;
+  }
+
+  if (!cdram_pointer(queue->list, words * 4u, &offset))
+    return VITAMIPS_GE_ERROR_ARGUMENT;
+
+  __asm__ volatile("sync" ::: "memory");
+  clear_request();
+  g_request->args[0] = vitamips_ge_submit_metadata(++g_sequence, offset);
+  g_request->args[1] = words;
+  g_request->args[2] = (uint32_t)queue->id;
+  transport = vitamips_kermit_request(VITAMIPS_GE_MODE, VITAMIPS_GE_SUBMIT,
+                                      VITAMIPS_GE_CHANNEL, g_request,
+                                      &response);
+  if (transport != VITAMIPS_MIPS_OK) {
+    queue->state = PSP_GE_LIST_STALL_REACHED;
+    return -5;
+  }
+  result = (int32_t)response;
+  queue->state = result == VITAMIPS_GE_DECODE_OK ? PSP_GE_LIST_DONE :
+                 result == VITAMIPS_GE_DECODE_STALLED ?
+                 PSP_GE_LIST_STALL_REACHED : result;
+  if (result == VITAMIPS_GE_DECODE_OK) {
+    const uint32_t *wire =
+        (const uint32_t *)(uintptr_t)(list_address | 0xa0000000u);
+    queue->submitted = 1;
+    signal_finish(queue, find_finish_id(wire, words));
+  }
+  return result;
+}
+
+static int enqueue(const void *list, void *stall, int callback_id)
+{
+  int index;
+  if (!list)
+    return VITAMIPS_GE_ERROR_ARGUMENT;
+  for (index = 0; index < VITAMIPS_GE_MAX_QUEUES; index++) {
+    VitaMipsMipsGeQueue *queue = &g_queues[index];
+    if (queue->id == 0 || queue->state == PSP_GE_LIST_DONE ||
+        queue->state == PSP_GE_LIST_CANCEL_DONE) {
+      memset(queue, 0, sizeof(*queue));
+      queue->list = list;
+      queue->stall = stall;
+      queue->callback_id = callback_id;
+      queue->id = index + 1;
+      queue->state = PSP_GE_LIST_QUEUED;
+      g_last_queue = queue->id;
+      return queue->id;
+    }
+  }
+  return VITAMIPS_GE_ERROR_BUSY;
+}
+
+unsigned int sceGeEdramGetSize(void) { return 0x00200000u; }
+int sceGeEdramSetSize(int size)
+{
+  return size == 0x00200000 ? 0 : VITAMIPS_GE_ERROR_ARGUMENT;
+}
+void *sceGeEdramGetAddr(void) { return (void *)VITAMIPS_CDRAM_PSP_BASE; }
+
+int sceGeListEnQueue(const void *list, void *stall, int cbid,
+                     PspGeListArgs *arg)
+{
+  (void)arg;
+  return enqueue(list, stall, cbid);
+}
+
+int sceGeListEnQueueHead(const void *list, void *stall, int cbid,
+                         PspGeListArgs *arg)
+{
+  (void)arg;
+  return enqueue(list, stall, cbid);
+}
+
+int sceGeListUpdateStallAddr(int qid, void *stall)
+{
+  VitaMipsMipsGeQueue *queue = find_queue(qid);
+  if (!queue || !stall)
+    return VITAMIPS_GE_ERROR_ARGUMENT;
+  queue->stall = stall;
+  queue->state = PSP_GE_LIST_QUEUED;
+  queue->submitted = 0;
+  return 0;
+}
+
+int sceGeListSync(int qid, int sync_type)
+{
+  VitaMipsMipsGeQueue *queue = find_queue(qid);
+  int result;
+  if (!queue || (sync_type != 0 && sync_type != 1))
+    return VITAMIPS_GE_ERROR_ARGUMENT;
+  if (sync_type == 1)
+    return queue->state;
+  result = submit_queue(queue);
+  return result < 0 ? result : queue->state;
+}
+
+int sceGeDrawSync(int sync_type)
+{
+  int index;
+  int state = PSP_GE_LIST_DONE;
+  if (sync_type != 0 && sync_type != 1)
+    return VITAMIPS_GE_ERROR_ARGUMENT;
+  for (index = 0; index < VITAMIPS_GE_MAX_QUEUES; index++) {
+    VitaMipsMipsGeQueue *queue = &g_queues[index];
+    if (!queue->id || queue->state == PSP_GE_LIST_CANCEL_DONE)
+      continue;
+    if (sync_type == 0 && !queue->submitted) {
+      int result = submit_queue(queue);
+      if (result < 0)
+        return result;
+    }
+    if (queue->state != PSP_GE_LIST_DONE)
+      state = queue->state;
+  }
+  return state;
+}
+
+int sceGeListDeQueue(int qid)
+{
+  VitaMipsMipsGeQueue *queue = find_queue(qid);
+  if (!queue)
+    return VITAMIPS_GE_ERROR_ARGUMENT;
+  queue->state = PSP_GE_LIST_CANCEL_DONE;
+  queue->submitted = 1;
+  return 0;
+}
+
+int sceGeSetCallback(PspGeCallbackData *callback)
+{
+  int index;
+  if (!callback)
+    return VITAMIPS_GE_ERROR_ARGUMENT;
+  for (index = 0; index < VITAMIPS_GE_MAX_CALLBACKS; index++)
+    if (!g_callbacks[index].signal_func && !g_callbacks[index].finish_func) {
+      g_callbacks[index] = *callback;
+      return index;
+    }
+  return VITAMIPS_GE_ERROR_BUSY;
+}
+
+int sceGeUnsetCallback(int callback_id)
+{
+  if (callback_id < 0 || callback_id >= VITAMIPS_GE_MAX_CALLBACKS)
+    return VITAMIPS_GE_ERROR_ARGUMENT;
+  memset(&g_callbacks[callback_id], 0, sizeof(g_callbacks[callback_id]));
+  return 0;
+}
+
+int sceGeBreak(int mode, PspGeBreakParam *parameter)
+{
+  (void)parameter;
+  if (mode != 0 && mode != 1)
+    return VITAMIPS_GE_ERROR_ARGUMENT;
+  return g_last_queue < 0 ? 0 : g_last_queue;
+}
+
+int sceGeContinue(void) { return 0; }
+
+int sceGeEdramSetAddrTranslation(int width)
+{
+  int previous = g_edram_translation;
+  if (width != 0 && width != 512 && width != 1024 &&
+      width != 2048 && width != 4096)
+    return VITAMIPS_GE_ERROR_ARGUMENT;
+  g_edram_translation = width;
+  return previous;
+}

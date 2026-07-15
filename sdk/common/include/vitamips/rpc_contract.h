@@ -2,6 +2,7 @@
 #define VITAMIPS_RPC_CONTRACT_H
 
 #include <stdint.h>
+#include <vitamips/ge.h>
 #include <vitamips/rpc.h>
 
 #define VITAMIPS_CDRAM_PSP_BASE 0x08000000u
@@ -30,6 +31,7 @@ static inline int vitamips_command_supported(uint32_t command)
          command == VITAMIPS_RPC_DRAW_LIST ||
          command == VITAMIPS_RPC_AUDIO_PROBE ||
          command == VITAMIPS_RPC_ME_EXEC ||
+         command == VITAMIPS_GE_SUBMIT ||
          command == VITAMIPS_RPC_EXTRA_DRAW;
 }
 
@@ -37,6 +39,7 @@ static inline int vitamips_request_is_sequenced(uint32_t command)
 {
   return command == VITAMIPS_RPC_DRAW_GXM ||
          command == VITAMIPS_RPC_DRAW_LIST ||
+         command == VITAMIPS_GE_SUBMIT ||
          command == VITAMIPS_RPC_EXTRA_DRAW;
 }
 

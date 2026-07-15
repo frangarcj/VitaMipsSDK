@@ -116,10 +116,12 @@ $(ME_TARGET): test_me.c ../sdk/arm/src/services/me.c \
 		test_me.c ../sdk/arm/src/services/me.c -o $@
 
 $(GE_TARGET): test_ge.c ../sdk/common/src/ge.c \
-              ../sdk/common/include/vitamips/ge.h
+              ../sdk/arm/src/services/ge.c \
+              ../sdk/common/include/vitamips/ge.h \
+              ../sdk/arm/include/vitamips/arm/services/ge.h
 	@mkdir -p $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) \
-		test_ge.c ../sdk/common/src/ge.c -o $@
+	$(CC) $(CPPFLAGS) -I../sdk/arm/include $(CFLAGS) $(SANITIZERS) \
+		test_ge.c ../sdk/common/src/ge.c ../sdk/arm/src/services/ge.c -o $@
 
 test: $(TARGETS)
 	ASAN_OPTIONS=abort_on_error=1 $(RPC_TARGET)

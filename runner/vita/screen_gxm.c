@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <vitashark.h>
 
 /*
  * On-screen path that mirrors the ORIGINAL VitaMips launcher (scr_printf.c /
@@ -47,6 +48,12 @@ typedef struct ScreenGxm {
   SceGxmShaderPatcherId fragment_id;
   SceGxmVertexProgram *vertex_program;
   SceGxmFragmentProgram *fragment_program;
+  SceGxmShaderPatcherId ge_vertex_id;
+  SceGxmShaderPatcherId ge_fragment_id;
+  SceGxmVertexProgram *ge_vertex_program;
+  SceGxmFragmentProgram *ge_fragment_program;
+  SceGxmProgram *ge_vertex_gxp;
+  SceGxmProgram *ge_fragment_gxp;
   const SceGxmProgramParameter *color_parameter;
   SceUID vdm_uid;
   SceUID vertex_ring_uid;
@@ -60,12 +67,16 @@ typedef struct ScreenGxm {
   SceUID stencil_uid;
   SceUID vertex_uid;
   SceUID index_uid;
+  SceUID ge_vertex_uid;
   void *fragment_usse;
   void *patcher_vertex_usse;
   void *patcher_fragment_usse;
   uint32_t *framebuffer;
   Vertex *vertices; /* [0..2] background, [3..5] triangle */
   uint16_t *indices;
+  VitaMipsGeVertexBasic2D *ge_vertices;
+  int ge_initialized;
+  int shark_initialized;
 } ScreenGxm;
 
 static ScreenGxm g;
@@ -74,6 +85,16 @@ static int g_display_res;
 
 extern const SceGxmProgram _binary_shaders_clear_v_gxp_start;
 extern const SceGxmProgram _binary_shaders_clear_f_gxp_start;
+
+static const char ge_vertex_cg[] =
+    "void main(float3 aPosition, float4 aColor, "
+    "float4 out vPosition : POSITION, float4 out vColor : COLOR) { "
+    "vPosition = float4(aPosition.x * (1.0f / 240.0f) - 1.0f, "
+    "1.0f - aPosition.y * (1.0f / 136.0f), 0.0f, 1.0f); "
+    "vColor = aColor; }";
+
+static const char ge_fragment_cg[] =
+    "float4 main(float4 vColor : COLOR) : COLOR { return vColor; }";
 
 static void noop_display_callback(const void *data) { (void)data; }
 static void *host_alloc(void *u, SceSize s) { (void)u; return malloc(s); }
@@ -188,6 +209,7 @@ int screen_gxm_init(void) {
   g.patcher_vertex_usse_uid = g.patcher_fragment_usse_uid = -1;
   g.fb_uid = g.depth_uid = g.stencil_uid = -1;
   g.vertex_uid = g.index_uid = -1;
+  g.ge_vertex_uid = -1;
 
   memset(&init, 0, sizeof(init));
   init.displayQueueMaxPendingCount = 1;
@@ -349,6 +371,168 @@ int screen_gxm_init(void) {
   g.initialized = 1;
   g_last_stage = "init complete";
   return 0;
+}
+
+static SceGxmProgram *compile_ge_shader(const char *source, shark_type type)
+{
+  SceGxmProgram *compiled;
+  SceGxmProgram *copy;
+  uint32_t size = (uint32_t)strlen(source);
+  compiled = shark_compile_shader_extended(source, &size, type,
+                                            SHARK_OPT_SAFE, SHARK_DISABLE,
+                                            SHARK_DISABLE, SHARK_DISABLE);
+  if (!compiled || size == 0u)
+    return NULL;
+  copy = malloc(size);
+  if (copy)
+    memcpy(copy, compiled, size);
+  shark_clear_output();
+  if (!copy || sceGxmProgramCheck(copy) < 0) {
+    free(copy);
+    return NULL;
+  }
+  return copy;
+}
+
+int screen_gxm_ge_init(void)
+{
+  SceGxmVertexAttribute attributes[2];
+  SceGxmVertexStream stream;
+  const SceGxmProgramParameter *position;
+  const SceGxmProgramParameter *color;
+  int result;
+
+  if (!g.initialized || !g.patcher)
+    return -1;
+  if (g.ge_initialized)
+    return 0;
+  g_last_stage = "vitaShaRK init";
+  result = shark_init(NULL);
+  if (result < 0)
+    result = shark_init("ur0:data/external/libshacccg.suprx");
+  if (result < 0)
+    return result;
+  g.shark_initialized = 1;
+
+  g_last_stage = "compile GE vertex Cg";
+  g.ge_vertex_gxp = compile_ge_shader(ge_vertex_cg, SHARK_VERTEX_SHADER);
+  g_last_stage = "compile GE fragment Cg";
+  g.ge_fragment_gxp = compile_ge_shader(ge_fragment_cg,
+                                        SHARK_FRAGMENT_SHADER);
+  if (!g.ge_vertex_gxp || !g.ge_fragment_gxp)
+    return -1;
+  g_last_stage = "register GE vertex GXP";
+  if ((result = sceGxmShaderPatcherRegisterProgram(
+           g.patcher, g.ge_vertex_gxp, &g.ge_vertex_id)) < 0)
+    return result;
+  g_last_stage = "register GE fragment GXP";
+  if ((result = sceGxmShaderPatcherRegisterProgram(
+           g.patcher, g.ge_fragment_gxp, &g.ge_fragment_id)) < 0)
+    return result;
+
+  position = sceGxmProgramFindParameterByName(g.ge_vertex_gxp, "aPosition");
+  color = sceGxmProgramFindParameterByName(g.ge_vertex_gxp, "aColor");
+  if (!position || !color)
+    return -1;
+  memset(attributes, 0, sizeof(attributes));
+  attributes[0].streamIndex = 0;
+  attributes[0].offset = offsetof(VitaMipsGeVertexBasic2D, x);
+  attributes[0].format = SCE_GXM_ATTRIBUTE_FORMAT_F32;
+  attributes[0].componentCount = 3;
+  attributes[0].regIndex = sceGxmProgramParameterGetResourceIndex(position);
+  attributes[1].streamIndex = 0;
+  attributes[1].offset = offsetof(VitaMipsGeVertexBasic2D, color);
+  attributes[1].format = SCE_GXM_ATTRIBUTE_FORMAT_U8N;
+  attributes[1].componentCount = 4;
+  attributes[1].regIndex = sceGxmProgramParameterGetResourceIndex(color);
+  memset(&stream, 0, sizeof(stream));
+  stream.stride = sizeof(VitaMipsGeVertexBasic2D);
+  stream.indexSource = SCE_GXM_INDEX_SOURCE_INDEX_16BIT;
+
+  g_last_stage = "create GE vertex program";
+  if ((result = sceGxmShaderPatcherCreateVertexProgram(
+           g.patcher, g.ge_vertex_id, attributes, 2, &stream, 1,
+           &g.ge_vertex_program)) < 0)
+    return result;
+  g_last_stage = "create GE fragment program";
+  if ((result = sceGxmShaderPatcherCreateFragmentProgram(
+           g.patcher, g.ge_fragment_id, SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
+           SCE_GXM_MULTISAMPLE_NONE, NULL, g.ge_vertex_gxp,
+           &g.ge_fragment_program)) < 0)
+    return result;
+  g.ge_vertices = mapped_alloc(
+      MAX_MIPS_VERTS * sizeof(VitaMipsGeVertexBasic2D),
+      SCE_GXM_MEMORY_ATTRIB_READ, &g.ge_vertex_uid);
+  if (!g.ge_vertices)
+    return -1;
+  g.ge_initialized = 1;
+  g_last_stage = "GE dynamic shader ready";
+  return 0;
+}
+
+int screen_gxm_draw_ge(const VitaMipsGeVertexBasic2D *vertices,
+                       uint32_t vertex_count, uint32_t vertex_type,
+                       uint32_t primitive_type)
+{
+  SceDisplayFrameBuf fb;
+  float background[4] = {0.03f, 0.04f, 0.08f, 1.0f};
+  void *uniforms;
+  uint32_t index;
+  int result;
+
+  if (!g.ge_initialized || !vertices || vertex_count == 0u ||
+      vertex_count > MAX_MIPS_VERTS || vertex_count % 3u != 0u ||
+      vertex_type != VITAMIPS_GE_VTYPE_BASIC_2D || primitive_type != 3u)
+    return -1;
+  memcpy(g.ge_vertices, vertices,
+         vertex_count * sizeof(VitaMipsGeVertexBasic2D));
+  for (index = 0; index < vertex_count; index++)
+    g.indices[index] = (uint16_t)index;
+
+  g_last_stage = "GE beginScene";
+  if ((result = sceGxmBeginScene(g.context, 0, g.target, NULL, NULL, NULL,
+                                 &g.surface, &g.depth_surface)) < 0)
+    return result;
+  sceGxmSetFrontDepthFunc(g.context, SCE_GXM_DEPTH_FUNC_ALWAYS);
+  sceGxmSetBackDepthFunc(g.context, SCE_GXM_DEPTH_FUNC_ALWAYS);
+  sceGxmSetFrontDepthWriteEnable(g.context, SCE_GXM_DEPTH_WRITE_DISABLED);
+  sceGxmSetBackDepthWriteEnable(g.context, SCE_GXM_DEPTH_WRITE_DISABLED);
+
+  /* Clear with the established shader, then switch to the dynamically
+     compiled GE state key for the real PSP primitive. */
+  sceGxmSetVertexProgram(g.context, g.vertex_program);
+  sceGxmSetFragmentProgram(g.context, g.fragment_program);
+  sceGxmSetVertexStream(g.context, 0, g.vertices);
+  if ((result = sceGxmReserveFragmentDefaultUniformBuffer(g.context,
+                                                           &uniforms)) < 0)
+    return result;
+  sceGxmSetUniformDataF(uniforms, g.color_parameter, 0, 4, background);
+  if ((result = sceGxmDraw(g.context, SCE_GXM_PRIMITIVE_TRIANGLES,
+                           SCE_GXM_INDEX_FORMAT_U16, g.indices, 3)) < 0)
+    return result;
+
+  sceGxmSetVertexProgram(g.context, g.ge_vertex_program);
+  sceGxmSetFragmentProgram(g.context, g.ge_fragment_program);
+  sceGxmSetVertexStream(g.context, 0, g.ge_vertices);
+  g_last_stage = "GE draw triangles";
+  if ((result = sceGxmDraw(g.context, SCE_GXM_PRIMITIVE_TRIANGLES,
+                           SCE_GXM_INDEX_FORMAT_U16, g.indices,
+                           vertex_count)) < 0)
+    return result;
+  if ((result = sceGxmEndScene(g.context, NULL, NULL)) < 0)
+    return result;
+  sceGxmFinish(g.context);
+
+  memset(&fb, 0, sizeof(fb));
+  fb.size = sizeof(fb);
+  fb.base = g.framebuffer;
+  fb.pitch = FB_STRIDE;
+  fb.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
+  fb.width = FB_WIDTH;
+  fb.height = FB_HEIGHT;
+  g_display_res = sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
+  g_last_stage = "GE present complete";
+  return g_display_res;
 }
 
 int screen_gxm_present(uint32_t rgba) {
@@ -575,6 +759,15 @@ void screen_gxm_fini(void) {
   if (!g.initialized)
     return;
   sceGxmFinish(g.context);
+  if (g.ge_fragment_program)
+    sceGxmShaderPatcherReleaseFragmentProgram(g.patcher,
+                                              g.ge_fragment_program);
+  if (g.ge_vertex_program)
+    sceGxmShaderPatcherReleaseVertexProgram(g.patcher, g.ge_vertex_program);
+  if (g.ge_fragment_gxp)
+    sceGxmShaderPatcherUnregisterProgram(g.patcher, g.ge_fragment_id);
+  if (g.ge_vertex_gxp)
+    sceGxmShaderPatcherUnregisterProgram(g.patcher, g.ge_vertex_id);
   sceGxmShaderPatcherReleaseFragmentProgram(g.patcher, g.fragment_program);
   sceGxmShaderPatcherReleaseVertexProgram(g.patcher, g.vertex_program);
   sceGxmShaderPatcherUnregisterProgram(g.patcher, g.fragment_id);
@@ -593,6 +786,7 @@ void screen_gxm_fini(void) {
   mapped_free(g.patcher_uid);
   mapped_free(g.index_uid);
   mapped_free(g.vertex_uid);
+  mapped_free(g.ge_vertex_uid);
   mapped_free(g.fb_uid);
   mapped_free(g.stencil_uid);
   mapped_free(g.depth_uid);
@@ -607,6 +801,10 @@ void screen_gxm_fini(void) {
   mapped_free(g.vertex_ring_uid);
   mapped_free(g.vdm_uid);
   free(g.context_host);
+  free(g.ge_fragment_gxp);
+  free(g.ge_vertex_gxp);
+  if (g.shark_initialized)
+    shark_end();
   sceGxmTerminate();
   memset(&g, 0, sizeof(g));
 }

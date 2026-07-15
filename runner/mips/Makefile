@@ -54,6 +54,10 @@ else ifeq ($(SAMPLE),14-audio-audible)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/14-audio-audible/main.c
 PSPCOMPAT_LIBS = -lvitamips_pspcompat
 SAMPLE_LIBS = -lm
+else ifeq ($(SAMPLE),15-gu-triangle)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/15-gu-triangle/main.c
+PSPCOMPAT_LIBS = -lvitamips_pspcompat
+SAMPLE_LIBS = -lpspgu
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else
@@ -64,8 +68,8 @@ CFLAGS = -Os -G0 -Wall -fno-pic -ffunction-sections -fdata-sections \
 	-I$(SDK_ROOT)/sdk/common/include -I$(SDK_ROOT)/sdk/mips/include \
 	$(SAMPLE_DEFINES)
 ASFLAGS = $(CFLAGS)
-LIBS = -L$(SDK_ROOT)/build/mips $(PSPCOMPAT_LIBS) \
-	-lvitamips_mips $(SAMPLE_LIBS) -lc -lgcc
+LIBS = -L$(SDK_ROOT)/build/mips $(SAMPLE_LIBS) $(PSPCOMPAT_LIBS) \
+	-lvitamips_mips -lc -lgcc
 LDFLAGS = -nostdlib -Wl,--gc-sections \
 	-T $(SDK_ROOT)/sdk/mips/crt/linker.x
 

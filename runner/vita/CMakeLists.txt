@@ -64,6 +64,8 @@ add_executable(VitaMipsRunner
   ${SDK_ROOT}/sdk/arm/src/services/audio.c
   ${SDK_ROOT}/sdk/arm/src/audio_queue.c
   ${SDK_ROOT}/sdk/arm/src/services/me.c
+  ${SDK_ROOT}/sdk/arm/src/services/ge.c
+  ${SDK_ROOT}/sdk/common/src/ge.c
   ${SDK_ROOT}/sdk/arm/vita/src/platform.c
   ${SDK_ROOT}/sdk/arm/vita/src/controller.c
   ${SDK_ROOT}/sdk/arm/vita/src/transport.c
@@ -89,6 +91,10 @@ if(VITAMIPS_SAMPLE STREQUAL "11-wavegen" OR
   target_compile_definitions(VitaMipsRunner PRIVATE
     VITAMIPS_AUDIO_SAMPLE=1)
 endif()
+if(VITAMIPS_SAMPLE STREQUAL "15-gu-triangle")
+  target_compile_definitions(VitaMipsRunner PRIVATE
+    VITAMIPS_GE_SAMPLE=1)
+endif()
 
 target_link_libraries(VitaMipsRunner
   SceCompat_stub
@@ -98,6 +104,16 @@ target_link_libraries(VitaMipsRunner
   SceRtc_stub
   SceAudio_stub
   m)
+
+if(VITAMIPS_SAMPLE STREQUAL "15-gu-triangle")
+  target_link_libraries(VitaMipsRunner
+    vitashark
+    SceShaccCgExt
+    taihen_stub
+    SceShaccCg_stub
+    SceKernelModulemgr_stub
+    SceLibKernel_stub)
+endif()
 
 vita_create_self(eboot.bin VitaMipsRunner UNSAFE)
 vita_create_vpk(VitaMips.vpk ${VITA_TITLEID} eboot.bin
