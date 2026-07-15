@@ -1,4 +1,5 @@
 #include <psp2/audioout.h>
+#include <psp2/kernel/clib.h>
 #include <psp2/kernel/threadmgr.h>
 
 #include <stdlib.h>
@@ -42,8 +43,10 @@ static int audio_output(void *context, const int16_t *pcm, uint32_t frames,
 {
   VitaMipsVitaAudio *audio = backend(context);
   int result = sceKernelWaitSema(audio->free_slots, 1, 0);
-  if (result < 0)
+  if (result < 0) {
+    audio->producer_errors++;
     return result;
+  }
   result = lock_queue(audio);
   if (result >= 0) {
     result = vitamips_audio_queue_push(&audio->queue, pcm, frames, volume,
@@ -51,11 +54,17 @@ static int audio_output(void *context, const int16_t *pcm, uint32_t frames,
     unlock_queue(audio);
   }
   if (result < 0) {
+    audio->producer_errors++;
     sceKernelSignalSema(audio->free_slots, 1);
     return result;
   }
+  audio->queued_entries++;
+  audio->queued_frames += frames;
   /* This is the result returned by Sony's 0x3E4 receiver. */
-  return sceKernelSignalSema(audio->queued, 1);
+  result = sceKernelSignalSema(audio->queued, 1);
+  if (result < 0)
+    audio->producer_errors++;
+  return result;
 }
 
 static int16_t scale_sample(int64_t sample, uint32_t volume)
@@ -68,6 +77,29 @@ static int16_t scale_sample(int64_t sample, uint32_t volume)
   return (int16_t)scaled;
 }
 
+static int output_native_block(VitaMipsVitaAudio *audio)
+{
+  uint64_t now = (uint64_t)sceKernelGetSystemTimeWide();
+  if (!audio->next_output_time ||
+      now > audio->next_output_time + 100000u) {
+    audio->next_output_time = now;
+    audio->output_time_remainder = 0;
+  }
+  if (now < audio->next_output_time) {
+    SceUInt wait = (SceUInt)(audio->next_output_time - now);
+    audio->pace_wait_us += wait;
+    if (sceKernelDelayThread(wait) < 0)
+      audio->pace_errors++;
+  }
+  audio->output_time_remainder +=
+      VITAMIPS_VITA_AUDIO_FRAMES * 1000000u;
+  audio->next_output_time +=
+      audio->output_time_remainder / VITAMIPS_VITA_AUDIO_FREQUENCY;
+  audio->output_time_remainder %= VITAMIPS_VITA_AUDIO_FREQUENCY;
+  audio->native_blocks++;
+  return sceAudioOutOutput(audio->port, audio->output);
+}
+
 static int emit_frame(VitaMipsVitaAudio *audio, int64_t left, int64_t right,
                       uint32_t volume)
 {
@@ -78,7 +110,7 @@ static int emit_frame(VitaMipsVitaAudio *audio, int64_t left, int64_t right,
   if (audio->output_fill < VITAMIPS_VITA_AUDIO_FRAMES)
     return 0;
   audio->output_fill = 0;
-  return sceAudioOutOutput(audio->port, audio->output);
+  return output_native_block(audio);
 }
 
 static int flush_output(VitaMipsVitaAudio *audio)
@@ -89,7 +121,7 @@ static int flush_output(VitaMipsVitaAudio *audio)
          (VITAMIPS_VITA_AUDIO_FRAMES - audio->output_fill) *
              VITAMIPS_AUDIO_FRAME_BYTES);
   audio->output_fill = 0;
-  return sceAudioOutOutput(audio->port, audio->output);
+  return output_native_block(audio);
 }
 
 static int process_entry(VitaMipsVitaAudio *audio,
@@ -130,8 +162,10 @@ static int audio_thread(SceSize argument_size, void *argument)
   for (;;) {
     const VitaMipsAudioQueueEntry *entry;
     int result = sceKernelWaitSema(audio->queued, 1, 0);
-    if (result < 0)
+    if (result < 0) {
+      audio->consumer_errors++;
       break;
+    }
     if (lock_queue(audio) < 0)
       break;
     entry = vitamips_audio_queue_front(&audio->queue);
@@ -143,7 +177,9 @@ static int audio_thread(SceSize argument_size, void *argument)
       continue;
     }
     unlock_queue(audio);
-    process_entry(audio, entry);
+    result = process_entry(audio, entry);
+    if (result < 0)
+      audio->consumer_errors++;
     if (lock_queue(audio) < 0)
       break;
     vitamips_audio_queue_pop(&audio->queue);
@@ -254,6 +290,14 @@ void vitamips_vita_audio_finish(VitaMipsVitaAudio *audio)
     sceKernelSignalSema(audio->queued, 1);
   if (audio->thread >= 0)
     sceKernelWaitThreadEnd(audio->thread, 0, 0);
+  sceClibPrintf("[VitaMips] audio native: queued=%u/%llu blocks=%u "
+                "wait_us=%llu errors=%u/%u/%u\n",
+                audio->queued_entries,
+                (unsigned long long)audio->queued_frames,
+                audio->native_blocks,
+                (unsigned long long)audio->pace_wait_us,
+                audio->pace_errors, audio->producer_errors,
+                audio->consumer_errors);
   delete_objects(audio);
   if (audio->port >= 0) {
     sceAudioOutOutput(audio->port, 0);

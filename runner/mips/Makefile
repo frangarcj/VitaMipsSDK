@@ -50,6 +50,10 @@ else ifeq ($(SAMPLE),13-audiolib)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/13-audiolib/main.c
 PSPCOMPAT_LIBS = -lvitamips_pspcompat
 SAMPLE_LIBS = -lm
+else ifeq ($(SAMPLE),14-audio-audible)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/14-audio-audible/main.c
+PSPCOMPAT_LIBS = -lvitamips_pspcompat
+SAMPLE_LIBS = -lm
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else

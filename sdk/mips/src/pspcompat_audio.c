@@ -10,8 +10,7 @@
 #include <vitamips/mips/audio.h>
 #include <vitamips/mips/module.h>
 
-#define VITAMIPS_MIX_FRAMES 64u
-#define VITAMIPS_MIX_DELAY_US 1451u
+#define VITAMIPS_MIX_MAX_FRAMES 1024u
 
 typedef struct VitaMipsPspAudioChannel {
   int16_t *buffer;
@@ -36,6 +35,13 @@ static VitaMipsPspAudioChannel g_channels[PSP_AUDIO_CHANNEL_MAX];
 static VitaMipsPspSrcChannel g_src;
 static SceUID g_mixer_thread = -1;
 static volatile int g_mixer_terminate;
+static uint32_t g_mixer_errors;
+static int g_mixer_last_error;
+static uint32_t g_mixer_last_frames;
+
+uint32_t vitamips_audio_mixer_error_count(void) { return g_mixer_errors; }
+int vitamips_audio_mixer_last_error(void) { return g_mixer_last_error; }
+uint32_t vitamips_audio_mixer_last_frames(void) { return g_mixer_last_frames; }
 
 static int audio_error(uint32_t error)
 {
@@ -65,22 +71,30 @@ static int16_t clamp_sample(int32_t sample)
 
 static int mixer_thread(SceSize argument_size, void *argument)
 {
-  static int16_t output[VITAMIPS_MIX_FRAMES * 2u]
+  static int16_t output[VITAMIPS_MIX_MAX_FRAMES * 2u]
       __attribute__((aligned(64)));
   (void)argument_size;
   (void)argument;
   while (!g_mixer_terminate) {
     uint32_t frame;
+    uint32_t mix_frames = VITAMIPS_MIX_MAX_FRAMES;
     int active = 0;
     int result;
     int channel;
-    for (channel = 0; channel < PSP_AUDIO_CHANNEL_MAX; channel++)
-      active |= g_channels[channel].pending;
+    for (channel = 0; channel < PSP_AUDIO_CHANNEL_MAX; channel++) {
+      VitaMipsPspAudioChannel *state = &g_channels[channel];
+      if (state->pending) {
+        uint32_t remaining = state->frames - state->offset;
+        active = 1;
+        if (remaining < mix_frames)
+          mix_frames = remaining;
+      }
+    }
     if (!active) {
       sceKernelSleepThread();
       continue;
     }
-    for (frame = 0; frame < VITAMIPS_MIX_FRAMES; frame++) {
+    for (frame = 0; frame < mix_frames; frame++) {
       int32_t left = 0;
       int32_t right = 0;
       for (channel = 0; channel < PSP_AUDIO_CHANNEL_MAX; channel++) {
@@ -96,13 +110,18 @@ static int mixer_thread(SceSize argument_size, void *argument)
       output[frame * 2u] = clamp_sample(left);
       output[frame * 2u + 1u] = clamp_sample(right);
     }
-    result = vitamips_audio_output(output, VITAMIPS_MIX_FRAMES, 2u,
+    result = vitamips_audio_output(output, mix_frames, 2u,
                                    PSP_AUDIO_VOLUME_MAX, 44100u);
+    if (result < 0) {
+      g_mixer_errors++;
+      g_mixer_last_error = result;
+      g_mixer_last_frames = mix_frames;
+    }
     for (channel = 0; channel < PSP_AUDIO_CHANNEL_MAX; channel++) {
       VitaMipsPspAudioChannel *state = &g_channels[channel];
       if (!state->pending)
         continue;
-      state->offset += VITAMIPS_MIX_FRAMES;
+      state->offset += mix_frames;
       if (result < 0 || state->offset >= state->frames) {
         SceUID waiter = state->waiter;
         state->result = result;
@@ -112,8 +131,10 @@ static int mixer_thread(SceSize argument_size, void *argument)
           sceKernelWakeupThread(waiter);
       }
     }
+    /* ARM owns physical pacing. This short wait is only a cooperative window
+       for lower-priority application threads between logical blocks. */
     if (!g_mixer_terminate)
-      sceKernelDelayThread(VITAMIPS_MIX_DELAY_US);
+      sceKernelDelayThread(1000);
   }
   return 0;
 }
@@ -124,8 +145,11 @@ static int audio_module_start(void *context)
   memset(g_channels, 0, sizeof(g_channels));
   memset(&g_src, 0, sizeof(g_src));
   g_mixer_terminate = 0;
+  g_mixer_errors = 0;
+  g_mixer_last_error = 0;
+  g_mixer_last_frames = 0;
   g_mixer_thread = sceKernelCreateThread("VitaMipsAudioMixer", mixer_thread,
-                                         0x10, 0x4000,
+                                         0x14, 0x4000,
                                          PSP_THREAD_ATTR_USER, 0);
   if (g_mixer_thread < 0)
     return g_mixer_thread;

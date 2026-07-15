@@ -29,7 +29,7 @@ if [ "$#" -gt 1 ]; then
   exit 2
 fi
 case "$SAMPLE" in
-  triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller|06-display-vblank|07-vita-native-display|08-msfs|09-kermit-basic|10-upstream-interrupt|11-wavegen|12-threadman|13-audiolib) ;;
+  triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller|06-display-vblank|07-vita-native-display|08-msfs|09-kermit-basic|10-upstream-interrupt|11-wavegen|12-threadman|13-audiolib|14-audio-audible) ;;
   *)
     echo "Unknown sample '$SAMPLE'; pass a sample name, not a VPK path." >&2
     exit 2
@@ -180,6 +180,9 @@ case "$SAMPLE" in
     ;;
   13-audiolib)
     EXPECTED='\[MIPS\] src=.* PASS'
+    ;;
+  14-audio-audible)
+    EXPECTED='\[MIPS\] callbacks=.* audible audio PASS'
     ;;
   *)
     EXPECTED=

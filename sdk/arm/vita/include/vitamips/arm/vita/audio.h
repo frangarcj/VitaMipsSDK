@@ -20,6 +20,15 @@ typedef struct VitaMipsVitaAudio {
   uint64_t source_phase;
   uint32_t source_frequency;
   uint32_t output_fill;
+  uint64_t next_output_time;
+  uint64_t pace_wait_us;
+  uint32_t output_time_remainder;
+  uint32_t native_blocks;
+  uint32_t pace_errors;
+  uint32_t queued_entries;
+  uint64_t queued_frames;
+  uint32_t producer_errors;
+  uint32_t consumer_errors;
   int16_t output[64u * 2u] __attribute__((aligned(64)));
   VitaMipsArmAudioService service;
 } VitaMipsVitaAudio;
