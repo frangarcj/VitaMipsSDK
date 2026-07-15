@@ -1,14 +1,26 @@
 #ifndef VITAMIPS_ARM_VITA_AUDIO_H
 #define VITAMIPS_ARM_VITA_AUDIO_H
 
+#include <psp2/kernel/threadmgr.h>
+
+#include <vitamips/arm/audio_queue.h>
 #include <vitamips/arm/services/audio.h>
 #include <vitamips/arm/vita/platform.h>
 
 typedef struct VitaMipsVitaAudio {
   VitaMipsVitaPlatform *platform;
   int port;
-  uint32_t frames;
-  uint32_t frequency;
+  SceUID thread;
+  SceUID queued;
+  SceUID free_slots;
+  SceUID mutex;
+  volatile int running;
+  int16_t *storage;
+  VitaMipsAudioQueue queue;
+  uint64_t source_phase;
+  uint32_t source_frequency;
+  uint32_t output_fill;
+  int16_t output[64u * 2u] __attribute__((aligned(64)));
   VitaMipsArmAudioService service;
 } VitaMipsVitaAudio;
 
