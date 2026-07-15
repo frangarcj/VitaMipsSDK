@@ -52,6 +52,42 @@ add texture/CLUT mode, alpha test, fog, lighting and other state that genuinely
 changes shader code. Blend, depth, stencil, cull and scissor remain native GXM
 state where possible and must not cause shader variants unnecessarily.
 
+## Raster state reversed for phase 8.2
+
+The command values and GU-side encodings below were checked against the MIPS
+disassembly of the installed PSPSDK `libpspgu.a`; UOFW names are useful as an
+index, but are not treated as the sole source of truth.
+
+| GU operation | GE command(s) | Encoding/lowering |
+| --- | --- | --- |
+| region | `0x15`, `0x16` | inclusive `(x,y)`, 10 bits each |
+| viewport | `0x42..0x47` | IEEE-754 value with the low byte omitted |
+| offset | `0x4c`, `0x4d` | 12.4 fixed point |
+| cull | `0x1d`, `0x9b` | enable plus face direction; native GXM cull |
+| scissor | `0xd4`, `0xd5` | inclusive `(x,y)`, intersected with region |
+| depth | `0x23`, `0xd6`, `0xd7`, `0xde`, `0xe7` | enable, range, function and inverted write mask |
+| clear | `0xd3` around `PRIM` | flags in bits 8..10 plus a two-vertex sprite |
+
+`sceGuClear` is not a hardware clear packet: PSPSDK enables `CMODE`, emits a
+sprite with vertex type `0x0080011c`, and disables `CMODE` again. The decoder
+therefore exposes clear as an ordinary draw event carrying the active clear
+flags. The Vita backend derives the clear rectangle from the emitted vertices
+(including the bands emitted by GU's fast-clear form) and lowers it to GXM
+triangles, selecting color, depth and stencil writes independently. The
+stencil reference is the alpha byte of the clear color, matching the packed
+clear vertex emitted by GU for the currently supported RGBA8888 path.
+
+The GE register file belongs to the service and persists between display
+lists. Starting a list resets only execution-local state (`FINISH`, `END`, word
+and primitive counters); it does not reset viewport, cull or depth registers.
+This is covered by host regressions.
+
+PSP coordinates used by region and scissor are scaled exactly 2x for the
+960x544 GXM surface. Transformed 2D vertices keep their PSP screen-coordinate
+semantics in the shader. Viewport registers are decoded and the GXM mapping for
+untransformed vertices is present, but accepting 3D vertex formats remains
+phase 8.3.
+
 ## Fidelity rules
 
 - Unknown or malformed flow-control commands fail the list; they are never
@@ -80,3 +116,8 @@ vertices), GXM presented one triangle and `sceGuSync` returned
 `PSP_GE_LIST_DONE`. The transport completed two requests with two responses,
 zero timeouts and seven observed Kermit interrupts. `deploy.sh
 15-gu-triangle` gates this trace on `GU list bytes=... PASS`.
+
+Phase 8.2 builds offline as a real PSPSDK GU sample and is covered by the host
+decoder/service suite. Hardware validation of its clear, clipped triangle,
+culling and depth behavior is deliberately pending; no Vita deployment was
+available while this step was implemented.

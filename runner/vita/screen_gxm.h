@@ -34,7 +34,13 @@ int screen_gxm_ge_init(void);
    RGBA8888 + float xyz + GU_TRANSFORM_2D. */
 int screen_gxm_draw_ge(const VitaMipsGeVertexBasic2D *vertices,
                        uint32_t vertex_count, uint32_t vertex_type,
-                       uint32_t primitive_type);
+                       uint32_t primitive_type,
+                       const VitaMipsGeRasterState *raster);
+
+/* Execute PSPSDK's CMODE + sprite clear envelope. */
+int screen_gxm_clear_ge(const VitaMipsGeVertexClear2D *vertices,
+                        uint32_t vertex_count,
+                        const VitaMipsGeRasterState *raster);
 
 int screen_gxm_blit_psp(const void *pixels, uint32_t stride,
                         uint32_t pixel_format);

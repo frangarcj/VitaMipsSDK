@@ -82,10 +82,30 @@ static int ge_draw(void *context, const VitaMipsGeState *state,
   VitaMipsGeVertexBasic2D *vertices;
   uint32_t size;
   int result;
-  (void)state;
-  if (!primitive || primitive->vertex_type != VITAMIPS_GE_VTYPE_BASIC_2D ||
+  if (!state || !primitive ||
       primitive->count == 0u || primitive->count > 96u ||
       primitive->count > UINT32_MAX / sizeof(*vertices))
+    return -1;
+  if (state->raster.clear_enabled) {
+    VitaMipsGeVertexClear2D *clear_vertices;
+    if (primitive->vertex_type != VITAMIPS_GE_VTYPE_CLEAR_2D ||
+        primitive->type != 6u ||
+        primitive->count > UINT32_MAX / sizeof(*clear_vertices))
+      return -1;
+    size = primitive->count * (uint32_t)sizeof(*clear_vertices);
+    clear_vertices = vitamips_vita_map_mips(
+        backend->platform, primitive->vertex_address, size);
+    if (!clear_vertices)
+      return -1;
+    vitamips_vita_cache_invalidate(clear_vertices, size);
+    result = screen_gxm_clear_ge(clear_vertices, primitive->count,
+                                 &state->raster);
+    sceClibPrintf("[VitaMips] GE clear: flags=%u count=%u result=%d "
+                  "stage=%s\n", state->raster.clear_flags,
+                  primitive->count, result, screen_gxm_last_stage());
+    return result;
+  }
+  if (primitive->vertex_type != VITAMIPS_GE_VTYPE_BASIC_2D)
     return -1;
   size = primitive->count * (uint32_t)sizeof(*vertices);
   vertices = vitamips_vita_map_mips(backend->platform,
@@ -94,7 +114,8 @@ static int ge_draw(void *context, const VitaMipsGeState *state,
     return -1;
   vitamips_vita_cache_invalidate(vertices, size);
   result = screen_gxm_draw_ge(vertices, primitive->count,
-                              primitive->vertex_type, primitive->type);
+                              primitive->vertex_type, primitive->type,
+                              &state->raster);
   sceClibPrintf("[VitaMips] GE draw: count=%u type=%u result=%d stage=%s\n",
                 primitive->count, primitive->type, result,
                 screen_gxm_last_stage());

@@ -52,6 +52,7 @@ typedef struct ScreenGxm {
   SceGxmShaderPatcherId ge_fragment_id;
   SceGxmVertexProgram *ge_vertex_program;
   SceGxmFragmentProgram *ge_fragment_program;
+  SceGxmFragmentProgram *ge_fragment_no_color_program;
   SceGxmProgram *ge_vertex_gxp;
   SceGxmProgram *ge_fragment_gxp;
   const SceGxmProgramParameter *color_parameter;
@@ -90,7 +91,8 @@ static const char ge_vertex_cg[] =
     "void main(float3 aPosition, float4 aColor, "
     "float4 out vPosition : POSITION, float4 out vColor : COLOR) { "
     "vPosition = float4(aPosition.x * (1.0f / 240.0f) - 1.0f, "
-    "1.0f - aPosition.y * (1.0f / 136.0f), 0.0f, 1.0f); "
+    "1.0f - aPosition.y * (1.0f / 136.0f), "
+    "aPosition.z * (2.0f / 65535.0f) - 1.0f, 1.0f); "
     "vColor = aColor; }";
 
 static const char ge_fragment_cg[] =
@@ -398,6 +400,7 @@ int screen_gxm_ge_init(void)
 {
   SceGxmVertexAttribute attributes[2];
   SceGxmVertexStream stream;
+  SceGxmBlendInfo no_color_blend;
   const SceGxmProgramParameter *position;
   const SceGxmProgramParameter *color;
   int result;
@@ -460,6 +463,18 @@ int screen_gxm_ge_init(void)
            SCE_GXM_MULTISAMPLE_NONE, NULL, g.ge_vertex_gxp,
            &g.ge_fragment_program)) < 0)
     return result;
+  memset(&no_color_blend, 0, sizeof(no_color_blend));
+  no_color_blend.colorMask = SCE_GXM_COLOR_MASK_NONE;
+  no_color_blend.colorFunc = SCE_GXM_BLEND_FUNC_ADD;
+  no_color_blend.alphaFunc = SCE_GXM_BLEND_FUNC_ADD;
+  no_color_blend.colorSrc = SCE_GXM_BLEND_FACTOR_ONE;
+  no_color_blend.alphaSrc = SCE_GXM_BLEND_FACTOR_ONE;
+  g_last_stage = "create GE no-color fragment program";
+  if ((result = sceGxmShaderPatcherCreateFragmentProgram(
+           g.patcher, g.ge_fragment_id, SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
+           SCE_GXM_MULTISAMPLE_NONE, &no_color_blend, g.ge_vertex_gxp,
+           &g.ge_fragment_no_color_program)) < 0)
+    return result;
   g.ge_vertices = mapped_alloc(
       MAX_MIPS_VERTS * sizeof(VitaMipsGeVertexBasic2D),
       SCE_GXM_MEMORY_ATTRIB_READ, &g.ge_vertex_uid);
@@ -470,17 +485,133 @@ int screen_gxm_ge_init(void)
   return 0;
 }
 
-int screen_gxm_draw_ge(const VitaMipsGeVertexBasic2D *vertices,
-                       uint32_t vertex_count, uint32_t vertex_type,
-                       uint32_t primitive_type)
+static SceGxmDepthFunc ge_depth_func(uint8_t function)
+{
+  static const SceGxmDepthFunc functions[8] = {
+    SCE_GXM_DEPTH_FUNC_NEVER,
+    SCE_GXM_DEPTH_FUNC_ALWAYS,
+    SCE_GXM_DEPTH_FUNC_EQUAL,
+    SCE_GXM_DEPTH_FUNC_NOT_EQUAL,
+    SCE_GXM_DEPTH_FUNC_LESS,
+    SCE_GXM_DEPTH_FUNC_LESS_EQUAL,
+    SCE_GXM_DEPTH_FUNC_GREATER,
+    SCE_GXM_DEPTH_FUNC_GREATER_EQUAL
+  };
+  return functions[function & 7u];
+}
+
+static uint32_t ge_scaled_min(uint16_t value, uint32_t maximum)
+{
+  uint32_t scaled = (uint32_t)value * 2u;
+  return scaled < maximum ? scaled : maximum;
+}
+
+static uint32_t ge_scaled_max(uint16_t value, uint32_t maximum)
+{
+  uint32_t scaled = (uint32_t)value * 2u + 1u;
+  return scaled < maximum ? scaled : maximum;
+}
+
+static void ge_apply_stencil(uint8_t clear, uint8_t reference)
+{
+  SceGxmStencilOp operation = clear ? SCE_GXM_STENCIL_OP_REPLACE :
+                                      SCE_GXM_STENCIL_OP_KEEP;
+  uint8_t write_mask = clear ? 0xffu : 0u;
+  sceGxmSetFrontStencilRef(g.context, reference);
+  sceGxmSetBackStencilRef(g.context, reference);
+  sceGxmSetFrontStencilFunc(g.context, SCE_GXM_STENCIL_FUNC_ALWAYS,
+                            operation, operation, operation, 0xffu,
+                            write_mask);
+  sceGxmSetBackStencilFunc(g.context, SCE_GXM_STENCIL_FUNC_ALWAYS,
+                           operation, operation, operation, 0xffu,
+                           write_mask);
+}
+
+static void ge_apply_raster(const VitaMipsGeRasterState *raster,
+                            int transformed_2d, int clear,
+                            uint8_t stencil_reference)
+{
+  uint16_t x1 = raster->scissor_x1 > raster->region_x1 ?
+                    raster->scissor_x1 : raster->region_x1;
+  uint16_t y1 = raster->scissor_y1 > raster->region_y1 ?
+                    raster->scissor_y1 : raster->region_y1;
+  uint16_t x2 = raster->scissor_x2 < raster->region_x2 ?
+                    raster->scissor_x2 : raster->region_x2;
+  uint16_t y2 = raster->scissor_y2 < raster->region_y2 ?
+                    raster->scissor_y2 : raster->region_y2;
+  SceGxmDepthFunc depth_function = clear ? SCE_GXM_DEPTH_FUNC_ALWAYS :
+      (raster->depth_test_enabled ? ge_depth_func(raster->depth_func) :
+                                   SCE_GXM_DEPTH_FUNC_ALWAYS);
+  SceGxmDepthWriteMode depth_write =
+      (clear ? (raster->clear_flags & VITAMIPS_GE_CLEAR_DEPTH) != 0u :
+               raster->depth_write_enabled != 0u) ?
+          SCE_GXM_DEPTH_WRITE_ENABLED : SCE_GXM_DEPTH_WRITE_DISABLED;
+
+  sceGxmSetDefaultRegionClipAndViewport(g.context, FB_WIDTH - 1u,
+                                        FB_HEIGHT - 1u);
+  if (!transformed_2d) {
+    float x_offset = 2.0f * (raster->viewport_x_center -
+                             (float)raster->offset_x / 16.0f);
+    float y_offset = 2.0f * (raster->viewport_y_center -
+                             (float)raster->offset_y / 16.0f);
+    sceGxmSetViewport(g.context, x_offset,
+                      2.0f * raster->viewport_x_scale,
+                      y_offset, 2.0f * raster->viewport_y_scale,
+                      raster->viewport_z_center / 65535.0f,
+                      raster->viewport_z_scale / 65535.0f);
+  }
+  if (x1 <= x2 && y1 <= y2)
+    sceGxmSetRegionClip(g.context, SCE_GXM_REGION_CLIP_OUTSIDE,
+                        ge_scaled_min(x1, FB_WIDTH - 1u),
+                        ge_scaled_min(y1, FB_HEIGHT - 1u),
+                        ge_scaled_max(x2, FB_WIDTH - 1u),
+                        ge_scaled_max(y2, FB_HEIGHT - 1u));
+  else
+    sceGxmSetRegionClip(g.context, SCE_GXM_REGION_CLIP_ALL, 0, 0, 0, 0);
+
+  if (clear || !raster->cull_enabled)
+    sceGxmSetCullMode(g.context, SCE_GXM_CULL_NONE);
+  else
+    sceGxmSetCullMode(g.context, raster->cull_direction ?
+                      SCE_GXM_CULL_CCW : SCE_GXM_CULL_CW);
+  sceGxmSetFrontDepthFunc(g.context, depth_function);
+  sceGxmSetBackDepthFunc(g.context, depth_function);
+  sceGxmSetFrontDepthWriteEnable(g.context, depth_write);
+  sceGxmSetBackDepthWriteEnable(g.context, depth_write);
+  ge_apply_stencil(clear &&
+                   (raster->clear_flags & VITAMIPS_GE_CLEAR_STENCIL) != 0u,
+                   stencil_reference);
+}
+
+static int ge_end_and_present(void)
 {
   SceDisplayFrameBuf fb;
-  float background[4] = {0.03f, 0.04f, 0.08f, 1.0f};
-  void *uniforms;
+  int result;
+
+  if ((result = sceGxmEndScene(g.context, NULL, NULL)) < 0)
+    return result;
+  sceGxmFinish(g.context);
+  memset(&fb, 0, sizeof(fb));
+  fb.size = sizeof(fb);
+  fb.base = g.framebuffer;
+  fb.pitch = FB_STRIDE;
+  fb.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
+  fb.width = FB_WIDTH;
+  fb.height = FB_HEIGHT;
+  g_display_res = sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
+  g_last_stage = "GE present complete";
+  return g_display_res;
+}
+
+int screen_gxm_draw_ge(const VitaMipsGeVertexBasic2D *vertices,
+                       uint32_t vertex_count, uint32_t vertex_type,
+                       uint32_t primitive_type,
+                       const VitaMipsGeRasterState *raster)
+{
   uint32_t index;
   int result;
 
-  if (!g.ge_initialized || !vertices || vertex_count == 0u ||
+  if (!g.ge_initialized || !vertices || !raster || vertex_count == 0u ||
       vertex_count > MAX_MIPS_VERTS || vertex_count % 3u != 0u ||
       vertex_type != VITAMIPS_GE_VTYPE_BASIC_2D || primitive_type != 3u)
     return -1;
@@ -493,24 +624,7 @@ int screen_gxm_draw_ge(const VitaMipsGeVertexBasic2D *vertices,
   if ((result = sceGxmBeginScene(g.context, 0, g.target, NULL, NULL, NULL,
                                  &g.surface, &g.depth_surface)) < 0)
     return result;
-  sceGxmSetFrontDepthFunc(g.context, SCE_GXM_DEPTH_FUNC_ALWAYS);
-  sceGxmSetBackDepthFunc(g.context, SCE_GXM_DEPTH_FUNC_ALWAYS);
-  sceGxmSetFrontDepthWriteEnable(g.context, SCE_GXM_DEPTH_WRITE_DISABLED);
-  sceGxmSetBackDepthWriteEnable(g.context, SCE_GXM_DEPTH_WRITE_DISABLED);
-
-  /* Clear with the established shader, then switch to the dynamically
-     compiled GE state key for the real PSP primitive. */
-  sceGxmSetVertexProgram(g.context, g.vertex_program);
-  sceGxmSetFragmentProgram(g.context, g.fragment_program);
-  sceGxmSetVertexStream(g.context, 0, g.vertices);
-  if ((result = sceGxmReserveFragmentDefaultUniformBuffer(g.context,
-                                                           &uniforms)) < 0)
-    return result;
-  sceGxmSetUniformDataF(uniforms, g.color_parameter, 0, 4, background);
-  if ((result = sceGxmDraw(g.context, SCE_GXM_PRIMITIVE_TRIANGLES,
-                           SCE_GXM_INDEX_FORMAT_U16, g.indices, 3)) < 0)
-    return result;
-
+  ge_apply_raster(raster, 1, 0, 0);
   sceGxmSetVertexProgram(g.context, g.ge_vertex_program);
   sceGxmSetFragmentProgram(g.context, g.ge_fragment_program);
   sceGxmSetVertexStream(g.context, 0, g.ge_vertices);
@@ -519,20 +633,63 @@ int screen_gxm_draw_ge(const VitaMipsGeVertexBasic2D *vertices,
                            SCE_GXM_INDEX_FORMAT_U16, g.indices,
                            vertex_count)) < 0)
     return result;
-  if ((result = sceGxmEndScene(g.context, NULL, NULL)) < 0)
-    return result;
-  sceGxmFinish(g.context);
+  return ge_end_and_present();
+}
 
-  memset(&fb, 0, sizeof(fb));
-  fb.size = sizeof(fb);
-  fb.base = g.framebuffer;
-  fb.pitch = FB_STRIDE;
-  fb.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
-  fb.width = FB_WIDTH;
-  fb.height = FB_HEIGHT;
-  g_display_res = sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
-  g_last_stage = "GE present complete";
-  return g_display_res;
+int screen_gxm_clear_ge(const VitaMipsGeVertexClear2D *vertices,
+                        uint32_t vertex_count,
+                        const VitaMipsGeRasterState *raster)
+{
+  uint32_t color;
+  uint16_t x1;
+  uint16_t y1;
+  uint16_t x2;
+  uint16_t y2;
+  uint32_t index;
+  float depth;
+  int result;
+
+  if (!g.ge_initialized || !vertices || !raster || vertex_count < 2u ||
+      !raster->clear_enabled || raster->clear_flags == 0u)
+    return -1;
+  color = vertices[0].color;
+  depth = (float)vertices[0].z;
+  x1 = x2 = vertices[0].x;
+  y1 = y2 = vertices[0].y;
+  for (index = 1; index < vertex_count; index++) {
+    if (vertices[index].x < x1)
+      x1 = vertices[index].x;
+    if (vertices[index].x > x2)
+      x2 = vertices[index].x;
+    if (vertices[index].y < y1)
+      y1 = vertices[index].y;
+    if (vertices[index].y > y2)
+      y2 = vertices[index].y;
+  }
+  g.ge_vertices[0] = (VitaMipsGeVertexBasic2D){color, x1, y1, depth};
+  g.ge_vertices[1] = (VitaMipsGeVertexBasic2D){color, x2, y1, depth};
+  g.ge_vertices[2] = (VitaMipsGeVertexBasic2D){color, x1, y2, depth};
+  g.ge_vertices[3] = (VitaMipsGeVertexBasic2D){color, x1, y2, depth};
+  g.ge_vertices[4] = (VitaMipsGeVertexBasic2D){color, x2, y1, depth};
+  g.ge_vertices[5] = (VitaMipsGeVertexBasic2D){color, x2, y2, depth};
+  for (index = 0; index < 6u; index++)
+    g.indices[index] = (uint16_t)index;
+
+  g_last_stage = "GE clear beginScene";
+  if ((result = sceGxmBeginScene(g.context, 0, g.target, NULL, NULL, NULL,
+                                 &g.surface, &g.depth_surface)) < 0)
+    return result;
+  ge_apply_raster(raster, 1, 1, (uint8_t)(color >> 24));
+  sceGxmSetVertexProgram(g.context, g.ge_vertex_program);
+  sceGxmSetFragmentProgram(
+      g.context, (raster->clear_flags & VITAMIPS_GE_CLEAR_COLOR) != 0u ?
+                 g.ge_fragment_program : g.ge_fragment_no_color_program);
+  sceGxmSetVertexStream(g.context, 0, g.ge_vertices);
+  g_last_stage = "GE clear draw";
+  if ((result = sceGxmDraw(g.context, SCE_GXM_PRIMITIVE_TRIANGLES,
+                           SCE_GXM_INDEX_FORMAT_U16, g.indices, 6)) < 0)
+    return result;
+  return ge_end_and_present();
 }
 
 int screen_gxm_present(uint32_t rgba) {
@@ -762,6 +919,9 @@ void screen_gxm_fini(void) {
   if (g.ge_fragment_program)
     sceGxmShaderPatcherReleaseFragmentProgram(g.patcher,
                                               g.ge_fragment_program);
+  if (g.ge_fragment_no_color_program)
+    sceGxmShaderPatcherReleaseFragmentProgram(
+        g.patcher, g.ge_fragment_no_color_program);
   if (g.ge_vertex_program)
     sceGxmShaderPatcherReleaseVertexProgram(g.patcher, g.ge_vertex_program);
   if (g.ge_fragment_gxp)
