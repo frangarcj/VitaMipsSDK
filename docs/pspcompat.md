@@ -40,6 +40,9 @@ when compatibility requires it.
 | `sceIoDevctl` | compatible command subset | C60 and Sony's normalized 20-byte result for capacity command `0x02425818` |
 | `sceIoIoctl` | compatible command subset | C6F; only reversed MSFS command `0x02415050` is admitted |
 | `sceIo*Async`, `Wait/Poll/GetAsyncStat` | adapted | Runs synchronously and stores an immediately observable completion result |
+| `sceAudioChReserve/Release` | compatible single-voice subset | Tracks PSP channel shape and validates 64-aligned frame counts and mono/stereo format |
+| `sceAudioOutputBlocking` | adapted | Copies to uncached stereo PCM and sends Sony mode-5 command `0x3E4` to Vita `SceAudioOut` |
+| `sceAudioGetChannelRestLen/Length` | adapted | Returns zero after the blocking backend has consumed the buffer |
 
 Delay currently busy-waits on the ARM monotonic snapshot because Allegrex has
 no scheduler and its hardware timers remain stopped. It blocks the sole MIPS
@@ -87,6 +90,21 @@ synchronous request first, then exposes its result through
 `Wait/Poll/GetAsyncStat`. There is no background overlap, priority scheduling or
 callback delivery until the MIPS runtime gains a scheduler. See
 `kermit-msfs.md`.
+
+## Audio
+
+The first output subset keeps Sony's mode 5/channel 1/command `0x3E4` envelope.
+MIPS copies cached application PCM into an uncached stereo bounce buffer; ARM
+maps exactly `frames * 4` bytes and a dedicated Vita backend configures a BGM
+port with the requested block length and frequency. Mono PSP buffers are
+expanded to stereo before crossing Kermit.
+
+`sceAudioOutputBlocking` is currently a single-voice adaptation: the dedicated
+channel-1 worker blocks in `sceAudioOutOutput`, so the caller retains its
+buffer and no unrelated Kermit route is stalled. Multiple logical PSP channels
+can be reserved for source compatibility, but simultaneous output is not mixed.
+The `pspaudiolib` callback threads remain unavailable until the MIPS runtime has
+a scheduler or an explicit cooperative audio pump. See `kermit-audio.md`.
 
 ## Display and debug screen
 

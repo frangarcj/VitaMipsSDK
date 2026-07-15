@@ -56,7 +56,7 @@ mode, 44,100 Hz and a 64-frame native block, then feeds it through blocking
 ## VitaMips policy
 
 The first implementation keeps the exact mode/command/argument ABI and the
-dedicated physical channel. A callback-free `sceAudioOutputBlocking` may let
+dedicated physical channel. Its callback-free `sceAudioOutputBlocking` lets
 the channel-1 worker call the Vita blocking output directly: the sole MIPS
 caller must retain its buffer anyway, and no filesystem/display route shares
 that physical response channel. This is a scheduling adaptation, not a wire
@@ -67,6 +67,11 @@ initial client therefore copies into an aligned uncached bounce buffer before
 publishing `args[0]`. A later native VitaMips zero-copy API can require an
 explicit shared/uncached allocation; ordinary PSPSDK pointers must remain
 correct without such knowledge.
+
+The Vita backend opens a BGM port on the first block, reconfigures it if frame
+count or frequency changes, applies the PSP volume to both channels and calls
+`sceAudioOutOutput`. Shutdown drains and releases that port after stopping the
+Kermit worker.
 
 Standard PSP audio exposes eight independently reserved logical channels and
 Sony mixes them before the final Kermit stream. The initial direct-output

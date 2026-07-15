@@ -61,10 +61,12 @@ add_executable(VitaMipsRunner
   ${SDK_ROOT}/sdk/arm/src/services/display.c
   ${SDK_ROOT}/sdk/arm/src/services/input.c
   ${SDK_ROOT}/sdk/arm/src/services/msfs.c
+  ${SDK_ROOT}/sdk/arm/src/services/audio.c
   ${SDK_ROOT}/sdk/arm/vita/src/platform.c
   ${SDK_ROOT}/sdk/arm/vita/src/controller.c
   ${SDK_ROOT}/sdk/arm/vita/src/transport.c
   ${SDK_ROOT}/sdk/arm/vita/src/msfs.c
+  ${SDK_ROOT}/sdk/arm/vita/src/audio.c
   ${vitamips_resources})
 
 if(VITAMIPS_SAMPLE STREQUAL "10-upstream-interrupt")
@@ -79,6 +81,10 @@ if(VITAMIPS_SAMPLE STREQUAL "08-msfs")
       VITAMIPS_MSFS_TRUSTED=1)
   endif()
 endif()
+if(VITAMIPS_SAMPLE STREQUAL "11-wavegen")
+  target_compile_definitions(VitaMipsRunner PRIVATE
+    VITAMIPS_AUDIO_SAMPLE=1)
+endif()
 
 target_link_libraries(VitaMipsRunner
   SceCompat_stub
@@ -86,6 +92,7 @@ target_link_libraries(VitaMipsRunner
   SceGxm_stub
   SceDisplay_stub
   SceRtc_stub
+  SceAudio_stub
   m)
 
 vita_create_self(eboot.bin VitaMipsRunner UNSAFE)

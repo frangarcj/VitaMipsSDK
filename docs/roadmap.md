@@ -456,17 +456,19 @@ Referencia: `$PSPDEV/psp/sdk/samples/audio/wavegen/main.c`.
       antes del empaquetado PCBC.
 - [x] Revertir ambos extremos de `kermit_audio`: modo 5/canal 1, comandos
       `0x3DF..0x3E4` y ABI de `0x3E4` con PCM, frames, volumen y frecuencia.
-- [ ] Implementar el stream PCM MIPS→ARM sobre el contrato Sony `0x3E4`; no
-      crear un protocolo de ring público distinto.
-- [ ] Crear servicio ARM de audio Vita.
+- [x] Implementar el stream PCM MIPS→ARM sobre `0x3E4` con bounce MIPS
+      uncached, validación portable y worker dedicado en canal 1.
+- [x] Crear backend ARM de audio Vita sobre puerto BGM `SceAudioOut`, con
+      configuración de frames/frecuencia y volumen estéreo por bloque.
 - [ ] Implementar primero API nativa `vitamipsAudio*`.
 - [ ] Implementar compatibilidad:
-  - [ ] `sceAudioChReserve`;
-  - [ ] `sceAudioOutputBlocking`;
-  - [ ] `sceAudioGetChannelRestLength`;
+  - [x] `sceAudioChReserve`/`sceAudioChRelease`;
+  - [x] `sceAudioOutputBlocking` para una voz activa;
+  - [x] `sceAudioGetChannelRestLength` adaptado al backend bloqueante;
   - [ ] subconjunto necesario de `pspaudiolib`.
 - [ ] Decidir cómo se ejecutan callbacks de rellenado en MIPS.
-- [ ] Implementar VBlank/temporización requerida por el sample.
+- [x] Reutilizar el VBlank real ya implementado para el ritmo visual del
+      sample callback-free; el ritmo PCM lo impone `sceAudioOutOutput`.
 - [ ] Integrar input para cambiar frecuencia y forma de onda.
 - [ ] Mantener una copia original intacta como prueba final.
 

@@ -49,4 +49,6 @@ Like every SDK sample, it relies on the CRT to initialize the runtime before
 `11-wavegen` starts from the oscillator used by PSPSDK's `audio/wavegen`
 sample. Its first bring-up stage renders a 44.1 kHz stereo block in MIPS memory
 and verifies `sinf`, `modf` and Newlib `%.2f` formatting before any audio
-transport is introduced. The same oscillator will drive the PCM service.
+transport is introduced. It now reserves one PSPSDK-style channel and sends 64
+successive blocks through Sony mode-5 command `0x3E4` to the Vita BGM port. The
+callback-free loop deliberately precedes the unchanged `pspaudiolib` version.

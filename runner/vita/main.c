@@ -10,14 +10,17 @@
 
 #include <vitamips/arm/service.h>
 #include <vitamips/arm/services/display.h>
+#include <vitamips/arm/services/audio.h>
 #include <vitamips/arm/services/input.h>
 #include <vitamips/arm/services/log.h>
 #include <vitamips/arm/services/msfs.h>
 #include <vitamips/arm/vita/platform.h>
 #include <vitamips/arm/vita/controller.h>
+#include <vitamips/arm/vita/audio.h>
 #include <vitamips/arm/vita/msfs.h>
 #include <vitamips/arm/vita/transport.h>
 #include <vitamips/msfs.h>
+#include <vitamips/audio.h>
 
 #include "screen_gxm.h"
 
@@ -124,6 +127,10 @@ int main(void)
   VitaMipsArmDisplayService display;
   VitaMipsArmService ping_service;
   VitaMipsArmService extra_service;
+#ifdef VITAMIPS_AUDIO_SAMPLE
+  VitaMipsVitaAudio audio;
+  VitaMipsArmService audio_service;
+#endif
 #endif
   RunnerBackend backend;
   SceCtrlData pad;
@@ -181,6 +188,22 @@ int main(void)
   extra_service.command = VITAMIPS_RPC_EXTRA_DRAW;
   extra_service.handle = vitamips_arm_display_handle_extra;
   extra_service.context = &display;
+#ifdef VITAMIPS_AUDIO_SAMPLE
+  result = vitamips_vita_audio_init(&audio, &platform);
+  if (result < 0) {
+    sceClibPrintf("[VitaMips] audio init failed: %d\n", result);
+    screen_gxm_fini();
+    vitamips_vita_platform_stop(&platform);
+    vitamips_vita_platform_finish(&platform);
+    return result;
+  }
+  audio_service.name = "kermit.audio.output";
+  audio_service.mode = VITAMIPS_AUDIO_OUT_MODE;
+  audio_service.channel = VITAMIPS_AUDIO_OUT_CHANNEL;
+  audio_service.command = VITAMIPS_AUDIO_OUTPUT;
+  audio_service.handle = vitamips_arm_audio_handle;
+  audio_service.context = &audio.service;
+#endif
 #endif
 
 #ifdef VITAMIPS_MSFS_SAMPLE
@@ -228,6 +251,10 @@ int main(void)
   result = vitamips_vita_transport_register(&transport, &ping_service);
   if (result >= 0)
     result = vitamips_vita_transport_register(&transport, &extra_service);
+#ifdef VITAMIPS_AUDIO_SAMPLE
+  if (result >= 0)
+    result = vitamips_vita_transport_register(&transport, &audio_service);
+#endif
 #endif
   if (result >= 0)
     result = vitamips_vita_transport_start(&transport);
@@ -238,6 +265,8 @@ int main(void)
     vitamips_vita_transport_join(&transport);
 #ifdef VITAMIPS_MSFS_SAMPLE
     vitamips_vita_msfs_finish(&msfs);
+#elif defined(VITAMIPS_AUDIO_SAMPLE)
+    vitamips_vita_audio_finish(&audio);
 #endif
     screen_gxm_fini();
     vitamips_vita_platform_finish(&platform);
@@ -360,6 +389,8 @@ int main(void)
   vitamips_vita_transport_join(&transport);
 #ifdef VITAMIPS_MSFS_SAMPLE
   vitamips_vita_msfs_finish(&msfs);
+#elif defined(VITAMIPS_AUDIO_SAMPLE)
+  vitamips_vita_audio_finish(&audio);
 #endif
   screen_gxm_fini();
   vitamips_vita_platform_finish(&platform);

@@ -173,7 +173,7 @@ case "$SAMPLE" in
     EXPECTED='\[MIPS\] upstream interrupt PASS'
     ;;
   11-wavegen)
-    EXPECTED='\[MIPS\] wavegen math PASS'
+    EXPECTED='\[MIPS\] wavegen audio PASS'
     ;;
   *)
     EXPECTED=

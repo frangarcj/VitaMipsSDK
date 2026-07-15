@@ -8,12 +8,14 @@ PSPCOMPAT_TARGET := $(BUILD_DIR)/libvitamips_pspcompat.a
 OBJS := $(BUILD_DIR)/runtime.o $(BUILD_DIR)/interrupt.o \
         $(BUILD_DIR)/crt0.o $(BUILD_DIR)/libcglue.o $(BUILD_DIR)/time.o \
         $(BUILD_DIR)/timer.o $(BUILD_DIR)/module.o $(BUILD_DIR)/msfs.o
+OBJS += $(BUILD_DIR)/audio.o
 PSPCOMPAT_OBJS := $(BUILD_DIR)/pspcompat_debug.o \
                   $(BUILD_DIR)/pspdebug_font.o \
                   $(BUILD_DIR)/pspcompat_lifecycle.o \
                   $(BUILD_DIR)/pspcompat_display.o \
                   $(BUILD_DIR)/pspcompat_ctrl.o \
                   $(BUILD_DIR)/pspcompat_io.o
+PSPCOMPAT_OBJS += $(BUILD_DIR)/pspcompat_audio.o
 
 MIPS_CC ?= psp-gcc
 MIPS_AR ?= psp-ar
@@ -66,6 +68,11 @@ $(BUILD_DIR)/msfs.o: src/msfs.c include/vitamips/mips/msfs.h \
 	@mkdir -p $(BUILD_DIR)
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
 
+$(BUILD_DIR)/audio.o: src/audio.c include/vitamips/mips/audio.h \
+                       $(COMMON_INCLUDE)/vitamips/audio.h
+	@mkdir -p $(BUILD_DIR)
+	$(MIPS_CC) $(CFLAGS) -c $< -o $@
+
 $(BUILD_DIR)/pspcompat_debug.o: src/pspcompat_debug.c
 	@mkdir -p $(BUILD_DIR)
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
@@ -93,6 +100,12 @@ $(BUILD_DIR)/pspcompat_ctrl.o: src/pspcompat_ctrl.c \
 
 $(BUILD_DIR)/pspcompat_io.o: src/pspcompat_io.c \
                              include/vitamips/mips/msfs.h
+	@mkdir -p $(BUILD_DIR)
+	$(MIPS_CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/pspcompat_audio.o: src/pspcompat_audio.c \
+                                include/vitamips/mips/audio.h \
+                                $(COMMON_INCLUDE)/vitamips/audio.h
 	@mkdir -p $(BUILD_DIR)
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
 

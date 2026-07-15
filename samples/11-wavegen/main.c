@@ -1,4 +1,5 @@
 #include <pspdebug.h>
+#include <pspaudio.h>
 #include <pspdisplay.h>
 #include <psploadexec.h>
 #include <pspuser.h>
@@ -79,6 +80,9 @@ int main(void)
   unsigned int index;
   int stereo = 1;
   int format_ok;
+  int channel;
+  int output_result = -1;
+  int release_result = -1;
   int passed;
 
   pspDebugScreenInit();
@@ -105,8 +109,24 @@ int main(void)
   pspDebugScreenPrintf("VitaMips PSPSDK wavegen bring-up\n");
   pspDebugScreenPrintf("math: %s min=%d max=%d\n",
                        formatted, minimum, maximum);
-  pspDebugScreenPrintf("wavegen math %s\n", passed ? "PASS" : "FAIL");
-  for (index = 0; index < 3; index++)
+  channel = sceAudioChReserve(PSP_AUDIO_NEXT_CHANNEL, SAMPLE_COUNT,
+                              PSP_AUDIO_FORMAT_STEREO);
+  if (channel >= 0) {
+    for (index = 0; index < 64u; index++) {
+      render_audio(pcm, SAMPLE_COUNT);
+      output_result = sceAudioOutputBlocking(channel, PSP_AUDIO_VOLUME_MAX,
+                                             pcm);
+      if (output_result != SAMPLE_COUNT)
+        break;
+    }
+    release_result = sceAudioChRelease(channel);
+  }
+  passed = passed && channel >= 0 && output_result == SAMPLE_COUNT &&
+           release_result == 0;
+  pspDebugScreenPrintf("audio: channel=%d output=%d release=%d\n",
+                       channel, output_result, release_result);
+  pspDebugScreenPrintf("wavegen audio %s\n", passed ? "PASS" : "FAIL");
+  for (index = 0; index < 3u; index++)
     sceDisplayWaitVblankStart();
   sceKernelExitGame();
   return passed ? 0 : 1;
