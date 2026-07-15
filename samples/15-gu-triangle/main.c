@@ -11,10 +11,25 @@
 PSP_MODULE_INFO("VitaMipsGuTriangle", 0, 1, 0);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 
+static void draw_triangle(uint32_t color, float z,
+                          float x0, float y0,
+                          float x1, float y1,
+                          float x2, float y2)
+{
+  VitaMipsGeVertexBasic2D *vertices =
+      sceGuGetMemory(3u * sizeof(*vertices));
+
+  vertices[0] = (VitaMipsGeVertexBasic2D){color, x0, y0, z};
+  vertices[1] = (VitaMipsGeVertexBasic2D){color, x1, y1, z};
+  vertices[2] = (VitaMipsGeVertexBasic2D){color, x2, y2, z};
+  sceGuDrawArray(GU_TRIANGLES,
+                 GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D,
+                 3, 0, vertices);
+}
+
 int main(void)
 {
   void *list = (void *)(uintptr_t)VITAMIPS_GE_LIST_ARENA_ADDR;
-  VitaMipsGeVertexBasic2D *vertices;
   int finish_bytes;
   int sync_result;
   int init_result;
@@ -41,31 +56,25 @@ int main(void)
   sceGuClear(GU_COLOR_BUFFER_BIT | GU_STENCIL_BUFFER_BIT |
              GU_DEPTH_BUFFER_BIT);
 
-  sceGuScissor(32, 24, 384, 224);
+  /* Cull regression: GU_CCW keeps the left winding and rejects its mirror. */
   sceGuEnable(GU_CULL_FACE);
   sceGuFrontFace(GU_CCW);
+  sceGuDisable(GU_DEPTH_TEST);
+  draw_triangle(0xffffff00u, 32768.0f,
+                120.0f, 32.0f, 48.0f, 120.0f, 192.0f, 120.0f);
+  draw_triangle(0xff00ffffu, 32768.0f,
+                360.0f, 32.0f, 432.0f, 120.0f, 288.0f, 120.0f);
+
+  /* Depth regression: the later green triangle is behind the red one. */
+  sceGuDisable(GU_CULL_FACE);
   sceGuEnable(GU_DEPTH_TEST);
   sceGuDepthFunc(GU_GEQUAL);
   sceGuDepthMask(0);
-
-  vertices = sceGuGetMemory(3u * sizeof(*vertices));
-  vertices[0].color = 0xff0000ffu;
-  vertices[0].x = 240.0f;
-  vertices[0].y = 32.0f;
-  vertices[0].z = 32768.0f;
-  vertices[1].color = 0xff00ff00u;
-  vertices[1].x = 48.0f;
-  vertices[1].y = 240.0f;
-  vertices[1].z = 32768.0f;
-  vertices[2].color = 0xffff0000u;
-  vertices[2].x = 432.0f;
-  vertices[2].y = 240.0f;
-  vertices[2].z = 32768.0f;
-
-  sceGuDrawArray(GU_TRIANGLES,
-                 GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D,
-                 3, 0, vertices);
-  printf("sceGuDrawArray emitted\n");
+  draw_triangle(0xff0000ffu, 49152.0f,
+                240.0f, 144.0f, 96.0f, 248.0f, 384.0f, 248.0f);
+  draw_triangle(0xff00ff00u, 16384.0f,
+                240.0f, 144.0f, 96.0f, 248.0f, 384.0f, 248.0f);
+  printf("GE cull/depth pattern emitted\n");
   finish_bytes = sceGuFinish();
   sync_result = sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
   printf("GU list bytes=%d sync=%d %s\n", finish_bytes, sync_result,

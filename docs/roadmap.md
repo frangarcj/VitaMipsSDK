@@ -568,7 +568,7 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
   - [x] compilar en ARM shaders Cg 2D con color por vértice;
   - [x] ejecutar el triángulo en Vita y guardar la traza como regresión
         (`34` words, `136` bytes, `1` primitive, `sync=0`, 2026-07-15).
-- [ ] Fase 8.2 — estado raster básico: clear, viewport, scissor, cull, depth.
+- [x] Fase 8.2 — estado raster básico: clear, viewport, scissor, cull, depth.
   - [x] Revertir en `libpspgu.a` los comandos y encodings producidos por GU.
   - [x] Mantener un banco de registros GE persistente entre display lists.
   - [x] Decodificar region/viewport/offset/scissor/cull/depth y `CMODE`.
@@ -580,7 +580,8 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         (`276` bytes, `69/51` words, `2` primitives, `sync=0`, sin timeouts).
   - [x] Volcar el framebuffer y validar clear uniforme y frontera exacta del
         scissor (`x=831` dentro, `x=832` fuera en la superficie Vita).
-  - [ ] Añadir patrones enfrentados que distingan inequívocamente cull y depth.
+  - [x] Añadir patrones enfrentados que distingan inequívocamente cull y depth
+        y verificarlos por píxel en una captura de hardware.
 - [ ] Fase 8.3 — formatos de vértice, índices y transformaciones 3D/GUM.
 - [ ] Fase 8.4 — texturas, swizzle, mipmaps y CLUT.
 - [ ] Fase 8.5 — alpha/stencil/blend, fog, iluminación y shaders por estado.

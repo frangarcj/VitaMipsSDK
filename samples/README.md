@@ -57,6 +57,8 @@ callback-free loop deliberately precedes the unchanged `pspaudiolib` version.
 real `libpspgu.a`, places a `GU_DIRECT` list plus its immediate vertices in
 shared CDRAM and calls the ordinary `sceGuDrawArray` API. VitaMips implements
 the `sceGe` queue boundary; ARM decodes the resulting PSP GE words and renders
-the colored triangle through the GXM backend. The explicit CDRAM list is a
-bring-up constraint until visibility or staging for normal Allegrex RAM is
-implemented.
+through the GXM backend. Its current pattern contains opposite windings under
+`GU_CCW` and two overlapping draws under `GU_GEQUAL`, so framebuffer pixels
+prove culling, depth testing and depth writes rather than relying on visual
+inspection alone. The explicit CDRAM list is a bring-up constraint until
+visibility or staging for normal Allegrex RAM is implemented.

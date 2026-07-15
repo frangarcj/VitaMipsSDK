@@ -9,3 +9,5 @@
 /vita-*.log
 /ge-frame.ppm
 /ge-frame.png
+/ge-cull-depth.ppm
+/ge-cull-depth.png

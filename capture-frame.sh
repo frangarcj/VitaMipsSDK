@@ -30,3 +30,4 @@ mv "$TEMP" "$OUTPUT"
 trap - EXIT HUP INT TERM
 echo "Captured $OUTPUT"
 shasum -a 256 "$OUTPUT"
+"$ROOT/verify-ge-frame.sh" "$OUTPUT"

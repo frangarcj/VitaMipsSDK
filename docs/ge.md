@@ -145,11 +145,27 @@ with one bounded FTP connection:
 ./capture-frame.sh
 ```
 
-The 2026-07-16 capture has SHA-256
+The first 2026-07-16 scissor capture has SHA-256
 `5e783f745b22c287ea0158b3e8bd364e26e84959b2ada49ac3fec691e860ebce`.
 All four corners are the clear color `RGB(8,16,24)`. On the bottom triangle
 row, pixel `x=831` contains the interpolated triangle and `x=832` is the clear
 color, proving the inclusive PSP scissor endpoint `415` scaled exactly 2x.
+
+The completed phase-8.2 pattern emits two opposite windings while `GU_CCW` is
+active, then disables culling and emits a red triangle at depth `49152`
+followed by the same green triangle at `16384` under `GU_GEQUAL`. PSPSDK's
+`sceGuFrontFace` disassembly confirms that `GU_CCW` becomes GE direction `0`,
+meaning clockwise primitives are culled. On Vita the resulting list is `484`
+bytes (`121` words, `67` consumed), executes five primitives and synchronizes
+with result zero. Its capture has SHA-256
+`eb2792f02c058dedbcbb1876156ed228e69a4e22333000847aeb7fb88b1b53b2`.
+
+`verify-ge-frame.sh` checks interior pixels without depending on antialiased
+edges: the retained winding is cyan at `(240,160)`, its reversed counterpart
+is clear color at `(720,160)`, and the overlap remains red at `(480,400)` even
+though green was submitted later. The latter fails if depth testing, `GEQUAL`
+mapping or depth writes are missing. `capture-frame.sh` runs this verifier
+automatically after retrieval.
 
 Keeping clear and draw in one asynchronous GXM scene also requires vertex
 ownership until scene completion. The GE backend therefore allocates each draw

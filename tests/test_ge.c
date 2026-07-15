@@ -18,6 +18,7 @@ typedef struct DrawCapture {
   uint32_t mapped_size;
   uint32_t invalidated;
   VitaMipsGeRasterState raster;
+  VitaMipsGeRasterState raster_history[8];
 } DrawCapture;
 
 static int capture_begin(void *context)
@@ -38,8 +39,9 @@ static int capture_draw(void *context, const VitaMipsGeState *state,
                         const VitaMipsGePrimitive *primitive)
 {
   DrawCapture *capture = context;
-  CHECK(state->vertex_type == primitive->vertex_type);
-  capture->calls++;
+  if (state->vertex_type != primitive->vertex_type || capture->calls >= 8u)
+    return -1;
+  capture->raster_history[capture->calls++] = state->raster;
   capture->primitive = *primitive;
   capture->raster = state->raster;
   return 0;
@@ -109,6 +111,12 @@ int main(void)
     0xd3000701u, 0x10080000u, 0x01040100u, 0x1280011cu,
     0x04060002u, 0xd3000000u, 0x0f000000u, 0x0c000000u
   };
+  static const uint32_t raster_sequence[] = {
+    0x1280019cu,
+    0x1d000001u, 0x9b000000u, 0x23000000u, 0x04030003u,
+    0x1d000000u, 0x23000001u, 0xde000007u, 0xe7000000u,
+    0x04030003u, 0x04030003u, 0x0f000000u, 0x0c000000u
+  };
   VitaMipsGeState state;
   VitaMipsArmGeService service;
   VitaMipsKermitRequest request;
@@ -171,6 +179,25 @@ int main(void)
   CHECK(capture.primitive.type == 6u && capture.primitive.count == 2u &&
         capture.primitive.vertex_type == VITAMIPS_GE_VTYPE_CLEAR_2D);
   CHECK(!state.raster.clear_enabled && state.raster.clear_flags == 0u);
+
+  memset(&capture, 0, sizeof(capture));
+  vitamips_ge_state_init(&state);
+  CHECK(vitamips_ge_decode(
+            &state, raster_sequence,
+            (uint32_t)(sizeof(raster_sequence) / sizeof(raster_sequence[0])),
+            capture_draw, &capture) == VITAMIPS_GE_DECODE_OK);
+  CHECK(capture.calls == 3u && state.primitive_count == 3u);
+  CHECK(capture.raster_history[0].cull_enabled &&
+        capture.raster_history[0].cull_direction == 0u &&
+        !capture.raster_history[0].depth_test_enabled);
+  CHECK(!capture.raster_history[1].cull_enabled &&
+        capture.raster_history[1].depth_test_enabled &&
+        capture.raster_history[1].depth_func == 7u &&
+        capture.raster_history[1].depth_write_enabled);
+  CHECK(!capture.raster_history[2].cull_enabled &&
+        capture.raster_history[2].depth_test_enabled &&
+        capture.raster_history[2].depth_func == 7u &&
+        capture.raster_history[2].depth_write_enabled);
 
   state.raster.depth_func = 6u;
   state.saw_end = 1u;
