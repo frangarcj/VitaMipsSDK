@@ -143,6 +143,8 @@ int main(void)
     0xa0600000u,             /* mip 0 low address -> 0x08600000 */
     0xa8080040u,             /* high address + buffer width 64 */
     0xb8000606u,             /* 64 x 64 */
+    0xc0000101u,             /* texture matrix, project from UV */
+    0xc1000203u,             /* environment U=light 2, V=light 3 */
     0xc2000000u,             /* one linear mip, private CLUT */
     0xc3000003u,             /* GU_PSM_8888 */
     0xc6000101u,             /* linear min/mag */
@@ -271,6 +273,10 @@ int main(void)
         capture.texture_history[0].width[0] == 64u &&
         capture.texture_history[0].height[0] == 64u);
   CHECK(capture.texture_history[0].pixel_format == 3u &&
+        capture.texture_history[0].map_mode == 1u &&
+        capture.texture_history[0].projection_mode == 1u &&
+        capture.texture_history[0].shade_u_light == 2u &&
+        capture.texture_history[0].shade_v_light == 3u &&
         capture.texture_history[0].max_mip_level == 0u &&
         !capture.texture_history[0].swizzled &&
         capture.texture_history[0].min_filter == 1u &&

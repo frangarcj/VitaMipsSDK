@@ -274,6 +274,14 @@ int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
     case VITAMIPS_GE_CMD_MAX_DEPTH:
       state->raster.max_depth = (uint16_t)argument;
       break;
+    case VITAMIPS_GE_CMD_TEXTURE_MAP_MODE:
+      state->texture.map_mode = (uint8_t)(argument & 3u);
+      state->texture.projection_mode = (uint8_t)((argument >> 8) & 3u);
+      break;
+    case VITAMIPS_GE_CMD_TEXTURE_SHADE:
+      state->texture.shade_u_light = (uint8_t)((argument >> 8) & 3u);
+      state->texture.shade_v_light = (uint8_t)(argument & 3u);
+      break;
     case VITAMIPS_GE_CMD_TEXTURE_MODE:
       state->texture.max_mip_level = (uint8_t)((argument >> 16) & 7u);
       state->texture.shared_clut = (uint8_t)((argument >> 8) & 1u);
