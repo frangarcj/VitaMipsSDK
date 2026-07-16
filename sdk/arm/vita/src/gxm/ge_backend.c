@@ -101,6 +101,10 @@ int vitamips_vita_ge_gxm_draw(void *context,
   index_format = primitive->vertex_type & VITAMIPS_GE_VTYPE_INDEX_MASK;
   if (vitamips_ge_vertex_layout(primitive->vertex_type, &layout) < 0 ||
       state->raster.lighting_enabled ||
+      (state->raster.stencil_test_enabled &&
+       (state->raster.stencil_fail > 5u ||
+        state->raster.stencil_zfail > 5u ||
+        state->raster.stencil_zpass > 5u)) ||
       (state->raster.blend_enabled &&
        (state->raster.blend_op > 4u || state->raster.blend_src > 5u ||
         state->raster.blend_dst > 5u)) ||
@@ -244,13 +248,17 @@ int vitamips_vita_ge_gxm_draw(void *context,
       backend->gxm, lowered, lowered_count, render_vertex_type,
       lowered_type, render_state, texture_pixels, clut_pixels);
   sceClibPrintf("[VitaMips] GE draw: count=%u/%u type=%u/%u project=%d "
-                "texmap=%u/%u alpha=%u blend=%u/%u/%u result=%d stage=%s\n",
+                "texmap=%u/%u alpha=%u stencil=%u/%u "
+                "blend=%u/%u/%u result=%d stage=%s\n",
                 primitive->count, lowered_count,
                 primitive->type, lowered_type, projected_to_screen,
                 state->raster.texture_enabled ? state->texture.map_mode : 0u,
                 state->raster.texture_enabled ?
                     state->texture.projection_mode : 0u,
                 state->raster.alpha_test_enabled,
+                state->raster.stencil_test_enabled,
+                state->raster.stencil_test_enabled ?
+                    state->raster.stencil_func : 0u,
                 state->raster.blend_enabled ? state->raster.blend_op : 0u,
                 state->raster.blend_enabled ? state->raster.blend_src : 0u,
                 state->raster.blend_enabled ? state->raster.blend_dst : 0u,

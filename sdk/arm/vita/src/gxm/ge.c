@@ -568,19 +568,61 @@ static uint32_t ge_scaled_max(uint16_t value, uint32_t maximum)
   return scaled < maximum ? scaled : maximum;
 }
 
-static void ge_apply_stencil(VitaMipsVitaGxm *gxm, uint8_t clear,
-                             uint8_t reference)
+static SceGxmStencilFunc ge_stencil_func(uint8_t function)
 {
-  SceGxmStencilOp operation = clear ? SCE_GXM_STENCIL_OP_REPLACE :
-                                      SCE_GXM_STENCIL_OP_KEEP;
+  static const SceGxmStencilFunc functions[8] = {
+    SCE_GXM_STENCIL_FUNC_NEVER,
+    SCE_GXM_STENCIL_FUNC_ALWAYS,
+    SCE_GXM_STENCIL_FUNC_EQUAL,
+    SCE_GXM_STENCIL_FUNC_NOT_EQUAL,
+    SCE_GXM_STENCIL_FUNC_LESS,
+    SCE_GXM_STENCIL_FUNC_LESS_EQUAL,
+    SCE_GXM_STENCIL_FUNC_GREATER,
+    SCE_GXM_STENCIL_FUNC_GREATER_EQUAL
+  };
+  return functions[function & 7u];
+}
+
+static SceGxmStencilOp ge_stencil_op(uint8_t operation)
+{
+  static const SceGxmStencilOp operations[6] = {
+    SCE_GXM_STENCIL_OP_KEEP,
+    SCE_GXM_STENCIL_OP_ZERO,
+    SCE_GXM_STENCIL_OP_REPLACE,
+    SCE_GXM_STENCIL_OP_INVERT,
+    SCE_GXM_STENCIL_OP_INCR,
+    SCE_GXM_STENCIL_OP_DECR
+  };
+  return operations[operation < 6u ? operation : 0u];
+}
+
+static void ge_apply_stencil(VitaMipsVitaGxm *gxm,
+                             const VitaMipsGeRasterState *raster,
+                             uint8_t clear, uint8_t reference)
+{
+  SceGxmStencilFunc function = SCE_GXM_STENCIL_FUNC_ALWAYS;
+  SceGxmStencilOp fail = SCE_GXM_STENCIL_OP_KEEP;
+  SceGxmStencilOp depth_fail = SCE_GXM_STENCIL_OP_KEEP;
+  SceGxmStencilOp depth_pass = clear ? SCE_GXM_STENCIL_OP_REPLACE :
+                                            SCE_GXM_STENCIL_OP_KEEP;
+  uint8_t compare_mask = 0xffu;
   uint8_t write_mask = clear ? 0xffu : 0u;
+  if (!clear && raster->stencil_test_enabled) {
+    function = ge_stencil_func(raster->stencil_func);
+    fail = ge_stencil_op(raster->stencil_fail);
+    depth_fail = ge_stencil_op(raster->stencil_zfail);
+    depth_pass = ge_stencil_op(raster->stencil_zpass);
+    reference = raster->stencil_ref;
+    compare_mask = raster->stencil_mask;
+    write_mask = 0xffu;
+  }
   sceGxmSetFrontStencilRef(gxm->context, reference);
   sceGxmSetBackStencilRef(gxm->context, reference);
-  sceGxmSetFrontStencilFunc(gxm->context, SCE_GXM_STENCIL_FUNC_ALWAYS,
-                            operation, operation, operation, 0xffu,
+  sceGxmSetFrontStencilFunc(gxm->context, function,
+                            fail, depth_fail, depth_pass, compare_mask,
                             write_mask);
-  sceGxmSetBackStencilFunc(gxm->context, SCE_GXM_STENCIL_FUNC_ALWAYS,
-                           operation, operation, operation, 0xffu,
+  sceGxmSetBackStencilFunc(gxm->context, function,
+                           fail, depth_fail, depth_pass, compare_mask,
                            write_mask);
 }
 
@@ -636,7 +678,7 @@ static void ge_apply_raster(VitaMipsVitaGxm *gxm,
   sceGxmSetBackDepthFunc(gxm->context, depth_function);
   sceGxmSetFrontDepthWriteEnable(gxm->context, depth_write);
   sceGxmSetBackDepthWriteEnable(gxm->context, depth_write);
-  ge_apply_stencil(gxm, clear &&
+  ge_apply_stencil(gxm, raster, clear &&
                    (raster->clear_flags & VITAMIPS_GE_CLEAR_STENCIL) != 0u,
                    stencil_reference);
 }

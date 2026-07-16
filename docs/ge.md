@@ -634,3 +634,28 @@ primitives and `sync=0`. Its framebuffer SHA-256 is
 VERIFY=./verify-alpha-mask-frame.sh \
   ./capture-frame.sh ge-gu-alpha-mask.ppm
 ```
+
+## Stencil
+
+PSPSDK emits `STE 0x24` for `GU_STENCIL_TEST`, packs function/reference/mask
+into `STEST 0xDC`, and packs fail/depth-fail/depth-pass operations into the
+three bytes of `SOP 0xDD`. VitaMips maps the eight comparison functions and
+KEEP/ZERO/REPLACE/INVERT/INCR/DECR directly to the GXM S8 stencil surface.
+Stencil clear uses the PSP clear color's alpha as its reference value.
+
+`34-gu-stencil` clears stencil to zero, writes value one with REPLACE inside a
+small sprite, then submits a larger green sprite under EQUAL one. Hardware
+leaves green only in the written intersection: `220` list bytes, `55` words
+(`49` consumed), three primitives and `sync=0`. Framebuffer SHA-256:
+`f1ef1ca6d3c05a51bb3efa31f87f87715ce5e35bf76e5754f70cde258eed32c5`.
+
+```sh
+./deploy.sh 34-gu-stencil
+VERIFY=./verify-stencil-frame.sh ./capture-frame.sh ge-gu-stencil.ppm
+```
+
+This proves native test and operation ordering, but PSP framebuffer alpha and
+stencil physically share storage. Vita currently keeps S8 stencil separate
+from color alpha. Synchronizing writes between them remains necessary before
+claiming faithful `DST_ALPHA` after stencil operations or 5551/4444 stencil
+resolution.

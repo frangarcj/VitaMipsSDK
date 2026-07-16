@@ -250,6 +250,9 @@ int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
     case VITAMIPS_GE_CMD_ALPHA_TEST_ENABLE:
       state->raster.alpha_test_enabled = (uint8_t)(argument & 1u);
       break;
+    case VITAMIPS_GE_CMD_STENCIL_TEST_ENABLE:
+      state->raster.stencil_test_enabled = (uint8_t)(argument & 1u);
+      break;
     case VITAMIPS_GE_CMD_LIGHTING_ENABLE:
       state->raster.lighting_enabled = (uint8_t)(argument & 1u);
       break;
@@ -299,6 +302,16 @@ int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
       state->raster.alpha_func = (uint8_t)(argument & 7u);
       state->raster.alpha_ref = (uint8_t)(argument >> 8);
       state->raster.alpha_mask = (uint8_t)(argument >> 16);
+      break;
+    case VITAMIPS_GE_CMD_STENCIL_TEST:
+      state->raster.stencil_func = (uint8_t)(argument & 7u);
+      state->raster.stencil_ref = (uint8_t)(argument >> 8);
+      state->raster.stencil_mask = (uint8_t)(argument >> 16);
+      break;
+    case VITAMIPS_GE_CMD_STENCIL_OP:
+      state->raster.stencil_fail = (uint8_t)(argument & 7u);
+      state->raster.stencil_zfail = (uint8_t)((argument >> 8) & 7u);
+      state->raster.stencil_zpass = (uint8_t)((argument >> 16) & 7u);
       break;
     case VITAMIPS_GE_CMD_BLEND_MODE:
       state->raster.blend_src = (uint8_t)(argument & 0x0fu);

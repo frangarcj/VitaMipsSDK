@@ -107,6 +107,7 @@ int main(void)
     0xd4006020u, 0xd503dd9fu,
     0x1d000001u, 0x9b000000u,
     0x22000001u, 0xdb80a504u,
+    0x24000001u, 0xdca55a03u, 0xdd020503u,
     0x21000001u, 0xdf000320u, 0xe0123456u, 0xe1654321u,
     0x23000001u, 0xde000007u, 0xe7000000u,
     0xd6000000u, 0xd700ffffu,
@@ -222,6 +223,13 @@ int main(void)
         capture.raster.alpha_func == 4u &&
         capture.raster.alpha_ref == 0xa5u &&
         capture.raster.alpha_mask == 0x80u);
+  CHECK(capture.raster.stencil_test_enabled &&
+        capture.raster.stencil_func == 3u &&
+        capture.raster.stencil_ref == 0x5au &&
+        capture.raster.stencil_mask == 0xa5u &&
+        capture.raster.stencil_fail == 3u &&
+        capture.raster.stencil_zfail == 5u &&
+        capture.raster.stencil_zpass == 2u);
   CHECK(capture.raster.blend_enabled &&
         capture.raster.blend_op == 3u &&
         capture.raster.blend_src == 0u &&
@@ -441,6 +449,6 @@ int main(void)
     }
   }
 
-  puts("ok: PSP GE list state, alpha mask, stall and draw events");
+  puts("ok: PSP GE alpha/stencil state, stall and draw events");
   return 0;
 }

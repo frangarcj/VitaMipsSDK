@@ -151,6 +151,12 @@ masked, including non-contiguous bits in both nibbles. Vita passes with a
 208-byte list, three primitives, `sync=0` and framebuffer SHA-256
 `3b5b2ef1d625adb94b99a456ce8bf6ae98cb1ac4454c7e7299419128b9a2d50f`.
 
+`34-gu-stencil` clears stencil to zero, writes one with `GU_REPLACE`, then
+draws a larger sprite under `GU_EQUAL`. Only the written intersection becomes
+green. Vita reports a 220-byte list, three primitives and `sync=0`; framebuffer
+SHA-256 is
+`f1ef1ca6d3c05a51bb3efa31f87f87715ce5e35bf76e5754f70cde258eed32c5`.
+
 `23-gu-lena` is the visual real-asset test: at
 build time it validates and extracts the 128x128 direct-16 TIM from the
 adjacent SuperPSX checkout, then passes its pixel block to unmodified PSPSDK

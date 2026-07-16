@@ -59,6 +59,7 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_BLEND_ENABLE = 0x21,
   VITAMIPS_GE_CMD_ALPHA_TEST_ENABLE = 0x22,
   VITAMIPS_GE_CMD_DEPTH_TEST_ENABLE = 0x23,
+  VITAMIPS_GE_CMD_STENCIL_TEST_ENABLE = 0x24,
   VITAMIPS_GE_CMD_MODEL_MATRIX_NUMBER = 0x3A,
   VITAMIPS_GE_CMD_MODEL_MATRIX_DATA = 0x3B,
   VITAMIPS_GE_CMD_VIEW_MATRIX_NUMBER = 0x3C,
@@ -103,6 +104,8 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_MIN_DEPTH = 0xD6,
   VITAMIPS_GE_CMD_MAX_DEPTH = 0xD7,
   VITAMIPS_GE_CMD_ALPHA_TEST = 0xDB,
+  VITAMIPS_GE_CMD_STENCIL_TEST = 0xDC,
+  VITAMIPS_GE_CMD_STENCIL_OP = 0xDD,
   VITAMIPS_GE_CMD_DEPTH_FUNC = 0xDE,
   VITAMIPS_GE_CMD_BLEND_MODE = 0xDF,
   VITAMIPS_GE_CMD_BLEND_FIXED_SRC = 0xE0,
@@ -156,6 +159,13 @@ typedef struct VitaMipsGeRasterState {
   uint8_t alpha_func;
   uint8_t alpha_ref;
   uint8_t alpha_mask;
+  uint8_t stencil_test_enabled;
+  uint8_t stencil_func;
+  uint8_t stencil_ref;
+  uint8_t stencil_mask;
+  uint8_t stencil_fail;
+  uint8_t stencil_zfail;
+  uint8_t stencil_zpass;
   uint8_t blend_enabled;
   uint8_t blend_op;
   uint8_t blend_src;

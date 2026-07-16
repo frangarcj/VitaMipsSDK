@@ -700,7 +700,18 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         alpha/mask; el sample 33 valida máscara no contigua `0xa5` en Vita:
         `208` bytes, `52/46` words, tres primitivas, `sync=0` y SHA-256
         `3b5b2ef1d625adb94b99a456ce8bf6ae98cb1ac4454c7e7299419128b9a2d50f`.
-  - [ ] Añadir `GU_FIX`, factores 2x, `GU_ABS` y operaciones de stencil.
+  - [x] Revertir `STE 0x24`, `STEST 0xDC` y `SOP 0xDD`; decodificar función,
+        referencia, máscara y operaciones fail/zfail/zpass. Traducir NEVER,
+        ALWAYS, EQUAL, NOTEQUAL, LESS, LEQUAL, GREATER, GEQUAL y las seis
+        operaciones PSP al stencil S8 nativo de GXM.
+  - [x] Validar clear, REPLACE y EQUAL con el sample 34: `220` bytes, `55/49`
+        words, tres primitivas, `sync=0`, recorte exacto por stencil y SHA-256
+        `f1ef1ca6d3c05a51bb3efa31f87f87715ce5e35bf76e5754f70cde258eed32c5`.
+  - [ ] Sincronizar las escrituras stencil S8 con el alpha del color buffer.
+        En PSP comparten almacenamiento; separarlos en Vita afecta lecturas
+        posteriores mediante `DST_ALPHA` y la resolución 1/4/8-bit según el
+        formato de framebuffer.
+  - [ ] Añadir `GU_FIX`, factores 2x y `GU_ABS`.
         GXM no expone equivalentes directos para todos ellos, por lo que
         requieren shader/estado especializado y no aproximaciones.
   - [ ] Fog, iluminación y shaders por estado restantes.
