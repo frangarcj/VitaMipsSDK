@@ -147,11 +147,13 @@ int main(void)
     0xc3000003u,             /* GU_PSM_8888 */
     0xc6000101u,             /* linear min/mag */
     0xc7000101u,             /* clamp U/V */
+    0xc8e80002u,             /* slope LOD, bias -24/16 */
     0xc9000103u,             /* GU_TFX_REPLACE + GU_TCC_RGBA */
     0xb0700000u, 0xb1080000u, /* CLUT address -> 0x08700000 */
     0xc4000120u,             /* low 6 bits: 32 blocks = 1024 bytes */
     0xc500ff03u,             /* 8888, shift 0, mask 255, start 0 */
     0xcb000000u,             /* sceGuTexFlush */
+    0xd03fc000u,             /* mip slope 1.5 */
     0x483f8000u, 0x493f8000u, /* scale 1,1 */
     0x4a3e8000u, 0x4bbf0000u, /* offset .25,-.5 */
     0x04030003u, 0x0f000000u, 0x0c000000u
@@ -273,6 +275,9 @@ int main(void)
         !capture.texture_history[0].swizzled &&
         capture.texture_history[0].min_filter == 1u &&
         capture.texture_history[0].mag_filter == 1u &&
+        capture.texture_history[0].level_mode == 2u &&
+        capture.texture_history[0].level_bias_16 == -24 &&
+        capture.texture_history[0].level_slope == 1.5f &&
         capture.texture_history[0].wrap_u == 1u &&
         capture.texture_history[0].wrap_v == 1u &&
         capture.texture_history[0].function == 3u &&

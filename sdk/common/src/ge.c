@@ -309,12 +309,19 @@ int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
       state->texture.wrap_u = (uint8_t)(argument & 1u);
       state->texture.wrap_v = (uint8_t)((argument >> 8) & 1u);
       break;
+    case VITAMIPS_GE_CMD_TEXTURE_LEVEL:
+      state->texture.level_mode = (uint8_t)(argument & 3u);
+      state->texture.level_bias_16 = (int8_t)(argument >> 16);
+      break;
     case VITAMIPS_GE_CMD_TEXTURE_FUNCTION:
       state->texture.function = (uint8_t)(argument & 7u);
       state->texture.component = (uint8_t)((argument >> 8) & 1u);
       break;
     case VITAMIPS_GE_CMD_TEXTURE_FLUSH:
       state->texture.flush_sequence++;
+      break;
+    case VITAMIPS_GE_CMD_TEXTURE_SLOPE:
+      state->texture.level_slope = decode_float24(argument);
       break;
     case VITAMIPS_GE_CMD_CLEAR_MODE:
       state->raster.clear_enabled = (uint8_t)(argument & 1u);

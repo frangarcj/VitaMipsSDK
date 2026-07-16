@@ -88,8 +88,10 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_CLUT_MODE = 0xC5,
   VITAMIPS_GE_CMD_TEXTURE_FILTER = 0xC6,
   VITAMIPS_GE_CMD_TEXTURE_WRAP = 0xC7,
+  VITAMIPS_GE_CMD_TEXTURE_LEVEL = 0xC8,
   VITAMIPS_GE_CMD_TEXTURE_FUNCTION = 0xC9,
   VITAMIPS_GE_CMD_TEXTURE_FLUSH = 0xCB,
+  VITAMIPS_GE_CMD_TEXTURE_SLOPE = 0xD0,
   VITAMIPS_GE_CMD_CULL_DIRECTION = 0x9B,
   VITAMIPS_GE_CMD_CLEAR_MODE = 0xD3,
   VITAMIPS_GE_CMD_SCISSOR1 = 0xD4,
@@ -173,7 +175,10 @@ typedef struct VitaMipsGeTextureState {
   uint8_t clut_mask;
   uint8_t clut_start;
   uint8_t clut_blocks;
-  uint8_t reserved;
+  uint8_t level_mode;
+  int8_t level_bias_16;
+  uint8_t reserved[3];
+  float level_slope;
 } VitaMipsGeTextureState;
 
 typedef struct VitaMipsGeState {
