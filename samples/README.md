@@ -140,7 +140,9 @@ checker fixes both regions and their outside boundaries.
 draws a half-alpha red sprite over an opaque blue sprite using
 `GU_SRC_ALPHA/GU_ONE_MINUS_SRC_ALPHA`, then proves `GU_GREATER` rejects alpha
 `0x40` and accepts `0xC0`. The capture checker fixes the blended RGB result,
-both alpha-test regions and their surrounding background.
+both alpha-test regions and their surrounding background. The Vita regression
+passes with a 264-byte list, five primitives, `sync=0` and framebuffer SHA-256
+`92a4bb2ce817f687cf9a87e6bc9bd99a93bccad4e412c5969fca38e657297e14`.
 
 `23-gu-lena` is the visual real-asset test: at
 build time it validates and extracts the 128x128 direct-16 TIM from the

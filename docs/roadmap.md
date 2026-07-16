@@ -691,8 +691,10 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         fragment program parcheado por estado, como requiere GXM. Soportar
         ADD/SUB/RSUB/MIN/MAX y factores PSP 0..5; preservar alpha destino
         porque el alpha del framebuffer PSP representa stencil.
-  - [ ] Validar en Vita el sample PSPSDK `32-gu-alpha-blend`: mezcla alpha
-        50% sobre azul y pares descartado/aceptado por `GU_GREATER`.
+  - [x] Validar en Vita el sample PSPSDK `32-gu-alpha-blend`: mezcla alpha
+        50% sobre azul y pares descartado/aceptado por `GU_GREATER`. Lista de
+        `264` bytes, `66/60` words, cinco primitivas, `sync=0` y captura exacta
+        SHA-256 `92a4bb2ce817f687cf9a87e6bc9bd99a93bccad4e412c5969fca38e657297e14`.
   - [ ] Reproducir máscaras ATEST distintas de `0xff` sin provocar la
         inestabilidad de vitaShaRK; hasta entonces se rechazan explícitamente.
   - [ ] Añadir `GU_FIX`, factores 2x, `GU_ABS` y operaciones de stencil.

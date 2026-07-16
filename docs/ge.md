@@ -604,7 +604,15 @@ the GXM service unstable on hardware, so it is not retained as a plausible
 approximation. Alpha-enabled shaders are separate variants, keeping existing
 draws on the already verified base fragments.
 
-`32-gu-alpha-blend` is the hardware gate:
+`32-gu-alpha-blend` passed on Vita with a `264`-byte list, `66` words (`60`
+consumed), five primitives and `sync=0`. The backend observed the exact
+`blend=ADD/SRC_ALPHA/ONE_MINUS_SRC_ALPHA` draw followed by two alpha-enabled
+draws. The capture fixes RGB `(128,0,127)` for the 50% blend, preserves the
+background under rejected alpha `0x40`, accepts green with alpha `0xC0`, and
+has SHA-256
+`92a4bb2ce817f687cf9a87e6bc9bd99a93bccad4e412c5969fca38e657297e14`.
+
+Reproduce the hardware gate with:
 
 ```sh
 ./deploy.sh 32-gu-alpha-blend
