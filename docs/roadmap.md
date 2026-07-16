@@ -657,9 +657,9 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
     - [ ] Medir en texturas grandes el coste del fingerprint frente a repetir
           remapeo/transformación y sustituir FNV-1a si otro dirty tracker ofrece
           mejor rendimiento sin debilitar la semántica de `TFLUSH`.
-    - [ ] Ejecutar en Vita el gate endurecido `hits=4 misses=6 resets=0` y su
-          SHA exacto; el build y tests pasan, pero VitaCompanion quedó offline
-          antes del upload de esta variante con padding T16 mutable.
+    - [x] Ejecutar en Vita el gate endurecido con padding T16 mutable:
+          `hits=4 misses=6 resets=0`, `sync=0/0`, 21 aserciones y SHA-256
+          `6ff5e4daabaa05e2bf7655f77f4044421e6c6259dc0f461dd050df7604d08312`.
   - [ ] Añadir texturas 3D con matriz UV.
   - [ ] Añadir swizzle de texeles PSP y mipmaps.
 - [ ] Fase 8.5 — alpha/stencil/blend, fog, iluminación y shaders por estado.

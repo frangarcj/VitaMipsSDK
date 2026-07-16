@@ -430,8 +430,8 @@ The cache regression submits two consecutive real GU lists. The first
 generates all five transformed resources. Before the second, MIPS changes and
 publishes one T16 padding texel outside the visible 8x8 width. T16 must miss by
 content while T32 and the three DXT resources hit despite new `TFLUSH` sequence
-numbers. Hardware must therefore report exactly `hits=4 misses=6 resets=0`.
-Both lists synchronize with zero, and the unchanged visible capture keeps all
+numbers. Hardware reported exactly `hits=4 misses=6 resets=0`. Both lists
+synchronized with zero, and the unchanged visible capture kept all
 21 assertions plus SHA-256
 `6ff5e4daabaa05e2bf7655f77f4044421e6c6259dc0f461dd050df7604d08312`.
 
