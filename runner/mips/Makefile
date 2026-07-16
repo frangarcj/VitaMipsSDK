@@ -9,7 +9,7 @@ PSP_NM ?= psp-nm
 PSP_READELF ?= psp-readelf
 
 .PHONY: check-payload check-runtime-codegen check-threadman-codegen \
-	check-cache-codegen check-kermit-codegen
+	check-cache-codegen check-kermit-codegen check-mmu-probe-codegen
 
 ifeq ($(SAMPLE),01-hello-libc)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/01-hello-libc/main.c
@@ -98,6 +98,8 @@ else ifeq ($(SAMPLE),24-gu-texture-extended)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/24-gu-texture-extended/main.c
 PSPCOMPAT_LIBS = -lvitamips_pspcompat
 SAMPLE_LIBS = -lpspgu
+else ifeq ($(SAMPLE),25-mmu-probe)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/25-mmu-probe/main.c
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else
@@ -183,6 +185,14 @@ check-kermit-codegen: payload.elf
 	@$(PSP_OBJDUMP) -dr $< | \
 		sed -n '/<raise_compat_interrupt>:/,/^$$/p' | grep -q 'mtic'
 	@echo "ok: Sony-shaped Kermit IRQ call boundary"
+
+check-mmu-probe-codegen: payload.elf
+	@$(PSP_OBJDUMP) -dr $< | \
+		sed -n '/<vitamips_mmu_snapshot>:/,/^$$/p' | grep -q 'tlbr'
+	@if $(PSP_OBJDUMP) -dr $< | grep -Eq '\btlbwi\b|\btlbwr\b'; then \
+		echo "MMU probe unexpectedly writes the TLB" >&2; exit 1; \
+	fi
+	@echo "ok: MMU probe reads TLB and contains no TLB write instruction"
 
 PSPSDK = $(shell psp-config --pspsdk-path)
 include build.mak
