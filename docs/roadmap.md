@@ -632,8 +632,14 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
   - [ ] Evitar la copia por draw con caché de texturas/dirty tracking medido.
     - [x] Preparar mapeo CDRAM compartido opt-in con fallback para formatos
           directos y T4/T8 con stride compatible.
-    - [ ] Validar visibilidad de caché, lifecycle del mapeo y hash completo en
-          Vita antes de habilitarlo por defecto.
+    - [x] Validar en Vita el lifecycle del mapeo y el framebuffer de datos
+          inmutables: cinco texturas usan CDRAM directo, pasan 21 píxeles y
+          conservan el SHA-256 completo de la ruta con copia.
+    - [ ] Definir y probar el writeback de D-cache MIPS para texturas mutables
+          antes de habilitar la ruta compartida por defecto.
+    - [x] Sondear los huecos GXM `0x96/0x97`: el inicializador público devuelve
+          `SCE_GXM_ERROR_INVALID_VALUE`; no son P16/P32 disponibles. Mantener
+          el remapeo fiel shift/mask/CSA de T16/T32 a P8.
   - [ ] Añadir texturas 3D con matriz UV.
   - [ ] Añadir swizzle de texeles PSP y mipmaps.
 - [ ] Fase 8.5 — alpha/stencil/blend, fog, iluminación y shaders por estado.

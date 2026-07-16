@@ -330,10 +330,17 @@ and retains staged palettes plus an automatic fallback:
 VITAMIPS_SAMPLE=22-gu-texture-formats VITAMIPS_GE_ZERO_COPY=1 ./build.sh
 ```
 
-It remains disabled by default until its cache visibility and complete-frame
-hash are measured on hardware. T16/T32 necessarily emit compact P8 indices;
-DXT necessarily rewrites and swizzles blocks. A future generation cache can
-avoid repeating those transformations when source data has not changed.
+This path was validated on Vita on 2026-07-16. All five images in sample 22
+reported `path=shared-cdram`, the list completed six primitives with `sync=0`,
+all 21 framebuffer assertions passed and the complete SHA-256 remained
+`6ff5e4daabaa05e2bf7655f77f4044421e6c6259dc0f461dd050df7604d08312`.
+It remains opt-in because this run covers immutable payload data: dynamic MIPS
+writes still need an explicit producer-side D-cache writeback contract before
+GXM consumes the shared bytes.
+
+T16/T32 necessarily emit compact P8 indices; DXT necessarily rewrites and
+swizzles blocks. A future generation cache can avoid repeating those
+transformations when source data has not changed.
 
 `23-gu-lena` consumes the original 128x128 type-2 TIM in SuperPSX rather than
 a duplicate asset. `tools/extract_lena_tim.py` validates the TIM at build time
@@ -355,11 +362,25 @@ format and filtering regressions.
 
 ## Wide CLUT and compressed PSP formats
 
-PSP T16/T32 are indices, not direct colors. GXM has no P16/P32 sampler, so the
+PSP T16/T32 are indices, not direct colors. GXM has no public P16/P32 sampler,
+so the
 backend applies the PSP shift/mask/CSA expression while copying one output
 byte per texel, assigns the at-most-256 reachable entries to P8 and builds a
 native 32-bit GXM palette. This preserves indexed sampling and reduces the
 source by 2x/4x instead of expanding it to RGBA.
+
+The apparent holes around the VitaSDK base-format declarations were checked
+on hardware rather than named by inference. With `VITAMIPS_GE_FORMAT_PROBE=1`,
+`sceGxmTextureInitLinear` accepts P4 `0x94000000` and P8 `0x95000000`; they
+then return `SCE_GXM_ERROR_INVALID_TEXTURE_PALETTE_POINTER` until a palette is
+set and validate successfully afterwards. Candidate values `0x96000000` and
+`0x97000000` both fail initialization with `SCE_GXM_ERROR_INVALID_VALUE`, the
+same result as the unrelated `0x93000000` hole. `0x98000000`, known U8U8U8,
+validates without a palette and rejects setting one. Thus the gaps are
+reserved/invalid through the public GXM ABI, not evidence for usable P16/P32
+formats. Furthermore a GXM texture descriptor has no PSP CLUT shift, mask or
+CSA fields, so simply sampling a wider index would not implement Sony's PSP
+contract even if a private format existed.
 
 DXT1/DXT3/DXT5 remain compressed as GXM UBC1/UBC2/UBC3. PSP places selector
 bits before the 565 endpoints and places DXT3/DXT5 alpha after the color

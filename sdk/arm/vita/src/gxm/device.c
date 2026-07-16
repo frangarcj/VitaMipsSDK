@@ -8,6 +8,10 @@
 #include <vitashark.h>
 #endif
 
+#ifdef VITAMIPS_GE_FORMAT_PROBE
+extern int sceClibPrintf(const char *format, ...);
+#endif
+
 #define PATCHER_BUFFER_SIZE (64 * 1024)
 #define PATCHER_USSE_SIZE (64 * 1024)
 
@@ -414,6 +418,32 @@ int vitamips_vita_gxm_map_shared_cdram(VitaMipsVitaGxm *gxm, void *base,
   gxm->shared_cdram_mapped = 1;
   return 0;
 }
+
+#ifdef VITAMIPS_GE_FORMAT_PROBE
+void vitamips_vita_gxm_probe_palette_formats(void *data, void *palette)
+{
+  static const uint32_t formats[] = {
+    0x93000000u, 0x94000000u, 0x95000000u,
+    0x96000000u, 0x97000000u, 0x98000000u
+  };
+  uint32_t index;
+  for (index = 0u; index < sizeof(formats) / sizeof(formats[0]); index++) {
+    SceGxmTexture texture;
+    int init_result = sceGxmTextureInitLinear(
+        &texture, data, (SceGxmTextureFormat)formats[index], 8u, 8u, 0u);
+    int without_palette = init_result < 0 ? init_result :
+        sceGxmTextureValidate(&texture);
+    int palette_result = init_result < 0 ? init_result :
+        sceGxmTextureSetPalette(&texture, palette);
+    int with_palette = palette_result < 0 ? palette_result :
+        sceGxmTextureValidate(&texture);
+    sceClibPrintf("[VitaMips] GXM format probe: %08x init=%d "
+                  "validate=%d palette=%d validate_palette=%d\n",
+                  formats[index], init_result, without_palette,
+                  palette_result, with_palette);
+  }
+}
+#endif
 
 int vitamips_vita_gxm_lock(VitaMipsVitaGxm *gxm)
 {

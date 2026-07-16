@@ -176,6 +176,12 @@ int main(void)
       gxm, platform.cdram.cached_cdram, VITAMIPS_CDRAM_SIZE);
   sceClibPrintf("[VitaMips] GXM shared CDRAM map: result=%d base=%p\n",
                 result, platform.cdram.cached_cdram);
+#ifdef VITAMIPS_GE_FORMAT_PROBE
+  if (result >= 0)
+    vitamips_vita_gxm_probe_palette_formats(
+        (uint8_t *)platform.cdram.cached_cdram + 0x100000u,
+        platform.cdram.cached_cdram);
+#endif
 #endif
   result = vitamips_vita_gxm_ge_init(gxm);
   if (result < 0) {
