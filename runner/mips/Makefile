@@ -9,7 +9,8 @@ PSP_NM ?= psp-nm
 PSP_READELF ?= psp-readelf
 
 .PHONY: check-payload check-runtime-codegen check-threadman-codegen \
-	check-cache-codegen check-kermit-codegen check-mmu-probe-codegen
+	check-cache-codegen check-kermit-codegen check-mmu-probe-codegen \
+	check-exception-codegen
 
 ifeq ($(SAMPLE),01-hello-libc)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/01-hello-libc/main.c
@@ -127,7 +128,7 @@ main.o: $(SAMPLE_SOURCE) $(SAMPLE_GENERATED)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 check-payload: payload.elf check-runtime-codegen check-threadman-codegen \
-	check-cache-codegen
+	check-cache-codegen check-exception-codegen
 	@if $(PSP_NM) -u $< | grep -q .; then \
 		$(PSP_NM) -u $< >&2; exit 1; \
 	fi
@@ -171,6 +172,21 @@ check-cache-codegen: payload.elf
 			grep -q 'cache.*0x1b' || exit 1; \
 		echo "ok: Sony D-cache range operations retained"; \
 	fi
+
+check-exception-codegen: payload.elf
+	@$(PSP_OBJDUMP) -dr $< | \
+		sed -n '/<mips_interrupt_entry>:/,/<mips_general_exception>:/p' | \
+		grep -q 'mfc0.*\$$13'
+	@$(PSP_OBJDUMP) -dr $< | \
+		sed -n '/<mips_interrupt_entry>:/,/<mips_general_exception>:/p' | \
+		grep -q 'bnez.*<mips_general_exception>'
+	@$(PSP_OBJDUMP) -dr $< | \
+		sed -n '/<mips_general_exception>:/,/^$$/p' | \
+		grep -q 'jal.*<mips_exception_dispatch>'
+	@$(PSP_OBJDUMP) -dr $< | \
+		sed -n '/<mips_general_exception>:/,/^$$/p' | \
+		grep -q '70000000'
+	@echo "ok: IRQ and fatal Allegrex exception paths remain separated"
 
 # The hardware accepts the Sony-shaped out-of-line BC300050 edge and rejected
 # an otherwise equivalent generation after GCC inlined it.  Check the linked

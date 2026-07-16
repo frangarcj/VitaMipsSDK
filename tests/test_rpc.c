@@ -106,7 +106,12 @@ static void test_wire_layout(void)
         VITAMIPS_NUM_CHANNELS * VITAMIPS_REQUEST_STRIDE);
   CHECK((VITAMIPS_KERMIT_TRACE_ADDR & 0x3fu) == 0u);
   CHECK(sizeof(VitaMipsShared) <= 0x100u);
+  CHECK(sizeof(VitaMipsShared) == 0x100u);
   CHECK(offsetof(VitaMipsShared, log) + sizeof(VitaMipsLogRing) <= 0x100u);
+  CHECK(offsetof(VitaMipsShared, exception_count) == 0xfcu);
+  CHECK(vitamips_exception_code(0u) == 0u);
+  CHECK(vitamips_exception_code(4u << 2) == 4u);
+  CHECK(vitamips_exception_code(5u << 2) == 5u);
 
   CHECK(sizeof(SceKermitRequest) == 0x80u);
   CHECK(sizeof(SceKermitReturnParam) == 0x08u);

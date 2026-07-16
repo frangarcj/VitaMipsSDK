@@ -416,6 +416,8 @@ int main(void)
       }
     }
     vitamips_arm_log_drain(platform.shared, log_sink, &backend);
+    if (platform.shared->exception_count != 0u)
+      break;
 #ifdef VITAMIPS_GE_SAMPLE
     if (!frame_capture_attempted && ge.last_primitive_count >= 2u) {
       frame_capture_attempted = 1;
@@ -449,6 +451,16 @@ int main(void)
                   platform.shared->dbg_response_seen[0],
                   platform.shared->dbg_response_seen[1],
                   platform.shared->dbg_response_seen[2]);
+    if (platform.shared->exception_count != 0u) {
+      sceClibPrintf("[VitaMips] MIPS exception: count=%u code=%u "
+                    "cause=%08x epc=%08x badvaddr=%08x status=%08x\n",
+                    platform.shared->exception_count,
+                    vitamips_exception_code(platform.shared->exception_cause),
+                    platform.shared->exception_cause,
+                    platform.shared->exception_epc,
+                    platform.shared->exception_bad_vaddr,
+                    platform.shared->exception_status);
+    }
 #ifdef VITAMIPS_GE_SAMPLE
     sceClibPrintf("[VitaMips] GE service: result=%d words=%u consumed=%u "
                   "primitives=%u stage=%s\n",

@@ -32,6 +32,11 @@ mips_interrupt_entry:
   mfc0 $t0, $14
   sw $t0,  80($sp)
   sw $k0,  84($sp)
+  mfc0 $t1, $13
+  srl $t2, $t1, 2
+  andi $t2, $t2, 0x1f
+  bnez $t2, mips_general_exception
+  nop
   jal mips_interrupt_dispatch
   nop
   lw $t0,  80($sp)
@@ -65,5 +70,20 @@ mips_interrupt_entry:
   nop
   nop
   eret
+  nop
+
+mips_general_exception:
+  move $a0, $t1
+  move $a1, $t0
+  mfc0 $a2, $8
+  mfc0 $a3, $12
+  jal mips_exception_dispatch
+  nop
+1:
+  mtic $zero, $0
+  sync
+  # Allegrex halt. Any wakeup returns to the disabled fatal loop.
+  .word 0x70000000
+  b 1b
   nop
   .end mips_interrupt_entry

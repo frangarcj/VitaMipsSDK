@@ -8,7 +8,7 @@
 #include <vitamips/log.h>
 
 #define VITAMIPS_RPC_MAGIC       0x56525043u
-#define VITAMIPS_RPC_VERSION     10u
+#define VITAMIPS_RPC_VERSION     11u
 #define VITAMIPS_EXTRA_MAGIC     0x56584558u
 #define VITAMIPS_EXTRA_VERSION   1u
 #define VITAMIPS_RPC_DRAW_GXM    1u
@@ -32,6 +32,7 @@
 #define VITAMIPS_KERMIT_TRACE_ADDR 0xA8000400u
 #define VITAMIPS_KERMIT_TRACE_MAGIC 0x564B5452u
 #define VITAMIPS_KERMIT_TRACE_VERSION 1u
+#define VITAMIPS_EXCEPTION_STAGE_BASE 0x200u
 
 enum VitaMipsKermitTracePhase {
   VITAMIPS_KERMIT_TRACE_IDLE = 0,
@@ -87,7 +88,18 @@ typedef struct VitaMipsShared {
   volatile uint32_t extra_bad_offset_size;
   volatile uint32_t extra_unknown_command;
   volatile int32_t  extra_return_error;
+  /* Written by MIPS in field order; exception_count is the commit word. */
+  volatile uint32_t exception_cause;
+  volatile uint32_t exception_epc;
+  volatile uint32_t exception_bad_vaddr;
+  volatile uint32_t exception_status;
+  volatile uint32_t exception_count;
 } VitaMipsShared;
+
+static inline uint32_t vitamips_exception_code(uint32_t cause)
+{
+  return (cause >> 2) & 0x1fu;
+}
 
 typedef struct VitaMipsKermitRequest {
   uint32_t command;

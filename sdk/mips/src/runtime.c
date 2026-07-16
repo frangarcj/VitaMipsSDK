@@ -198,6 +198,23 @@ void mips_interrupt_dispatch(void)
   }
 }
 
+void mips_exception_dispatch(uint32_t cause, uint32_t epc,
+                             uint32_t bad_vaddr, uint32_t status)
+{
+  uint32_t count = g_shared->exception_count;
+  if (count == 0u) {
+    g_shared->exception_cause = cause;
+    g_shared->exception_epc = epc;
+    g_shared->exception_bad_vaddr = bad_vaddr;
+    g_shared->exception_status = status;
+    g_shared->last_error = (int32_t)(VITAMIPS_EXCEPTION_STAGE_BASE |
+        vitamips_exception_code(cause));
+    __asm__ volatile ("sync" ::: "memory");
+  }
+  g_shared->exception_count = count + 1u;
+  __asm__ volatile ("sync" ::: "memory");
+}
+
 static void init_compat_interrupts(void)
 {
   REG32(0xBC300040) = 0xffffffffu;
@@ -408,6 +425,11 @@ int vitamips_mips_init(const VitaMipsMipsConfig *config)
   g_shared->realtime_clock.sequence = 0;
   g_shared->realtime_clock.microseconds_lo = 0;
   g_shared->realtime_clock.microseconds_hi = 0;
+  g_shared->exception_cause = 0;
+  g_shared->exception_epc = 0;
+  g_shared->exception_bad_vaddr = 0;
+  g_shared->exception_status = 0;
+  g_shared->exception_count = 0;
   vitamips_display_state()->sequence = 0;
   vitamips_display_state()->framebuffer = 0;
   /* CDRAM survives SceCompat payload generations. Invalidate the ARM-owned
