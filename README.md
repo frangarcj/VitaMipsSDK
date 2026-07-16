@@ -60,6 +60,7 @@ VITAMIPS_SAMPLE=13-audiolib ./build.sh
 VITAMIPS_SAMPLE=14-audio-audible ./build.sh  # ~4.5 s stereo listening test
 VITAMIPS_SAMPLE=22-gu-texture-formats ./build.sh
 VITAMIPS_SAMPLE=23-gu-lena ./build.sh         # uses adjacent SuperPSX Lena TIM
+VITAMIPS_SAMPLE=24-gu-texture-extended ./build.sh # T16/T32 and DXT1/3/5
 ```
 
 MSFS is confined to `ux0:data/VitaMips/ms0` by default. A trusted application

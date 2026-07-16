@@ -4,6 +4,9 @@
 
 #include <vitamips/ge_texture_codec.h>
 
+extern int sceClibPrintf(const char *format, ...)
+    __attribute__((format(printf, 1, 2)));
+
 static uint8_t expand4(uint32_t value) { return (uint8_t)(value * 17u); }
 static uint8_t expand5(uint32_t value)
 {
@@ -62,6 +65,30 @@ static SceGxmTextureFormat native_texture_format(uint32_t format)
     case 9u: return SCE_GXM_TEXTURE_FORMAT_UBC2_ABGR;
     default: return SCE_GXM_TEXTURE_FORMAT_UBC3_ABGR;
   }
+}
+
+static int init_linear_texture(SceGxmTexture *texture, const void *data,
+                               SceGxmTextureFormat format, uint32_t width,
+                               uint32_t height, uint32_t psp_format)
+{
+  uint32_t *words;
+
+  if (psp_format < 8u)
+    return sceGxmTextureInitLinear(
+        texture, data, format, width, height, 0u);
+
+  /* sceGxmTextureInitLinear rejects extended UBC descriptors even when GXM
+   * was initialized through the extended VSH entry point.  These are the
+   * four documented SceGxmTexture control words used by vitaGL's mature UBC
+   * path; UBC blocks use the SWIZZLED_ARBITRARY layout. */
+  words = (uint32_t *)texture;
+  words[0] = (15u << 17) | 0x03e00090u |
+      ((uint32_t)format & 0x80000000u);
+  words[1] = (height - 1u) | ((width - 1u) << 12) | 0xa0000000u |
+      ((uint32_t)format & 0x1f000000u);
+  words[2] = (uint32_t)(uintptr_t)data & 0xfffffffcu;
+  words[3] = (((uint32_t)format & 0x7000u) << 16) | 0x80000000u;
+  return 0;
 }
 
 static void copy_texture_rows(const VitaMipsGeTextureState *state,
@@ -160,6 +187,22 @@ static int stage_wide_indexed(const VitaMipsGeTextureState *state,
   return 0;
 }
 
+static int shared_texture_usable(const VitaMipsVitaGxm *gxm,
+                                 const VitaMipsGeTextureState *state,
+                                 const void *pixels, uint32_t bytes)
+{
+  uintptr_t base;
+  uintptr_t address;
+  if (!gxm->shared_cdram_mapped || state->pixel_format > 5u ||
+      state->buffer_width[0] != state->width[0] ||
+      (state->width[0] & 7u) != 0u || ((uintptr_t)pixels & 3u) != 0u)
+    return 0;
+  base = (uintptr_t)gxm->shared_cdram;
+  address = (uintptr_t)pixels;
+  return address >= base && bytes <= gxm->shared_cdram_size &&
+      address - base <= gxm->shared_cdram_size - bytes;
+}
+
 int vitamips_vita_gxm_ge_stage_texture(
     VitaMipsVitaGxm *gxm, const VitaMipsGeTextureState *state,
     const void *pixels, const void *clut_pixels, SceGxmTexture *texture)
@@ -174,6 +217,7 @@ int vitamips_vita_gxm_ge_stage_texture(
   uint8_t *destination;
   uint32_t *palette;
   SceGxmTextureFormat gxm_format;
+  int direct;
   int result;
 
   if (!pixels || !texture || width == 0u || height == 0u ||
@@ -191,19 +235,25 @@ int vitamips_vita_gxm_ge_stage_texture(
   else
     bytes = vitamips_ge_texture_row_bytes(width, state->pixel_format) *
         vitamips_ge_texture_rows(height, state->pixel_format);
-  offset = (gxm->ge_texture_cursor + 63u) & ~63u;
-  if (offset > VITAMIPS_GXM_GE_TEXTURE_CAPACITY ||
-      bytes > VITAMIPS_GXM_GE_TEXTURE_CAPACITY - offset)
-    return -1;
-  destination = gxm->ge_texture_memory + offset;
-  if (state->pixel_format <= 5u)
+  direct = shared_texture_usable(gxm, state, pixels, bytes);
+  if (direct) {
+    destination = (uint8_t *)pixels;
+  } else {
+    offset = (gxm->ge_texture_cursor + 63u) & ~63u;
+    if (offset > VITAMIPS_GXM_GE_TEXTURE_CAPACITY ||
+        bytes > VITAMIPS_GXM_GE_TEXTURE_CAPACITY - offset)
+      return -1;
+    destination = gxm->ge_texture_memory + offset;
+  }
+  if (!direct && state->pixel_format <= 5u)
     copy_texture_rows(state, pixels, destination);
-  else if (state->pixel_format >= 8u &&
+  else if (!direct && state->pixel_format >= 8u &&
            vitamips_ge_reorder_dxt(
                state->pixel_format, pixels, source_width, width, height,
                destination, bytes) < 0)
     return -1;
-  gxm->ge_texture_cursor = offset + bytes;
+  if (!direct)
+    gxm->ge_texture_cursor = offset + bytes;
   palette = NULL;
   if (state->pixel_format >= 4u && state->pixel_format <= 7u) {
     palette_entries = state->pixel_format == 4u ? 16u : 256u;
@@ -223,8 +273,8 @@ int vitamips_vita_gxm_ge_stage_texture(
     gxm->ge_texture_cursor = palette_offset + palette_entries * 4u;
   }
   gxm_format = native_texture_format(state->pixel_format);
-  result = sceGxmTextureInitLinear(
-      texture, destination, gxm_format, width, height, 0u);
+  result = init_linear_texture(
+      texture, destination, gxm_format, width, height, state->pixel_format);
   if (result < 0 || (palette &&
       (result = sceGxmTextureSetPalette(texture, palette)) < 0) ||
       (result = sceGxmTextureSetMinFilter(
@@ -240,5 +290,8 @@ int vitamips_vita_gxm_ge_stage_texture(
            texture, state->wrap_v ? SCE_GXM_TEXTURE_ADDR_CLAMP :
                                    SCE_GXM_TEXTURE_ADDR_REPEAT)) < 0)
     return result;
+  if (direct)
+    sceClibPrintf("[VitaMips] GE texture format=%u path=shared-cdram\n",
+                  state->pixel_format);
   return 0;
 }

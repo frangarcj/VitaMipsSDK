@@ -56,7 +56,13 @@ int vitamips_ge_reorder_dxt(uint32_t format, const void *source,
   uint32_t source_stride;
   uint32_t destination_stride;
   uint32_t rows;
+  uint32_t columns;
   uint32_t block_size;
+  uint32_t tile_size;
+  uint32_t tile_mask;
+  uint32_t x_twiddle_mask;
+  uint32_t y_twiddle_mask;
+  uint32_t y_twiddle = 0u;
   uint32_t row;
   uint32_t column;
 
@@ -67,15 +73,28 @@ int vitamips_ge_reorder_dxt(uint32_t format, const void *source,
   destination_stride = vitamips_ge_texture_row_bytes(width, format);
   rows = vitamips_ge_texture_rows(height, format);
   block_size = format == 8u ? 8u : 16u;
+  columns = destination_stride / block_size;
   if (source_stride == 0u || destination_stride == 0u || rows == 0u ||
       destination_stride > destination_size / rows)
     return -1;
+  tile_size = columns < rows ? columns : rows;
+  if ((tile_size & (tile_size - 1u)) != 0u)
+    return -1;
+  tile_mask = tile_size * tile_size - 1u;
+  x_twiddle_mask = 0xaaaaaaaau | ~tile_mask;
+  y_twiddle_mask = 0x55555555u | ~tile_mask;
   for (row = 0u; row < rows; row++) {
+    uint32_t x_twiddle = 0u;
     for (column = 0u; column < destination_stride; column += block_size) {
       const uint8_t *input;
-      uint8_t *output = destination_bytes + row * destination_stride + column;
+      uint32_t destination_block = x_twiddle + y_twiddle;
+      uint8_t *output;
+      if (destination_block >= columns * rows)
+        return -1;
+      output = destination_bytes + destination_block * block_size;
       if (column >= source_stride) {
         memset(output, 0, block_size);
+        x_twiddle = (x_twiddle - x_twiddle_mask) & x_twiddle_mask;
         continue;
       }
       input = source_bytes + row * source_stride + column;
@@ -90,7 +109,9 @@ int vitamips_ge_reorder_dxt(uint32_t format, const void *source,
         memcpy(output + 2u, input + 8u, 6u);
         reorder_dxt1_block(input, output + 8u);
       }
+      x_twiddle = (x_twiddle - x_twiddle_mask) & x_twiddle_mask;
     }
+    y_twiddle = (y_twiddle - y_twiddle_mask) & y_twiddle_mask;
   }
   return 0;
 }

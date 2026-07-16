@@ -320,6 +320,21 @@ VERIFY=./verify-texture-formats-frame.sh \
   ./capture-frame.sh ge-gu-texture-formats.ppm
 ```
 
+The copy is avoidable for direct 5650/5551/4444/8888 and T4/T8 when the
+SceCompat CDRAM mapping is also admitted by GXM, the PSP buffer width matches
+the texture width and the source obeys GXM alignment. An opt-in path maps the
+shared 8 MiB once, points the GXM descriptor at the original MIPS allocation
+and retains staged palettes plus an automatic fallback:
+
+```sh
+VITAMIPS_SAMPLE=22-gu-texture-formats VITAMIPS_GE_ZERO_COPY=1 ./build.sh
+```
+
+It remains disabled by default until its cache visibility and complete-frame
+hash are measured on hardware. T16/T32 necessarily emit compact P8 indices;
+DXT necessarily rewrites and swizzles blocks. A future generation cache can
+avoid repeating those transformations when source data has not changed.
+
 `23-gu-lena` consumes the original 128x128 type-2 TIM in SuperPSX rather than
 a duplicate asset. `tools/extract_lena_tim.py` validates the TIM at build time
 and emits a private header under `build/generated`; MIPS then points
@@ -337,6 +352,33 @@ VERIFY=./verify-lena-frame.sh ./capture-frame.sh ge-gu-lena.ppm
 The verifier fixes both image boundaries and representative hat, face,
 feather, mirror and lower-image pixels, so it detects stride, orientation,
 format and filtering regressions.
+
+## Wide CLUT and compressed PSP formats
+
+PSP T16/T32 are indices, not direct colors. GXM has no P16/P32 sampler, so the
+backend applies the PSP shift/mask/CSA expression while copying one output
+byte per texel, assigns the at-most-256 reachable entries to P8 and builds a
+native 32-bit GXM palette. This preserves indexed sampling and reduces the
+source by 2x/4x instead of expanding it to RGBA.
+
+DXT1/DXT3/DXT5 remain compressed as GXM UBC1/UBC2/UBC3. PSP places selector
+bits before the 565 endpoints and places DXT3/DXT5 alpha after the color
+block, unlike standard BC storage. GXM compressed textures additionally use
+a Morton-swizzled block grid. The portable codec performs those two bounded
+block transformations; it never decodes texels. GXM is initialized through
+the extended VSH entry point and uses the same explicit UBC descriptor path
+as vitaGL because the public linear initializer rejects UBC descriptors.
+
+`24-gu-texture-extended` exercises T16 with shift 4, T32 with shift 8 and all
+three compressed formats. The 2026-07-16 Vita run reports a `616`-byte list,
+`154` words (`108` consumed), six primitives, `sync=0` and no timeout. Its 21
+exact framebuffer assertions pass and the complete capture SHA-256 is
+`6ff5e4daabaa05e2bf7655f77f4044421e6c6259dc0f461dd050df7604d08312`.
+
+```sh
+VERIFY=./verify-extended-texture-frame.sh \
+  ./capture-frame.sh ge-gu-texture-extended.ppm
+```
 
 ## Primitive topology hardware regression
 

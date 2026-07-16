@@ -623,9 +623,19 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         el SHA-256 completo de la referencia RGBA.
   - [x] Renderizar el TIM 5551 de Lena procedente de SuperPSX mediante GU real
         (`260` bytes, `65/51` words, `sync=0`) y fijar captura por píxeles.
+  - [x] Implementar CLUT T16/T32 sin expansión RGBA: transformar cada índice
+        PSP a P8 y remapear como máximo 256 colores a una paleta GXM.
+  - [x] Implementar DXT1/DXT3/DXT5 manteniendo UBC1/UBC2/UBC3 comprimido:
+        invertir el layout interno PSP de color/alfa y swizzlear bloques para
+        GXM. Validar los cinco formatos restantes con 20 colores exactos en
+        Vita (`616` bytes, `154/108` words, `sync=0`, sin timeout).
   - [ ] Evitar la copia por draw con caché de texturas/dirty tracking medido.
+    - [x] Preparar mapeo CDRAM compartido opt-in con fallback para formatos
+          directos y T4/T8 con stride compatible.
+    - [ ] Validar visibilidad de caché, lifecycle del mapeo y hash completo en
+          Vita antes de habilitarlo por defecto.
   - [ ] Añadir texturas 3D con matriz UV.
-  - [ ] Añadir swizzle, mipmaps, CLUT T16/T32 y formatos DXT.
+  - [ ] Añadir swizzle de texeles PSP y mipmaps.
 - [ ] Fase 8.5 — alpha/stencil/blend, fog, iluminación y shaders por estado.
 - [ ] Fase 8.6 — scheduler fiel: listas múltiples, `CALL/RET`, `SIGNAL`,
       callbacks, break/continue y actualización incremental del stall.

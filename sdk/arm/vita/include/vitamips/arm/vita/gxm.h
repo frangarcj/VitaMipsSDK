@@ -9,6 +9,8 @@ typedef struct VitaMipsVitaGxm VitaMipsVitaGxm;
 
 int vitamips_vita_gxm_create(VitaMipsVitaGxm **out);
 void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm);
+int vitamips_vita_gxm_map_shared_cdram(VitaMipsVitaGxm *gxm, void *base,
+                                       uint32_t size);
 
 /* PSP framebuffer and GE rendering share this presenter and final surface. */
 int vitamips_vita_gxm_blit(VitaMipsVitaGxm *gxm, const void *pixels,

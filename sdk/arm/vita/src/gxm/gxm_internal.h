@@ -91,6 +91,9 @@ struct VitaMipsVitaGxm {
   uint16_t *indices;
   VitaMipsGeVertex *ge_vertices;
   uint8_t *ge_texture_memory;
+  uint8_t *shared_cdram;
+  uint32_t shared_cdram_size;
+  int shared_cdram_mapped;
   uint32_t ge_vertex_cursor;
   uint32_t ge_texture_cursor;
 };

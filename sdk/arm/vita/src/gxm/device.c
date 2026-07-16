@@ -141,12 +141,15 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
   gxm->ge_vertex_uid = gxm->ge_texture_uid = -1;
 
   memset(&init, 0, sizeof(init));
+  /* UBC/DXT and the rest of Vita's extended texture formats require this
+   * capability to be selected before sceGxmInitialize. */
+  init.flags = SCE_GXM_INITIALIZE_FLAG_EXTENDED_FORMAT;
   init.displayQueueMaxPendingCount = 1;
   init.displayQueueCallback = noop_display_callback;
   init.displayQueueCallbackDataSize = sizeof(uint32_t);
   init.parameterBufferSize = SCE_GXM_DEFAULT_PARAMETER_BUFFER_SIZE;
-  gxm->last_stage = "sceGxmInitialize";
-  if ((res = sceGxmInitialize(&init)) < 0)
+  gxm->last_stage = "sceGxmVshInitialize";
+  if ((res = sceGxmVshInitialize(&init)) < 0)
     return res;
 
   gxm->context_host = malloc(SCE_GXM_MINIMUM_CONTEXT_HOST_MEM_SIZE);
@@ -385,10 +388,31 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
   if (gxm->shark_initialized)
     shark_end();
 #endif
+  if (gxm->shared_cdram_mapped)
+    sceGxmUnmapMemory(gxm->shared_cdram);
   sceGxmTerminate();
   sceKernelDeleteMutex(gxm->mutex);
   memset(gxm, 0, sizeof(*gxm));
   free(gxm);
+}
+
+int vitamips_vita_gxm_map_shared_cdram(VitaMipsVitaGxm *gxm, void *base,
+                                       uint32_t size)
+{
+  int result;
+  if (!gxm || !gxm->initialized || !base || size == 0u ||
+      ((uintptr_t)base & 0xfffu) != 0u || (size & 0xfffu) != 0u)
+    return -1;
+  if (gxm->shared_cdram_mapped)
+    return gxm->shared_cdram == base && gxm->shared_cdram_size == size ?
+        0 : -1;
+  result = sceGxmMapMemory(base, size, SCE_GXM_MEMORY_ATTRIB_READ);
+  if (result < 0)
+    return result;
+  gxm->shared_cdram = base;
+  gxm->shared_cdram_size = size;
+  gxm->shared_cdram_mapped = 1;
+  return 0;
 }
 
 int vitamips_vita_gxm_lock(VitaMipsVitaGxm *gxm)

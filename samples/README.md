@@ -88,7 +88,9 @@ vitaShaRK texture shader. Its hardware regression checks all four exact color
 quadrants and both outside edges of the sprite.
 
 `22-gu-texture-formats` extends that regression to direct PSP 5650, 5551 and
-4444 plus T4/T8 CLUT textures. `23-gu-lena` is the visual real-asset test: at
+4444 plus T4/T8 CLUT textures. `24-gu-texture-extended` covers the remaining
+PSP storage formats: wide T16/T32 indices and compressed DXT1/DXT3/DXT5.
+`23-gu-lena` is the visual real-asset test: at
 build time it validates and extracts the 128x128 direct-16 TIM from the
 adjacent SuperPSX checkout, then passes its pixel block to unmodified PSPSDK
 GU as `GU_PSM_5551`. The default source is

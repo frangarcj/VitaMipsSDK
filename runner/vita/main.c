@@ -24,6 +24,7 @@
 #include <vitamips/arm/vita/transport.h>
 #include <vitamips/msfs.h>
 #include <vitamips/audio.h>
+#include <vitamips/rpc_contract.h>
 
 #define LICENSE_NAME "AA0000-AAAA00000_00-0000000000000000"
 
@@ -170,6 +171,12 @@ int main(void)
     return result;
   }
 #ifdef VITAMIPS_GE_SAMPLE
+#ifdef VITAMIPS_GE_ZERO_COPY
+  result = vitamips_vita_gxm_map_shared_cdram(
+      gxm, platform.cdram.cached_cdram, VITAMIPS_CDRAM_SIZE);
+  sceClibPrintf("[VitaMips] GXM shared CDRAM map: result=%d base=%p\n",
+                result, platform.cdram.cached_cdram);
+#endif
   result = vitamips_vita_gxm_ge_init(gxm);
   if (result < 0) {
     sceClibPrintf("[VitaMips] GE shader init failed at %s: %d\n",
