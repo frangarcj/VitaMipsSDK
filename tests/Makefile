@@ -20,10 +20,11 @@ AUDIOTARGET := $(BUILD_DIR)/test_audio
 AUDIO_QUEUE_TARGET := $(BUILD_DIR)/test_audio_queue
 ME_TARGET := $(BUILD_DIR)/test_me
 GE_TARGET := $(BUILD_DIR)/test_ge
+GE_VERTEX_TARGET := $(BUILD_DIR)/test_ge_vertex
 TARGETS := $(RPC_TARGET) $(DISPATCH_TARGET) $(LOG_TARGET) $(MEMORY_TARGET) \
            $(CLOCK_TARGET) $(SERVICE_TARGET) $(TIMER_TARGET) $(MODULE_TARGET) \
            $(INPUT_TARGET) $(DISPLAY_TARGET) $(MSFS_TARGET) $(AUDIOTARGET) \
-           $(AUDIO_QUEUE_TARGET) $(ME_TARGET) $(GE_TARGET)
+           $(AUDIO_QUEUE_TARGET) $(ME_TARGET) $(GE_TARGET) $(GE_VERTEX_TARGET)
 SOURCE := test_rpc.c
 
 .PHONY: all test clean
@@ -123,6 +124,13 @@ $(GE_TARGET): test_ge.c ../sdk/common/src/ge.c \
 	$(CC) $(CPPFLAGS) -I../sdk/arm/include $(CFLAGS) $(SANITIZERS) \
 		test_ge.c ../sdk/common/src/ge.c ../sdk/arm/src/services/ge.c -o $@
 
+$(GE_VERTEX_TARGET): test_ge_vertex.c ../sdk/common/src/ge_vertex.c \
+                    ../sdk/common/include/vitamips/ge_vertex.h \
+                    ../sdk/common/include/vitamips/ge.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) \
+		test_ge_vertex.c ../sdk/common/src/ge_vertex.c -o $@
+
 test: $(TARGETS)
 	ASAN_OPTIONS=abort_on_error=1 $(RPC_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(DISPATCH_TARGET)
@@ -139,6 +147,7 @@ test: $(TARGETS)
 	ASAN_OPTIONS=abort_on_error=1 $(AUDIO_QUEUE_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(ME_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(GE_TARGET)
+	ASAN_OPTIONS=abort_on_error=1 $(GE_VERTEX_TARGET)
 
 clean:
 	rm -rf $(BUILD_DIR)
