@@ -29,7 +29,7 @@ if [ "$#" -gt 1 ]; then
   exit 2
 fi
 case "$SAMPLE" in
-  triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller|06-display-vblank|07-vita-native-display|08-msfs|09-kermit-basic|10-upstream-interrupt|11-wavegen|12-threadman|13-audiolib|14-audio-audible|15-gu-triangle|16-gum-indexed|17-gum-perspective|18-gu-primitives|19-gum-screen-primitives|20-gu-composite-layout|21-gu-texture|22-gu-texture-formats|23-gu-lena|24-gu-texture-extended|25-mmu-probe) ;;
+  triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller|06-display-vblank|07-vita-native-display|08-msfs|09-kermit-basic|10-upstream-interrupt|11-wavegen|12-threadman|13-audiolib|14-audio-audible|15-gu-triangle|16-gum-indexed|17-gum-perspective|18-gu-primitives|19-gum-screen-primitives|20-gu-composite-layout|21-gu-texture|22-gu-texture-formats|23-gu-lena|24-gu-texture-extended|25-mmu-probe|26-segment-alias-probe) ;;
   *)
     echo "Unknown sample '$SAMPLE'; pass a sample name, not a VPK path." >&2
     exit 2
@@ -216,6 +216,9 @@ case "$SAMPLE" in
     ;;
   25-mmu-probe)
     EXPECTED='\[MIPS\] no programmable TLB PASS'
+    ;;
+  26-segment-alias-probe)
+    EXPECTED='\[MIPS\] K0wb=.* KU0wb=.* restored=.* PASS'
     ;;
   *)
     EXPECTED=

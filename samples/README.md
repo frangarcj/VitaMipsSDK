@@ -21,6 +21,12 @@ the coarse memory-protection and size-control registers used by Sony. The build
 rejects any `tlbr`, `tlbwi` or `tlbwr`; the sample never writes memory-control
 state.
 
+`26-segment-alias-probe` validates the fixed Sony KU0/KU1/K0/K1 aliases over
+one 64-byte line in the otherwise unused GE list arena. It snapshots the line
+through K1, performs uncached and cache-writeback visibility checks, invalidates
+both cached aliases and restores every original word. It never changes the
+memory-protection registers.
+
 `04-pspsdk-template` is the original PSPSDK `template/elf_template/main.c`.
 It uses the real PSPSDK headers unchanged and links its debug symbols from
 `libvitamips_pspcompat.a`; hardware produced `[MIPS] Hello World`.
