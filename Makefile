@@ -83,6 +83,9 @@ gu-lena: mips
 gu-texture-extended: mips
 	$(MAKE) -C samples/24-gu-texture-extended
 
+gu-texture-swizzle: mips
+	$(MAKE) -C samples/29-gu-texture-swizzle
+
 regression-mips: mips
 	$(MAKE) -C runner/mips clean all SAMPLE=triangle
 
@@ -106,5 +109,6 @@ clean:
 	$(MAKE) -C samples/22-gu-texture-formats clean
 	$(MAKE) -C samples/23-gu-lena clean
 	$(MAKE) -C samples/24-gu-texture-extended clean
+	$(MAKE) -C samples/29-gu-texture-swizzle clean
 	$(MAKE) -C runner/mips clean
 	$(MAKE) -C tests clean

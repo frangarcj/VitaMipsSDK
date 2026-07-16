@@ -37,6 +37,37 @@ int vitamips_ge_texture_descriptor_matches(
   return memcmp(&left, &right, sizeof(left)) == 0;
 }
 
+int vitamips_ge_unswizzle_texture(const void *source, uint32_t source_stride,
+                                  uint32_t height, void *destination,
+                                  uint32_t destination_stride,
+                                  uint32_t copied_bytes)
+{
+  const uint8_t *input = source;
+  uint8_t *output = destination;
+  uint32_t blocks_per_row;
+  uint32_t row;
+  uint32_t column;
+
+  /* PSPSDK's reference swizzle_fast() stores 16-byte by 8-row tiles. */
+  if (!input || !output || source_stride == 0u || height == 0u ||
+      (source_stride & 15u) != 0u || (height & 7u) != 0u ||
+      copied_bytes > source_stride || destination_stride < copied_bytes ||
+      source_stride > UINT32_MAX / height ||
+      destination_stride > UINT32_MAX / height)
+    return -1;
+  blocks_per_row = source_stride / 16u;
+  for (row = 0u; row < height; row++) {
+    memset(output + row * destination_stride, 0, destination_stride);
+    for (column = 0u; column < copied_bytes; column++) {
+      uint32_t block = (row / 8u) * blocks_per_row + column / 16u;
+      uint32_t offset = block * 128u + (row & 7u) * 16u +
+          (column & 15u);
+      output[row * destination_stride + column] = input[offset];
+    }
+  }
+  return 0;
+}
+
 uint32_t vitamips_ge_texture_row_bytes(uint32_t pixels, uint32_t format)
 {
   if (format <= 2u || format == 6u)

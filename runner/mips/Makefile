@@ -107,6 +107,10 @@ else ifeq ($(SAMPLE),27-memory-alias-probe)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/27-memory-alias-probe/main.c
 else ifeq ($(SAMPLE),28-cdram-region-lifecycle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/28-cdram-region-lifecycle/main.c
+else ifeq ($(SAMPLE),29-gu-texture-swizzle)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/29-gu-texture-swizzle/main.c
+PSPCOMPAT_LIBS = -lvitamips_pspcompat
+SAMPLE_LIBS = -lpspgu
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else

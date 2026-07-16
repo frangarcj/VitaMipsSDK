@@ -113,7 +113,8 @@ if(VITAMIPS_SAMPLE STREQUAL "15-gu-triangle" OR
    VITAMIPS_SAMPLE STREQUAL "21-gu-texture" OR
    VITAMIPS_SAMPLE STREQUAL "22-gu-texture-formats" OR
    VITAMIPS_SAMPLE STREQUAL "23-gu-lena" OR
-   VITAMIPS_SAMPLE STREQUAL "24-gu-texture-extended")
+   VITAMIPS_SAMPLE STREQUAL "24-gu-texture-extended" OR
+   VITAMIPS_SAMPLE STREQUAL "29-gu-texture-swizzle")
   target_compile_definitions(VitaMipsRunner PRIVATE
     VITAMIPS_GE_SAMPLE=1)
   target_sources(VitaMipsRunner PRIVATE
@@ -140,7 +141,8 @@ if(VITAMIPS_SAMPLE STREQUAL "15-gu-triangle" OR
    VITAMIPS_SAMPLE STREQUAL "21-gu-texture" OR
    VITAMIPS_SAMPLE STREQUAL "22-gu-texture-formats" OR
    VITAMIPS_SAMPLE STREQUAL "23-gu-lena" OR
-   VITAMIPS_SAMPLE STREQUAL "24-gu-texture-extended")
+   VITAMIPS_SAMPLE STREQUAL "24-gu-texture-extended" OR
+   VITAMIPS_SAMPLE STREQUAL "29-gu-texture-swizzle")
   target_link_libraries(VitaMipsRunner
     vitashark
     SceShaccCgExt

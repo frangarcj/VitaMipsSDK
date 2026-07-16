@@ -14,6 +14,10 @@ int vitamips_ge_reorder_dxt(uint32_t format, const void *source,
                            uint32_t source_width, uint32_t width,
                            uint32_t height, void *destination,
                            uint32_t destination_size);
+int vitamips_ge_unswizzle_texture(const void *source, uint32_t source_stride,
+                                  uint32_t height, void *destination,
+                                  uint32_t destination_stride,
+                                  uint32_t copied_bytes);
 uint64_t vitamips_ge_texture_content_hash(const void *data, uint32_t size);
 int vitamips_ge_texture_descriptor_matches(
     const VitaMipsGeTextureState *cached,

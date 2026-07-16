@@ -661,7 +661,14 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
           `hits=4 misses=6 resets=0`, `sync=0/0`, 21 aserciones y SHA-256
           `6ff5e4daabaa05e2bf7655f77f4044421e6c6259dc0f461dd050df7604d08312`.
   - [ ] Añadir texturas 3D con matriz UV.
-  - [ ] Añadir swizzle de texeles PSP y mipmaps.
+  - [x] Invertir el swizzle PSP de texeles en tiles de 16 bytes por 8 filas
+        para formatos directos y T4/T8/T16/T32. El sample GU real 29 pasa en
+        Vita (`220` bytes, `55/49` words, `sync=0`) y su captura es bit a bit
+        idéntica a la referencia lineal: SHA-256
+        `cba0e4af9e2079d744cd76b1c70d2a5231ac119522e590cd04344f261c0cae09`.
+  - [ ] Revertir y validar por separado la combinación de swizzle PSP con
+        DXT1/DXT3/DXT5; hasta entonces se rechaza explícitamente.
+  - [ ] Implementar mipmaps PSP y selección de LOD.
 - [ ] Fase 8.5 — alpha/stencil/blend, fog, iluminación y shaders por estado.
 - [ ] Fase 8.6 — scheduler fiel: listas múltiples, `CALL/RET`, `SIGNAL`,
       callbacks, break/continue y actualización incremental del stall.

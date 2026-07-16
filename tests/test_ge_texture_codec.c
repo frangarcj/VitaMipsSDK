@@ -146,6 +146,41 @@ static void test_texture_cache_key(void)
   CHECK(vitamips_ge_texture_content_hash(NULL, 1u) == 0u);
 }
 
+static void test_pspsdk_swizzle_layout(void)
+{
+  uint8_t linear[256];
+  uint8_t swizzled[256];
+  uint8_t output[256];
+  uint8_t cropped[160];
+  uint32_t block_x;
+  uint32_t row;
+  uint32_t index = 0u;
+
+  for (row = 0u; row < sizeof(linear); row++)
+    linear[row] = (uint8_t)(row ^ (row >> 3));
+  /* Same traversal as PSPSDK samples/gu/blit/swizzle_fast, deliberately
+   * expressed as block copies rather than the inverse offset formula. */
+  for (block_x = 0u; block_x < 2u; block_x++) {
+    for (row = 0u; row < 8u; row++) {
+      memcpy(swizzled + index, linear + row * 32u + block_x * 16u, 16u);
+      index += 16u;
+    }
+  }
+  CHECK(vitamips_ge_unswizzle_texture(
+            swizzled, 32u, 8u, output, 32u, 32u) == 0);
+  CHECK(memcmp(output, linear, sizeof(output)) == 0);
+  CHECK(vitamips_ge_unswizzle_texture(
+            swizzled, 32u, 8u, cropped, 20u, 20u) == 0);
+  for (row = 0u; row < 8u; row++)
+    CHECK(memcmp(cropped + row * 20u, linear + row * 32u, 20u) == 0);
+  CHECK(vitamips_ge_unswizzle_texture(
+            swizzled, 15u, 8u, output, 32u, 15u) < 0);
+  CHECK(vitamips_ge_unswizzle_texture(
+            swizzled, 32u, 7u, output, 32u, 32u) < 0);
+  CHECK(vitamips_ge_unswizzle_texture(
+            swizzled, 32u, 8u, output, 31u, 32u) < 0);
+}
+
 int main(void)
 {
   test_layout();
@@ -155,6 +190,7 @@ int main(void)
   test_dxt3();
   test_dxt5_and_stride();
   test_texture_cache_key();
+  test_pspsdk_swizzle_layout();
   if (failures != 0)
     return 1;
   puts("GE texture codec tests passed");

@@ -107,7 +107,7 @@ int vitamips_vita_ge_gxm_draw(void *context,
         state->texture.width[0] == 0u || state->texture.width[0] > 512u ||
         state->texture.height[0] == 0u || state->texture.height[0] > 512u ||
         state->texture.pixel_format > 10u ||
-        state->texture.max_mip_level != 0u || state->texture.swizzled ||
+        state->texture.max_mip_level != 0u ||
         state->texture.min_filter > 1u || state->texture.mag_filter > 1u ||
         state->texture.wrap_u > 1u || state->texture.wrap_v > 1u ||
         (state->texture.function != 0u && state->texture.function != 3u))) ||

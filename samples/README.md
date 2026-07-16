@@ -123,6 +123,13 @@ PSP storage formats: wide T16/T32 indices and compressed DXT1/DXT3/DXT5. Two
 consecutive GU lists prove initial misses, unchanged-content hits and
 invalidation after changing one published T16 padding texel outside the visible
 width. The captured framebuffer must remain unchanged.
+
+`29-gu-texture-swizzle` emits the real PSPSDK `sceGuTexMode(..., swizzle=1)`
+contract and an 8x8 RGBA8888 image arranged in PSP 16-byte by 8-row tiles. The
+portable codec and Vita staging path invert that layout. Hardware must produce
+the same seven checked pixels and complete framebuffer SHA-256 as the linear
+sample 21.
+
 `23-gu-lena` is the visual real-asset test: at
 build time it validates and extracts the 128x128 direct-16 TIM from the
 adjacent SuperPSX checkout, then passes its pixel block to unmodified PSPSDK

@@ -271,8 +271,8 @@ eight image levels even though the first backend path deliberately consumes
 only level zero. `sceGuTexFlush` emits `0xcb`; its generation is already
 tracked so a later persistent texture cache has an explicit dirty boundary.
 
-The implemented subset is transformed 2D, unswizzled RGBA8888, one mip,
-nearest or linear min/mag filtering, repeat or clamp addressing and PSP
+The implemented subset is transformed 2D, direct and CLUT PSP formats, one
+mip, nearest or linear min/mag filtering, repeat or clamp addressing and PSP
 `MODULATE`/`REPLACE` with RGB/RGBA component semantics. U8/U16/F32 source UVs
 are decoded into a backend-only canonical vertex; the public 16-byte
 `VitaMipsGeVertexBasic2D` source layout remains ABI-stable. Sprite expansion
@@ -434,6 +434,34 @@ numbers. Hardware reported exactly `hits=4 misses=6 resets=0`. Both lists
 synchronized with zero, and the unchanged visible capture kept all
 21 assertions plus SHA-256
 `6ff5e4daabaa05e2bf7655f77f4044421e6c6259dc0f461dd050df7604d08312`.
+
+## PSP texel swizzle
+
+The installed PSPSDK `samples/gu/blit/blit.c` supplies the producer-side
+reference: `swizzle_fast()` walks 16 source bytes across eight rows before
+advancing to the next tile. Disassembly of `libpspgu.a` confirms that the
+fourth `sceGuTexMode` argument is encoded in `TEXMODE` and followed by
+`sceGuTexFlush`. VitaMips implements the exact inverse in the portable texture
+codec rather than inferring a Vita-native layout.
+
+Swizzled direct 5650/5551/4444/8888 and T4/T8/T16/T32 sources currently take
+the persistent staging path. Their byte stride must be a multiple of 16 and
+their height a multiple of eight, matching the PSP tile contract. Swizzled
+DXT is rejected explicitly until its combination of texel swizzle and PSP
+compressed-block order has a source-backed contract; it is not silently
+treated as linear. Mip levels beyond zero remain the next separate step.
+
+`29-gu-texture-swizzle` uses unmodified PSPSDK GU to submit an 8x8 RGBA8888
+texture composed of two PSP tiles. The 2026-07-16 Vita run reports `220` bytes,
+`55` words (`49` consumed), two primitives, `sync=0` and no timeout. The seven
+pixel assertions pass and the complete capture is bit-identical to linear
+sample 21, SHA-256
+`cba0e4af9e2079d744cd76b1c70d2a5231ac119522e590cd04344f261c0cae09`.
+
+```sh
+VERIFY=./verify-texture-frame.sh \
+  ./capture-frame.sh ge-gu-texture-swizzle.ppm
+```
 
 ## Primitive topology hardware regression
 
