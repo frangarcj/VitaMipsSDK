@@ -92,7 +92,8 @@ if(VITAMIPS_SAMPLE STREQUAL "11-wavegen" OR
   target_compile_definitions(VitaMipsRunner PRIVATE
     VITAMIPS_AUDIO_SAMPLE=1)
 endif()
-if(VITAMIPS_SAMPLE STREQUAL "15-gu-triangle")
+if(VITAMIPS_SAMPLE STREQUAL "15-gu-triangle" OR
+   VITAMIPS_SAMPLE STREQUAL "16-gum-indexed")
   target_compile_definitions(VitaMipsRunner PRIVATE
     VITAMIPS_GE_SAMPLE=1)
   target_sources(VitaMipsRunner PRIVATE
@@ -109,7 +110,8 @@ target_link_libraries(VitaMipsRunner
   SceAudio_stub
   m)
 
-if(VITAMIPS_SAMPLE STREQUAL "15-gu-triangle")
+if(VITAMIPS_SAMPLE STREQUAL "15-gu-triangle" OR
+   VITAMIPS_SAMPLE STREQUAL "16-gum-indexed")
   target_link_libraries(VitaMipsRunner
     vitashark
     SceShaccCgExt

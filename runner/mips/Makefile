@@ -58,6 +58,10 @@ else ifeq ($(SAMPLE),15-gu-triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/15-gu-triangle/main.c
 PSPCOMPAT_LIBS = -lvitamips_pspcompat
 SAMPLE_LIBS = -lpspgu
+else ifeq ($(SAMPLE),16-gum-indexed)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/16-gum-indexed/main.c
+PSPCOMPAT_LIBS = -lvitamips_pspcompat
+SAMPLE_LIBS = -lpspgum -lpspgu -lm
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else

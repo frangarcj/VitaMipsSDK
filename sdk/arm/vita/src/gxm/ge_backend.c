@@ -34,7 +34,12 @@ int vitamips_vita_ge_gxm_draw(void *context,
                               const VitaMipsGePrimitive *primitive)
 {
   VitaMipsVitaGeGxm *backend = context;
+  VitaMipsGeVertexBasic2D expanded[96];
   VitaMipsGeVertexBasic2D *vertices;
+  const void *indices;
+  uint32_t index_format;
+  uint32_t maximum_index;
+  uint32_t index;
   uint32_t size;
   int result;
 
@@ -61,18 +66,55 @@ int vitamips_vita_ge_gxm_draw(void *context,
                   vitamips_vita_gxm_last_stage(backend->gxm));
     return result;
   }
-  if (primitive->vertex_type != VITAMIPS_GE_VTYPE_BASIC_2D ||
-      primitive->count > UINT32_MAX / sizeof(*vertices))
+  index_format = primitive->vertex_type & VITAMIPS_GE_VTYPE_INDEX_MASK;
+  if (((primitive->vertex_type & ~VITAMIPS_GE_VTYPE_INDEX_MASK) !=
+           VITAMIPS_GE_VTYPE_BASIC_2D &&
+       (primitive->vertex_type & ~VITAMIPS_GE_VTYPE_INDEX_MASK) !=
+           VITAMIPS_GE_VTYPE_BASIC_3D) ||
+      (index_format != 0u && index_format != VITAMIPS_GE_VTYPE_INDEX_U8 &&
+       index_format != VITAMIPS_GE_VTYPE_INDEX_U16) ||
+      (index_format != 0u && primitive->index_address == 0u))
     return -1;
-  size = primitive->count * (uint32_t)sizeof(*vertices);
+
+  maximum_index = primitive->count - 1u;
+  indices = NULL;
+  if (index_format != 0u) {
+    size = primitive->count *
+        (index_format == VITAMIPS_GE_VTYPE_INDEX_U8 ? 1u : 2u);
+    indices = vitamips_vita_map_mips(
+        backend->platform, primitive->index_address, size);
+    if (!indices)
+      return -1;
+    vitamips_vita_cache_invalidate((void *)indices, size);
+    maximum_index = 0u;
+    for (index = 0; index < primitive->count; index++) {
+      uint32_t value = index_format == VITAMIPS_GE_VTYPE_INDEX_U8 ?
+          ((const uint8_t *)indices)[index] :
+          ((const uint16_t *)indices)[index];
+      if (value > maximum_index)
+        maximum_index = value;
+    }
+  }
+  if (maximum_index > UINT32_MAX / sizeof(*vertices) - 1u)
+    return -1;
+  size = (maximum_index + 1u) * (uint32_t)sizeof(*vertices);
   vertices = vitamips_vita_map_mips(
       backend->platform, primitive->vertex_address, size);
   if (!vertices)
     return -1;
   vitamips_vita_cache_invalidate(vertices, size);
+  if (indices) {
+    for (index = 0; index < primitive->count; index++) {
+      uint32_t value = index_format == VITAMIPS_GE_VTYPE_INDEX_U8 ?
+          ((const uint8_t *)indices)[index] :
+          ((const uint16_t *)indices)[index];
+      expanded[index] = vertices[value];
+    }
+    vertices = expanded;
+  }
   result = vitamips_vita_gxm_ge_draw(
       backend->gxm, vertices, primitive->count, primitive->vertex_type,
-      primitive->type, &state->raster);
+      primitive->type, state);
   sceClibPrintf("[VitaMips] GE draw: count=%u type=%u result=%d stage=%s\n",
                 primitive->count, primitive->type, result,
                 vitamips_vita_gxm_last_stage(backend->gxm));

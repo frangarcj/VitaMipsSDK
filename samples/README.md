@@ -62,3 +62,10 @@ through the GXM backend. Its current pattern contains opposite windings under
 prove culling, depth testing and depth writes rather than relying on visual
 inspection alone. The explicit CDRAM list is a bring-up constraint until
 visibility or staging for normal Allegrex RAM is implemented.
+
+`16-gum-indexed` keeps GUM on Allegrex, where PSPSDK performs its matrix work
+and flushes model/view/projection state through ordinary GE commands before
+calling GU. Four color vertices and six 16-bit indices form a rotated quad.
+The ARM side decodes the persistent matrices and lowers the 3D vertex path to
+a vitaShaRK-generated GXM shader; a captured-frame regression checks pixels
+from both indexed triangles.

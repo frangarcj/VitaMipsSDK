@@ -48,10 +48,19 @@ The backend generates Cg from a normalized GE state key. vitaShaRK loads
 backend copies the GXP before releasing compiler output, registers it with the
 GXM shader patcher and caches both source key and registered program.
 
-The first key represents untextured 2D vertices with RGBA8888 color. Later keys
-add texture/CLUT mode, alpha test, fog, lighting and other state that genuinely
+The first key represents untextured 2D vertices with RGBA8888 color. The 3D
+key accepts the same color/float-position layout and applies the persistent PSP
+model, view and projection matrices as vertex uniforms. Later keys add
+texture/CLUT mode, alpha test, fog, lighting and other state that genuinely
 changes shader code. Blend, depth, stencil, cull and scissor remain native GXM
 state where possible and must not cause shader variants unnecessarily.
+
+GUM remains the unmodified PSPSDK user library on Allegrex; it is not an ARM
+service and it is unrelated to ARM NEON. Disassembly shows that
+`sceGumDrawArray` updates dirty matrices through `sceGuSetMatrix` and then
+tail-calls `sceGuDrawArray`. The emitted GE pairs are model `0x3a/0x3b`, view
+`0x3c/0x3d`, projection `0x3e/0x3f` and texture `0x40/0x41`. Affine matrices
+carry four float3 columns while projection carries all sixteen floats.
 
 ## Raster state reversed for phase 8.2
 
@@ -172,3 +181,25 @@ ownership until scene completion. The GE backend therefore allocates each draw
 a distinct slice of a per-list vertex arena. Reusing offset zero caused the
 following draw to overwrite the clear vertices before the GPU consumed them;
 the framebuffer capture exposed that bug as a diagonal half-clear.
+
+## Indexed GUM hardware regression
+
+`16-gum-indexed` uses the installed `libpspgum.a` and `libpspgu.a` to emit an
+orthographic projection, translated/rotated model matrix and one indexed 3D
+draw. Its four RGBA8888/float-position vertices are referenced by six 16-bit
+indices. The first hardware run exposed a matrix transpose as a collapsed
+stripe; PSP matrices are column-major, so the Cg shader applies them using the
+matching row-vector representation after uniform upload.
+
+The corrected 2026-07-16 run reports a `356`-byte list, `89` words (`83`
+consumed), two primitives including clear, `sync=0` and no Kermit timeout. The
+capture SHA-256 is
+`37bfcade0252911ac78500f38b3f6bb1fb7c4b7ab3f15df183e2830079a19dd3`.
+Retrieve and verify it with:
+
+```sh
+VERIFY=./verify-gum-frame.sh ./capture-frame.sh ge-gum-indexed.ppm
+```
+
+The verifier checks background, rotated exclusion, pixels owned by each of the
+two indexed triangles and their shared seam.

@@ -1,6 +1,6 @@
 SDK_ROOT := $(abspath .)
 
-.PHONY: all mips test hello-libc libc-heap timer-probe pspsdk-template controller display-vblank vita-native-display msfs kermit-basic upstream-interrupt gu-triangle \
+.PHONY: all mips test hello-libc libc-heap timer-probe pspsdk-template controller display-vblank vita-native-display msfs kermit-basic upstream-interrupt gu-triangle gum-indexed \
         regression-mips clean
 
 all: test mips
@@ -44,6 +44,9 @@ upstream-interrupt: mips
 gu-triangle: mips
 	$(MAKE) -C samples/15-gu-triangle
 
+gum-indexed: mips
+	$(MAKE) -C samples/16-gum-indexed
+
 regression-mips: mips
 	$(MAKE) -C runner/mips clean all SAMPLE=triangle
 
@@ -58,5 +61,6 @@ clean:
 	$(MAKE) -C samples/07-vita-native-display clean
 	$(MAKE) -C samples/08-msfs clean
 	$(MAKE) -C samples/15-gu-triangle clean
+	$(MAKE) -C samples/16-gum-indexed clean
 	$(MAKE) -C runner/mips clean
 	$(MAKE) -C tests clean

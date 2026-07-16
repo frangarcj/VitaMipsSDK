@@ -583,6 +583,15 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
   - [x] Añadir patrones enfrentados que distingan inequívocamente cull y depth
         y verificarlos por píxel en una captura de hardware.
 - [ ] Fase 8.3 — formatos de vértice, índices y transformaciones 3D/GUM.
+  - [x] Revertir `sceGumDrawArray`, `sceGumUpdateMatrix` y los comandos
+        model/view/projection/texture emitidos por `sceGuSetMatrix`.
+  - [x] Mantener GUM/VFPU en MIPS y persistir matrices GE en el decoder ARM.
+  - [x] Soportar RGBA8888 + posición float 3D con índices de 8 y 16 bits.
+  - [x] Aplicar matrices PSP en un shader GXM generado por vitaShaRK.
+  - [x] Ejecutar un quad GUM rotado e indexado y validarlo por píxeles
+        (`356` bytes, `89/83` words, `2` primitives, `sync=0`).
+  - [ ] Añadir posiciones 8/16-bit, normales, texturas y otros layouts PSP.
+  - [ ] Añadir las primitivas GE restantes y un sample GUM en perspectiva.
 - [ ] Fase 8.4 — texturas, swizzle, mipmaps y CLUT.
 - [ ] Fase 8.5 — alpha/stencil/blend, fog, iluminación y shaders por estado.
 - [ ] Fase 8.6 — scheduler fiel: listas múltiples, `CALL/RET`, `SIGNAL`,

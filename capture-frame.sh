@@ -6,6 +6,7 @@ VITA_IP=${VITA_IP:-192.168.0.30}
 FTP_PORT=${FTP_PORT:-1337}
 REMOTE=${REMOTE:-/ux0:/data/VitaMips/ge-frame.ppm}
 OUTPUT=${1:-$ROOT/ge-frame.ppm}
+VERIFY=${VERIFY:-$ROOT/verify-ge-frame.sh}
 TEMP=$OUTPUT.tmp
 
 cleanup()
@@ -30,4 +31,6 @@ mv "$TEMP" "$OUTPUT"
 trap - EXIT HUP INT TERM
 echo "Captured $OUTPUT"
 shasum -a 256 "$OUTPUT"
-"$ROOT/verify-ge-frame.sh" "$OUTPUT"
+if [ "$VERIFY" != 0 ]; then
+  "$VERIFY" "$OUTPUT"
+fi
