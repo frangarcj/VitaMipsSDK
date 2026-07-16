@@ -687,9 +687,9 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         exactos; la única copia es la lista K0 interna de `sceGuInit`.
         `22-gu-texture-formats` validó `direct=1`, los cinco formatos por
         `shared-cdram`, las 21 aserciones y el mismo SHA-256 anterior.
-  - [ ] Repetir el smoke de hardware Kermit, display, audio y filesystem tras
-        integrar el gestor KU; los tests offline completos ya permanecen
-        verdes y estos servicios no enlazan el módulo GE.
+  - [x] Repetir el smoke de hardware tras integrar el gestor KU (2026-07-16):
+        Kermit `398/398`, display `delta=3`, audio `64/64` y filesystem 53
+        requests; todos terminaron PASS, sin timeout, bad request ni excepción.
   - [ ] Diseñar PSX fastmem sin page faults: máscaras para RAM/mirrors, tabla
         software para BIOS/MMIO, slow path del DRC y dirty tracking medido.
   - [ ] Publicar code cache DRC con writeback D-cache e invalidate I-cache;

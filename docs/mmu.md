@@ -187,3 +187,15 @@ CCCCCCCC -> CCCCCFFC -> CCCCCFFC -> CCCCCFCC -> CCCCCCCC
 El bloque solapado permaneció en `F` tras liberar al primer propietario y se
 restauró a `C` sólo con el segundo. Los aliases devueltos fueron `08040000` y
 `48040000`; el sample terminó `PASS` sin excepción ni tráfico Kermit.
+
+### Regresión de servicios tras integrar KU
+
+Los smokes de hardware del 2026-07-16 confirmaron que el gestor opt-in no
+altera los servicios que permanecen en K0/K1:
+
+- Kermit completó 398 requests y 398 respuestas, con `timeout=0`;
+- display observó tres VBlank exactos (`165 -> 168`) sin tráfico Kermit;
+- audio completó 64 requests, 32.768 frames y 512 bloques nativos sin errores;
+- MSFS completó el round trip confinado de 16.641 bytes en 53 requests.
+
+Los cuatro terminaron `PASS`, sin bad request ni excepción MIPS.
