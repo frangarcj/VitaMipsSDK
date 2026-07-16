@@ -590,8 +590,12 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
   - [x] Aplicar matrices PSP en un shader GXM generado por vitaShaRK.
   - [x] Ejecutar un quad GUM rotado e indexado y validarlo por píxeles
         (`356` bytes, `89/83` words, `2` primitives, `sync=0`).
-  - [ ] Añadir posiciones 8/16-bit, normales, texturas y otros layouts PSP.
-  - [ ] Añadir las primitivas GE restantes y un sample GUM en perspectiva.
+  - [x] Normalizar colores 5650/5551/4444/8888 y posiciones S8/S16/F32 con
+        las reglas de alineación y stride de PSPSDK.
+  - [x] Validar perspectiva, profundidad, RGB565/S16 e índices U8 con un cubo
+        GUM (`380` bytes, `95/89` words, `2` primitives, `sync=0`).
+  - [ ] Añadir normales, pesos/morph y otros layouts PSP compuestos.
+  - [ ] Añadir las primitivas GE restantes.
 - [ ] Fase 8.4 — texturas, swizzle, mipmaps y CLUT.
 - [ ] Fase 8.5 — alpha/stencil/blend, fog, iluminación y shaders por estado.
 - [ ] Fase 8.6 — scheduler fiel: listas múltiples, `CALL/RET`, `SIGNAL`,

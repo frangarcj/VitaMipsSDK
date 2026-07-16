@@ -203,3 +203,25 @@ VERIFY=./verify-gum-frame.sh ./capture-frame.sh ge-gum-indexed.ppm
 
 The verifier checks background, rotated exclusion, pixels owned by each of the
 two indexed triangles and their shared seam.
+
+## Compact perspective hardware regression
+
+PSPSDK lays out vertex members as weights, texture coordinates, color, normal
+and position, aligning each present member to its scalar size and the final
+stride to four bytes. VitaMips now normalizes RGB565, RGBA5551, RGBA4444 and
+RGBA8888 plus signed 8/16-bit or float positions. Compact 3D integers use PSP's
+signed-normalized coordinate mapping; transformed 2D integers retain screen
+coordinates. Unsupported weights, morphs, normals and texture coordinates are
+rejected explicitly until their corresponding pipeline state exists.
+
+`17-gum-perspective` draws a rotated cube from eight RGB565/S16 vertices and
+thirty-six U8 indices under `sceGumPerspective`. On Vita its `380`-byte list
+contains `95` words (`89` consumed), executes clear plus one draw, returns
+`sync=0` and has no Kermit timeout. The capture SHA-256 is
+`704a42dec87786da5e3a6d40173000d528be69b106d1a912b41a64f7523bb45e`.
+The three visible faces and a depth-controlled center pixel are checked with:
+
+```sh
+VERIFY=./verify-perspective-frame.sh \
+  ./capture-frame.sh ge-gum-perspective.ppm
+```

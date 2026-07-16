@@ -69,3 +69,9 @@ calling GU. Four color vertices and six 16-bit indices form a rotated quad.
 The ARM side decodes the persistent matrices and lowers the 3D vertex path to
 a vitaShaRK-generated GXM shader; a captured-frame regression checks pixels
 from both indexed triangles.
+
+`17-gum-perspective` exercises the compact path instead of repeating the float
+layout: a perspective GUM cube uses RGB565 colors, signed 16-bit positions and
+8-bit indices. The host normalizer follows PSPSDK's member alignment and
+converts the source layout to the canonical GXM stream while preserving the
+original GE matrices and depth state.

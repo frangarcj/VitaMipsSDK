@@ -408,16 +408,13 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
                               const VitaMipsGeState *state)
 {
   VitaMipsGeVertexBasic2D *destination;
-  uint32_t base_vertex_type;
   int transformed_2d;
   uint32_t index;
   int result;
 
-  base_vertex_type = vertex_type & ~VITAMIPS_GE_VTYPE_INDEX_MASK;
-  transformed_2d = base_vertex_type == VITAMIPS_GE_VTYPE_BASIC_2D;
+  transformed_2d = (vertex_type & VITAMIPS_GE_VTYPE_TRANSFORM_2D) != 0u;
   if (!gxm->ge_initialized || !vertices || !state || vertex_count == 0u ||
       vertex_count > VITAMIPS_GXM_MAX_VERTICES || vertex_count % 3u != 0u ||
-      (!transformed_2d && base_vertex_type != VITAMIPS_GE_VTYPE_BASIC_3D) ||
       primitive_type != 3u)
     return -1;
   destination = ge_reserve_vertices(gxm, vertex_count);
