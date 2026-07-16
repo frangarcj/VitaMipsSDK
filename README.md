@@ -63,6 +63,7 @@ VITAMIPS_SAMPLE=23-gu-lena ./build.sh         # uses adjacent SuperPSX Lena TIM
 VITAMIPS_SAMPLE=24-gu-texture-extended ./build.sh # T16/T32 and DXT1/3/5
 VITAMIPS_SAMPLE=29-gu-texture-swizzle ./build.sh  # PSP 16-byte x 8-row tiles
 VITAMIPS_SAMPLE=30-gu-texture-mipmap ./build.sh   # two-level automatic LOD
+VITAMIPS_SAMPLE=31-gum-texture-3d ./build.sh      # perspective UV + texture matrix
 ```
 
 Compatible GE textures use shared CDRAM without a per-draw copy by default.

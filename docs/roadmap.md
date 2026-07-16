@@ -660,7 +660,9 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
     - [x] Ejecutar en Vita el gate endurecido con padding T16 mutable:
           `hits=4 misses=6 resets=0`, `sync=0/0`, 21 aserciones y SHA-256
           `6ff5e4daabaa05e2bf7655f77f4044421e6c6259dc0f461dd050df7604d08312`.
-  - [ ] Añadir texturas 3D con matriz UV.
+  - [x] Añadir texturas 3D con interpolación en perspectiva y matriz UV para
+        `GU_TEXTURE_COORDS` y `GU_TEXTURE_MATRIX` proyectada desde posición o
+        UV. Los modos por normal y environment esperan a iluminación.
   - [x] Invertir el swizzle PSP de texeles en tiles de 16 bytes por 8 filas
         para formatos directos y T4/T8/T16/T32. El sample GU real 29 pasa en
         Vita (`220` bytes, `55/49` words, `sync=0`) y su captura es bit a bit

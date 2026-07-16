@@ -503,6 +503,36 @@ The post-change extended-format gate also retained `hits=4 misses=6 resets=0`,
 `sync=0/0`, all 21 pixel assertions and SHA-256
 `6ff5e4daabaa05e2bf7655f77f4044421e6c6259dc0f461dd050df7604d08312`.
 
+## 3D texture coordinates and texture matrices
+
+Disassembly of the installed PSPSDK `libpspgu.a` fixes the mapping state:
+`sceGuTexMapMode` emits `TMAP 0xc0`, with map mode in bits 0..1 and projection
+source in bits 8..9; `sceGuTexProjMapMode` updates those projection bits.
+`TSHADE 0xc1` carries the V light in bits 0..1 and U light in bits 8..9. The
+portable decoder persists all four fields.
+
+The GXM backend now has a distinct textured-3D vertex program. It applies the
+PSP model/view/projection matrices to position and leaves texture varyings for
+perspective-correct GPU interpolation. Direct coordinates use PSP
+scale/offset. Matrix mode selects either object position or raw UV as its
+source, multiplies the affine PSP texture matrix, scales S/T and carries Q to
+the fragment shader for the projective divide. Normal-based projection and
+environment mapping remain rejected until the matching normal and lighting
+state exists; they are not approximated with zero normals.
+
+`31-gum-texture-3d` submits two real GUM triangle strips: direct UV on the
+left and `GU_TEXTURE_MATRIX + GU_UV` on the right, using the PSP test matrix
+that produces constant Q=1. The 2026-07-16 Vita run reports a `548`-byte list,
+`137` words (`131` consumed), `sync=0`, draw state `texmap=0/0` then `1/1`,
+and no timeout. Both perspective panels retain all four exact texture
+quadrants. Complete capture SHA-256:
+`87b89ed6f42877f3fed0c50f7a70705153c1853b1d4d76c102256b89628421ba`.
+
+```sh
+VERIFY=./verify-texture-3d-frame.sh \
+  ./capture-frame.sh ge-gum-texture-3d.ppm
+```
+
 ## Primitive topology hardware regression
 
 PSPSDK defines seven GE topologies: points, lines, line strip, triangles,

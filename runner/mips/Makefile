@@ -115,6 +115,10 @@ else ifeq ($(SAMPLE),30-gu-texture-mipmap)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/30-gu-texture-mipmap/main.c
 PSPCOMPAT_LIBS = -lvitamips_pspcompat
 SAMPLE_LIBS = -lpspgu -lm
+else ifeq ($(SAMPLE),31-gum-texture-3d)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/31-gum-texture-3d/main.c
+PSPCOMPAT_LIBS = -lvitamips_pspcompat
+SAMPLE_LIBS = -lpspgum -lpspgu -lm
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else

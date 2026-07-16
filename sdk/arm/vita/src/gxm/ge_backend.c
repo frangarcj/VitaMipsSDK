@@ -71,6 +71,7 @@ int vitamips_vita_ge_gxm_draw(void *context,
   uint32_t render_vertex_type;
   int screen_primitive;
   int projected_to_screen;
+  int texture_needs_uv;
   int result;
 
   if (!backend || !backend->platform || !backend->gxm || !state ||
@@ -100,26 +101,34 @@ int vitamips_vita_ge_gxm_draw(void *context,
   index_format = primitive->vertex_type & VITAMIPS_GE_VTYPE_INDEX_MASK;
   if (vitamips_ge_vertex_layout(primitive->vertex_type, &layout) < 0 ||
       state->raster.lighting_enabled ||
-      (state->raster.texture_enabled &&
-       (layout.texture_size == 0u || !layout.transformed_2d ||
-        state->texture.address[0] == 0u ||
-        state->texture.buffer_width[0] == 0u ||
-        state->texture.width[0] == 0u || state->texture.width[0] > 512u ||
-        state->texture.height[0] == 0u || state->texture.height[0] > 512u ||
-        state->texture.pixel_format > 10u ||
-        (state->texture.max_mip_level == 0u ?
-             state->texture.min_filter > 1u :
-             (state->texture.pixel_format > 3u ||
-              state->texture.swizzled || state->texture.level_mode != 0u ||
-              state->texture.level_bias_16 != 0 ||
-              state->texture.min_filter < 4u ||
-              state->texture.min_filter > 7u)) ||
-        state->texture.mag_filter > 1u ||
-        state->texture.wrap_u > 1u || state->texture.wrap_v > 1u ||
-        (state->texture.function != 0u && state->texture.function != 3u))) ||
       (index_format != 0u && index_format != VITAMIPS_GE_VTYPE_INDEX_U8 &&
        index_format != VITAMIPS_GE_VTYPE_INDEX_U16) ||
       (index_format != 0u && primitive->index_address == 0u))
+    return -1;
+  texture_needs_uv = layout.transformed_2d || state->texture.map_mode == 0u ||
+      (state->texture.map_mode == 1u &&
+       state->texture.projection_mode == 1u);
+  if (state->raster.texture_enabled &&
+      ((texture_needs_uv && layout.texture_size == 0u) ||
+       (!layout.transformed_2d &&
+        (state->texture.map_mode > 1u ||
+         (state->texture.map_mode == 1u &&
+          state->texture.projection_mode > 1u))) ||
+       state->texture.address[0] == 0u ||
+       state->texture.buffer_width[0] == 0u ||
+       state->texture.width[0] == 0u || state->texture.width[0] > 512u ||
+       state->texture.height[0] == 0u || state->texture.height[0] > 512u ||
+       state->texture.pixel_format > 10u ||
+       (state->texture.max_mip_level == 0u ?
+            state->texture.min_filter > 1u :
+            (state->texture.pixel_format > 3u ||
+             state->texture.swizzled || state->texture.level_mode != 0u ||
+             state->texture.level_bias_16 != 0 ||
+             state->texture.min_filter < 4u ||
+             state->texture.min_filter > 7u)) ||
+       state->texture.mag_filter > 1u ||
+       state->texture.wrap_u > 1u || state->texture.wrap_v > 1u ||
+       (state->texture.function != 0u && state->texture.function != 3u)))
     return -1;
 
   maximum_index = primitive->count - 1u;
@@ -205,6 +214,8 @@ int vitamips_vita_ge_gxm_draw(void *context,
   screen_primitive = primitive->type <= VITAMIPS_GE_PRIMITIVE_LINE_STRIP ||
                      primitive->type == VITAMIPS_GE_PRIMITIVE_SPRITES;
   projected_to_screen = screen_primitive && !layout.transformed_2d;
+  if (projected_to_screen && state->raster.texture_enabled)
+    return -1;
   lower_input = expanded;
   render_vertex_type = primitive->vertex_type;
   render_state = state;
@@ -230,8 +241,12 @@ int vitamips_vita_ge_gxm_draw(void *context,
       backend->gxm, lowered, lowered_count, render_vertex_type,
       lowered_type, render_state, texture_pixels, clut_pixels);
   sceClibPrintf("[VitaMips] GE draw: count=%u/%u type=%u/%u project=%d "
-                "result=%d stage=%s\n", primitive->count, lowered_count,
-                primitive->type, lowered_type, projected_to_screen, result,
+                "texmap=%u/%u result=%d stage=%s\n",
+                primitive->count, lowered_count,
+                primitive->type, lowered_type, projected_to_screen,
+                state->raster.texture_enabled ? state->texture.map_mode : 0u,
+                state->raster.texture_enabled ?
+                    state->texture.projection_mode : 0u, result,
                 vitamips_vita_gxm_last_stage(backend->gxm));
   return result;
 }
