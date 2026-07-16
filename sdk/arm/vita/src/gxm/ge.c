@@ -408,15 +408,42 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
                               const VitaMipsGeState *state)
 {
   VitaMipsGeVertexBasic2D *destination;
+  SceGxmPrimitiveType gxm_primitive;
   int transformed_2d;
   uint32_t index;
   int result;
 
   transformed_2d = (vertex_type & VITAMIPS_GE_VTYPE_TRANSFORM_2D) != 0u;
   if (!gxm->ge_initialized || !vertices || !state || vertex_count == 0u ||
-      vertex_count > VITAMIPS_GXM_MAX_VERTICES || vertex_count % 3u != 0u ||
-      primitive_type != 3u)
+      vertex_count > VITAMIPS_GE_MAX_LOWERED_VERTICES)
     return -1;
+  switch (primitive_type) {
+  case VITAMIPS_GE_PRIMITIVE_POINTS:
+    gxm_primitive = SCE_GXM_PRIMITIVE_POINTS;
+    break;
+  case VITAMIPS_GE_PRIMITIVE_LINES:
+    if ((vertex_count & 1u) != 0u)
+      return -1;
+    gxm_primitive = SCE_GXM_PRIMITIVE_LINES;
+    break;
+  case VITAMIPS_GE_PRIMITIVE_TRIANGLES:
+    if (vertex_count % 3u != 0u)
+      return -1;
+    gxm_primitive = SCE_GXM_PRIMITIVE_TRIANGLES;
+    break;
+  case VITAMIPS_GE_PRIMITIVE_TRIANGLE_STRIP:
+    if (vertex_count < 3u)
+      return -1;
+    gxm_primitive = SCE_GXM_PRIMITIVE_TRIANGLE_STRIP;
+    break;
+  case VITAMIPS_GE_PRIMITIVE_TRIANGLE_FAN:
+    if (vertex_count < 3u)
+      return -1;
+    gxm_primitive = SCE_GXM_PRIMITIVE_TRIANGLE_FAN;
+    break;
+  default:
+    return -1;
+  }
   destination = ge_reserve_vertices(gxm, vertex_count);
   if (!destination)
     return -1;
@@ -436,8 +463,8 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
   if (!transformed_2d && (result = ge_set_3d_matrices(gxm, state)) < 0)
     return result;
   sceGxmSetVertexStream(gxm->context, 0, destination);
-  gxm->last_stage = "GE draw triangles";
-  if ((result = sceGxmDraw(gxm->context, SCE_GXM_PRIMITIVE_TRIANGLES,
+  gxm->last_stage = "GE draw primitive";
+  if ((result = sceGxmDraw(gxm->context, gxm_primitive,
                            SCE_GXM_INDEX_FORMAT_U16, gxm->indices,
                            vertex_count)) < 0)
     return result;

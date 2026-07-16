@@ -66,6 +66,10 @@ else ifeq ($(SAMPLE),17-gum-perspective)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/17-gum-perspective/main.c
 PSPCOMPAT_LIBS = -lvitamips_pspcompat
 SAMPLE_LIBS = -lpspgum -lpspgu -lm
+else ifeq ($(SAMPLE),18-gu-primitives)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/18-gu-primitives/main.c
+PSPCOMPAT_LIBS = -lvitamips_pspcompat
+SAMPLE_LIBS = -lpspgu
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else

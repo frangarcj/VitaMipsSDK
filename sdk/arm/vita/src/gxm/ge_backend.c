@@ -1,4 +1,5 @@
 #include <vitamips/arm/vita/ge_gxm.h>
+#include <vitamips/ge_primitive.h>
 #include <vitamips/ge_vertex.h>
 
 #include <stdint.h>
@@ -48,18 +49,22 @@ int vitamips_vita_ge_gxm_draw(void *context,
                               const VitaMipsGePrimitive *primitive)
 {
   VitaMipsVitaGeGxm *backend = context;
-  VitaMipsGeVertexBasic2D expanded[96];
+  VitaMipsGeVertexBasic2D expanded[VITAMIPS_GE_MAX_PRIMITIVE_VERTICES];
+  VitaMipsGeVertexBasic2D lowered[VITAMIPS_GE_MAX_LOWERED_VERTICES];
   VitaMipsGeVertexLayout layout;
   uint8_t *vertices;
   const void *indices;
   uint32_t index_format;
   uint32_t maximum_index;
+  uint32_t lowered_type;
+  uint32_t lowered_count;
   uint32_t index;
   uint32_t size;
   int result;
 
   if (!backend || !backend->platform || !backend->gxm || !state ||
-      !primitive || primitive->count == 0u || primitive->count > 96u)
+      !primitive || primitive->count == 0u ||
+      primitive->count > VITAMIPS_GE_MAX_PRIMITIVE_VERTICES)
     return -1;
   if (state->raster.clear_enabled) {
     VitaMipsGeVertexClear2D *clear_vertices;
@@ -120,11 +125,17 @@ int vitamips_vita_ge_gxm_draw(void *context,
             &expanded[index]) < 0)
       return -1;
   }
+  if (vitamips_ge_primitive_lower(
+          primitive->type, layout.transformed_2d, expanded,
+          primitive->count, lowered, VITAMIPS_GE_MAX_LOWERED_VERTICES,
+          &lowered_type, &lowered_count) < 0)
+    return -1;
   result = vitamips_vita_gxm_ge_draw(
-      backend->gxm, expanded, primitive->count, primitive->vertex_type,
-      primitive->type, state);
-  sceClibPrintf("[VitaMips] GE draw: count=%u type=%u result=%d stage=%s\n",
-                primitive->count, primitive->type, result,
+      backend->gxm, lowered, lowered_count, primitive->vertex_type,
+      lowered_type, state);
+  sceClibPrintf("[VitaMips] GE draw: count=%u/%u type=%u/%u result=%d "
+                "stage=%s\n", primitive->count, lowered_count,
+                primitive->type, lowered_type, result,
                 vitamips_vita_gxm_last_stage(backend->gxm));
   return result;
 }

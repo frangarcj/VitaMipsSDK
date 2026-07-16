@@ -225,3 +225,35 @@ The three visible faces and a depth-controlled center pixel are checked with:
 VERIFY=./verify-perspective-frame.sh \
   ./capture-frame.sh ge-gum-perspective.ppm
 ```
+
+## Primitive topology hardware regression
+
+PSPSDK defines seven GE topologies: points, lines, line strip, triangles,
+triangle strip, triangle fan and sprites. The Vita backend retains the native
+triangle topologies, expands line strips into segments, and follows the PSP
+screen-space rules for 2D points, lines and sprites. A point covers the unit
+rectangle from `(x,y)` to `(x+1,y+1)`. A line becomes the one-pixel biased quad
+used by the PSP software-transform reference. A sprite takes two diagonal
+corners but copies color and Z from the second vertex into all four generated
+corners. Incomplete line/triangle/sprite groups discard their trailing vertex,
+matching GE behavior.
+
+This lowering is deliberately limited to `GU_TRANSFORM_2D` for points, lines
+and sprites. Sony expands those primitives after projection; mixing object X/Y
+before a perspective matrix would look plausible but be wrong. Their 3D forms
+remain rejected until the backend has a shared screen-space projection stage.
+Triangle lists, strips and fans work in both transformed and 3D paths.
+
+`18-gu-primitives` emits clear plus all six previously missing forms through
+the real PSPSDK `libpspgu.a`. The 2026-07-16 Vita run reports a `272`-byte list,
+`68` words (`62` consumed), seven primitives, `sync=0` and no Kermit timeout.
+Points and lines are expanded to 24/12 vertices, line strip to 18, and the
+two-vertex sprite to six triangle vertices. The hardware capture SHA-256 is
+`5693e1e201be39b3683303c0278b8f7e31bd00fed200c48b60d61c56d63afdb8`.
+Verify points, one-pixel line coverage, strip/fan interiors and the sprite's
+second-vertex color with:
+
+```sh
+VERIFY=./verify-primitives-frame.sh \
+  ./capture-frame.sh ge-gu-primitives.ppm
+```

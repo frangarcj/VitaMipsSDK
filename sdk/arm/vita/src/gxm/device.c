@@ -279,7 +279,7 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
 
   gxm->vertices = mapped_alloc(VITAMIPS_GXM_TOTAL_LEGACY_VERTICES * sizeof(VitaMipsGxmLegacyVertex),
                             SCE_GXM_MEMORY_ATTRIB_READ, &gxm->vertex_uid);
-  gxm->indices = mapped_alloc(VITAMIPS_GXM_TOTAL_LEGACY_VERTICES * sizeof(uint16_t),
+  gxm->indices = mapped_alloc(VITAMIPS_GXM_INDEX_CAPACITY * sizeof(uint16_t),
                            SCE_GXM_MEMORY_ATTRIB_READ, &gxm->index_uid);
   if (!gxm->vertices || !gxm->indices)
     return -1;
@@ -293,7 +293,7 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
   gxm->vertices[5] = (VitaMipsGxmLegacyVertex){0.55f, -0.5f};
   {
     uint32_t i;
-    for (i = 0; i < VITAMIPS_GXM_TOTAL_LEGACY_VERTICES; i++)
+    for (i = 0; i < VITAMIPS_GXM_INDEX_CAPACITY; i++)
       gxm->indices[i] = (uint16_t)i;
   }
 

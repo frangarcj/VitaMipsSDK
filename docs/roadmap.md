@@ -595,7 +595,10 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
   - [x] Validar perspectiva, profundidad, RGB565/S16 e índices U8 con un cubo
         GUM (`380` bytes, `95/89` words, `2` primitives, `sync=0`).
   - [ ] Añadir normales, pesos/morph y otros layouts PSP compuestos.
-  - [ ] Añadir las primitivas GE restantes.
+  - [x] Añadir points, lines, line strip, triangle strip/fan y sprites para
+        `GU_TRANSFORM_2D`, con galería y validación por framebuffer.
+  - [ ] Expandir points, lines y sprites 3D después de proyección, no en
+        coordenadas de objeto.
 - [ ] Fase 8.4 — texturas, swizzle, mipmaps y CLUT.
 - [ ] Fase 8.5 — alpha/stencil/blend, fog, iluminación y shaders por estado.
 - [ ] Fase 8.6 — scheduler fiel: listas múltiples, `CALL/RET`, `SIGNAL`,
