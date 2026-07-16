@@ -8,7 +8,7 @@
 #define VITAMIPS_GE_CHANNEL          0u
 #define VITAMIPS_GE_SUBMIT           0xE010u
 #define VITAMIPS_GE_MAX_LIST_WORDS   0x20000u
-#define VITAMIPS_GE_LIST_ARENA_ADDR  0x88040000u
+#define VITAMIPS_GE_LIST_ARENA_ADDR  0x08040000u
 #define VITAMIPS_GE_LIST_ARENA_SIZE  0x00080000u
 
 #define VITAMIPS_GE_VTYPE_TEXTURE_MASK (3u << 0)
@@ -255,15 +255,33 @@ static inline uint64_t vitamips_ge_submit_metadata(uint32_t sequence,
   return ((uint64_t)sequence << 32) | list_offset;
 }
 
-/* sceGuInit can submit a PSP physical address while GU_DIRECT records through
-   the PSPSDK 0x40000000 alias.  Only unsegmented addresses need promotion to
-   the cached bare-metal alias; already-segmented producer addresses survive. */
+/* GU_DIRECT applies bit 30 to a KU0 list. The GE module opens its CDRAM arena
+   with Sony protection F, so the producer view is the real uncached KU1
+   alias. Already-segmented producer addresses survive unchanged. */
 static inline uint32_t vitamips_ge_mips_producer_alias(uint32_t address)
 {
-  if ((address & 0xe0000000u) == 0u)
-    return (address & 0x1fffffffu) | 0x80000000u;
+  uint32_t physical = address & 0x1fffffffu;
+  if ((address & 0xe0000000u) == 0u) {
+    if (physical >= VITAMIPS_GE_LIST_ARENA_ADDR &&
+        physical < VITAMIPS_GE_LIST_ARENA_ADDR +
+                   VITAMIPS_GE_LIST_ARENA_SIZE)
+      return physical | 0x40000000u;
+    return physical | 0x80000000u;
+  }
   return address;
 }
+
+static inline int vitamips_ge_direct_list_range(uint32_t physical,
+                                                uint32_t size)
+{
+  return size != 0u && size <= VITAMIPS_GE_LIST_ARENA_SIZE &&
+         physical >= VITAMIPS_GE_LIST_ARENA_ADDR &&
+         physical - VITAMIPS_GE_LIST_ARENA_ADDR <=
+             VITAMIPS_GE_LIST_ARENA_SIZE - size;
+}
+
+uint32_t vitamips_ge_direct_list_count(void);
+uint32_t vitamips_ge_published_list_count(void);
 
 _Static_assert(sizeof(VitaMipsGeVertexBasic2D) == 16,
                "basic GE vertex layout");

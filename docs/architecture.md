@@ -127,8 +127,12 @@ the same device; they must not initialize a second standalone GXM runtime.
 The bare-metal payload, static data and heap at `0x88600000..0x88800000` are
 aliases of the shared CDRAM region at physical `0x08600000..0x08800000`, so ARM
 can map their GE lists after normalizing the MIPS address. The first sample
-still places its list explicitly in a separate CDRAM arena to make ownership
-obvious. General PSP compatibility must not extrapolate this result to memory
+places its list explicitly in a separate CDRAM arena to make ownership
+obvious. The GE MIPS module opens that arena as KU0/KU1 for its lifetime, so
+PSPSDK's bit-30 alias records through uncached KU1 and the completed
+application list reaches ARM without a publication copy. Its internal
+`sceGuInit` K0 list retains a bounded K1 fallback. General PSP compatibility
+must not extrapolate this result to memory
 outside the VitaMips linker range; such pointers require a proven ARM mapping
 or bounded staging.
 

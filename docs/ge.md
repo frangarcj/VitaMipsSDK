@@ -26,20 +26,20 @@ static data and heap at `0x88600000..0x88800000` alias shared CDRAM and are
 visible after address normalization. Memory outside that linker range still
 requires a proven mapping or explicit staging.
 
-GU receives MIPS virtual addresses, not physical CDRAM addresses. The bring-up
-arena is therefore exposed as cached alias `0x88040000`; PSPSDK GU applies its
-normal uncached alias bit while emitting the list. RPC descriptors normalize
-that pointer back to physical `0x08040000` before ARM maps it.
+GU receives MIPS virtual addresses, not physical CDRAM addresses. The linked
+GE module acquires the 512 KiB list arena with the CDRAM region manager during
+startup and releases it during shutdown. Applications receive KU0
+`0x08040000`; PSPSDK GU applies bit 30 and records through the real uncached
+KU1 alias `0x48040000`. RPC descriptors normalize either alias back to physical
+`0x08040000` before ARM maps it.
 
-This follows the same ownership boundary reversed in Sony's ME and audio
-wrappers: the producer finishes the complete buffer, publishes its range, and
-only then sends a pointer-bearing request. In this bare-metal environment
-`sceGuInit` submits an unsegmented `0x08...` address while direct GU recording
-uses `0xC8...`. The MIPS GE layer reads through the producer's valid alias and
-copies each completed word through the matching uncached `0xA8...` CDRAM alias
-before the Kermit doorbell. This is the current safe equivalent of Sony's
-`sceKernelDcacheWritebackInvalidateRange`; it can be optimized only after the
-`0xC...` cache operation has been reproduced without exceptions.
+This follows the ownership boundary reversed in Sony's ME and audio wrappers:
+the producer completes the buffer before sending a pointer-bearing request.
+For application lists already written through the managed KU1 arena, a memory
+barrier is sufficient and the MIPS layer sends the descriptor without copying
+the words. `sceGuInit()` also submits a small internal list from the payload's
+K0 data; range-based selection retains bounded K1 publication for that list
+and for any future list outside the managed arena.
 
 ## Dynamic shaders
 
@@ -175,6 +175,20 @@ is clear color at `(720,160)`, and the overlap remains red at `(480,400)` even
 though green was submitted later. The latter fails if depth testing, `GEQUAL`
 mapping or depth writes are missing. `capture-frame.sh` runs this verifier
 automatically after retrieval.
+
+The KU-managed direct-list path was validated on 2026-07-16 without changing
+that framebuffer. `15-gu-triangle` reported `484` bytes, `sync=0`,
+`direct=1 copy=1` and retained SHA-256
+`eb2792f02c058dedbcbb1876156ed228e69a4e22333000847aeb7fb88b1b53b2` with all
+pixel assertions passing. `direct=1` is the application list; the single copy
+is only libpspgu's internal K0 initialization list.
+
+`22-gu-texture-formats` then reported `628` bytes, `sync=0`, `direct=1`, 157
+decoded words, 111 consumed words and six primitives. All five direct/CLUT
+formats used `shared-cdram`; its capture retained SHA-256
+`6ff5e4daabaa05e2bf7655f77f4044421e6c6259dc0f461dd050df7604d08312` and all 21
+exact framebuffer assertions. This proves that removing list publication from
+the managed path did not regress the already zero-copy texture data path.
 
 Keeping clear and draw in one asynchronous GXM scene also requires vertex
 ownership until scene completion. The GE backend therefore allocates each draw

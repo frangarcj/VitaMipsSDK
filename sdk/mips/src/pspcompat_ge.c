@@ -4,6 +4,8 @@
 #include <string.h>
 
 #include <vitamips/ge.h>
+#include <vitamips/mips/cdram.h>
+#include <vitamips/mips/module.h>
 #include <vitamips/mips/runtime.h>
 #include <vitamips/rpc_contract.h>
 
@@ -24,11 +26,35 @@ typedef struct VitaMipsMipsGeQueue {
 static VitaMipsMipsGeQueue g_queues[VITAMIPS_GE_MAX_QUEUES];
 static PspGeCallbackData g_callbacks[VITAMIPS_GE_MAX_CALLBACKS];
 static uint32_t g_sequence;
+static uint32_t g_direct_lists;
+static uint32_t g_published_lists;
 static int g_last_queue = -1;
 static int g_edram_translation;
+static VitaMipsCdramUserRegion g_ge_list_region;
 
 static volatile VitaMipsKermitRequest *const g_request =
     (volatile VitaMipsKermitRequest *)VITAMIPS_REQUEST_BASE;
+
+static int ge_module_start(void *context)
+{
+  (void)context;
+  return vitamips_cdram_user_region_acquire(
+      VITAMIPS_GE_LIST_ARENA_ADDR, VITAMIPS_GE_LIST_ARENA_SIZE,
+      &g_ge_list_region);
+}
+
+static void ge_module_stop(void *context)
+{
+  (void)context;
+  if (g_ge_list_region.token != 0u)
+    vitamips_cdram_user_region_release(&g_ge_list_region);
+}
+
+VITAMIPS_DEFINE_MODULE(g_ge_module, "ge", 30,
+                       ge_module_start, ge_module_stop, 0);
+
+uint32_t vitamips_ge_direct_list_count(void) { return g_direct_lists; }
+uint32_t vitamips_ge_published_list_count(void) { return g_published_lists; }
 
 static uint32_t physical_address(const void *address)
 {
@@ -85,9 +111,10 @@ static uint32_t find_finish_id(const uint32_t *words, uint32_t word_count)
   return 0;
 }
 
-/* PSPSDK GU records through the 0x40000000 alias.  Allegrex cache operations
-   cannot safely target that KSEG2 address in our bare-metal setup, so publish
-   every list word through its uncached CDRAM alias before ringing Kermit. */
+/* Lists outside the KU-managed arena still need bounded publication through
+   K1. This includes libpspgu's small internal initialization list in the
+   payload image. Application GU_DIRECT lists in the managed arena are already
+   written through KU1 and must not be copied. */
 static void publish_list(const uint32_t *source, uint32_t physical,
                          uint32_t word_count)
 {
@@ -147,7 +174,13 @@ static int submit_queue(VitaMipsMipsGeQueue *queue)
   if (!cdram_pointer(queue->list, words * 4u, &offset))
     return VITAMIPS_GE_ERROR_ARGUMENT;
 
-  publish_list(producer_list(queue->list), list_address, words);
+  if (vitamips_ge_direct_list_range(list_address, words * 4u)) {
+    __asm__ volatile("sync" ::: "memory");
+    g_direct_lists++;
+  } else {
+    publish_list(producer_list(queue->list), list_address, words);
+    g_published_lists++;
+  }
   clear_request();
   g_request->args[0] = vitamips_ge_submit_metadata(++g_sequence, offset);
   g_request->args[1] = words;

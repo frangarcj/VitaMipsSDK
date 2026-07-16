@@ -107,6 +107,8 @@ int main(void)
   void *list = (void *)(uintptr_t)VITAMIPS_GE_LIST_ARENA_ADDR;
   int finish_bytes;
   int sync_result;
+  unsigned int direct_lists;
+  int pass;
 
   printf("VitaMips GU direct and CLUT textures\n");
   build_dynamic_texture();
@@ -143,9 +145,10 @@ int main(void)
 
   finish_bytes = sceGuFinish();
   sync_result = sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
-  printf("GU texture formats bytes=%d sync=%d %s\n",
-         finish_bytes, sync_result,
-         sync_result == PSP_GE_LIST_DONE ? "PASS" : "FAIL");
+  direct_lists = (unsigned int)vitamips_ge_direct_list_count();
+  pass = sync_result == PSP_GE_LIST_DONE && direct_lists >= 1u;
+  printf("GU texture formats bytes=%d sync=%d direct=%u %s\n",
+         finish_bytes, sync_result, direct_lists, pass ? "PASS" : "FAIL");
   for (;;)
     sceDisplayWaitVblankStart();
   return 0;

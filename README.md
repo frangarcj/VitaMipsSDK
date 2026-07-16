@@ -67,6 +67,10 @@ Compatible GE textures use shared CDRAM without a per-draw copy by default.
 Set `VITAMIPS_GE_ZERO_COPY=0` only to force the staging fallback while
 diagnosing texture or cache-coherency problems.
 
+GE application display lists also use a managed KU0/KU1 CDRAM arena without a
+per-list copy. A bounded publication fallback remains for libpspgu's internal
+K0 initialization list and for lists outside that arena.
+
 MSFS is confined to `ux0:data/VitaMips/ms0` by default. A trusted application
 may deliberately expose native Vita paths to MIPS code:
 

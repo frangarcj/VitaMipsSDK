@@ -25,20 +25,20 @@ como `(ptr & 0x1fffffff) | 0xa0000000`. Los registros `0xbc000000..0xbc00000c`
 aplican protección por bloques y `0xbc100040` controla tamaño/apertura; no
 proporcionan remapeo virtual arbitrario.
 
-## Causa de la copia GE
+## Causa histórica y resolución de la copia GE
 
-VitaMips coloca actualmente el arena de listas en K0 `0x88040000`. PSPSDK GU
-activa su vista uncached con `pointer | 0x40000000`, pero sobre ese puntero el
-resultado es `0xc8040000`: K2 cached, no KU1 uncached. Sony normalmente entrega
-a GU un puntero KU0 como `0x088...`, cuyo alias se convierte en `0x488...`.
+VitaMips colocaba el arena de listas en K0 `0x88040000`. PSPSDK GU activa su
+vista uncached con `pointer | 0x40000000`, pero sobre ese puntero el resultado
+era `0xc8040000`: K2 cached, no KU1 uncached. Sony normalmente entrega a GU un
+puntero KU0 como `0x088...`, cuyo alias se convierte en `0x488...`.
 
 Esto explica las pruebas anteriores:
 
 - quitar `publish_list()` dejó datos antiguos;
 - hacer writeback sobre K0 no limpió líneas creadas por el alias K2;
 - reescribir por K1 recuperó los píxeles exactos;
-- mover sin más el arena a `0x08040000` tampoco bastó en VitaMips: ARM recibió
-  212 palabras antiguas y cero primitivas, por lo que la ventana CDRAM KU0/KU1
+- mover sin más el arena a `0x08040000` tampoco bastó: sin abrir su bloque ARM
+  recibió palabras antiguas y cero primitivas, porque la ventana CDRAM KU0/KU1
   no está habilitada con la configuración bare-metal heredada.
 
 La investigación no es una TLB: es la protección/apertura que Sony aplica a
@@ -51,8 +51,11 @@ nibble por bloque de 256 KiB. `kermit_power.elf` usa `F` al completar
 Por tanto, para VitaMips, `C` es el estado Sony ordinario que deja utilizables
 K0/K1 pero no KU0/KU1; `F` es el estado Sony que expone también la ventana de
 usuario. El sample transaccional usa esa transición, no valores descubiertos
-por fuerza bruta. `publish_list()` se conserva hasta demostrar en hardware
-que KU0 y KU1 ven el mismo dato y que el registro vuelve byte por byte a `C`.
+por fuerza bruta. El módulo GE adquiere ahora `0x08040000..0x080bffff` con la
+política Sony `F`: la aplicación entrega KU0 y PSPSDK escribe la lista
+directamente por KU1 `0x48040000`. Esa ruta no ejecuta `publish_list()`. El
+fallback se conserva sólo para listas fuera del arena administrada, como la
+lista interna K0 que `libpspgu` envía durante `sceGuInit()`.
 
 ## Consecuencias para un emulador PSX
 
@@ -82,8 +85,9 @@ sin medir primero el coste y la granularidad real bajo SceCompat.
 4. Revertir el código Sony que configura `0xbc000000..48` y sus consumidores.
 5. Probar `C -> F -> C` sobre un único bloque con snapshot, restauración del
    dato y un guard de excepción que también ejecuta el rollback.
-6. Mover el arena GU a KU0 y retirar `publish_list()` únicamente si la regresión
-   de framebuffer conserva píxeles, SHA-256 y telemetría.
+6. Mover el arena GU a KU0 y retirar `publish_list()` de esa ruta sólo después
+   de conservar píxeles, SHA-256 y telemetría en hardware. Completado para las
+   listas de aplicación; las listas K0 externas mantienen el fallback acotado.
 
 ## Gates de aceptación
 

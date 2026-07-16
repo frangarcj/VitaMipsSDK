@@ -87,7 +87,10 @@ through the GXM backend. Its current pattern contains opposite windings under
 `GU_CCW` and two overlapping draws under `GU_GEQUAL`, so framebuffer pixels
 prove culling, depth testing and depth writes rather than relying on visual
 inspection alone. The explicit CDRAM list is a bring-up constraint until
-visibility or staging for normal Allegrex RAM is implemented.
+visibility or staging for normal Allegrex RAM is implemented. The linked GE
+module now opens that arena as KU0/KU1, GU records through uncached KU1 and the
+application list reaches ARM without a publication copy; the printed
+`direct`/`copy` counters guard that path.
 
 `16-gum-indexed` keeps GUM on Allegrex, where PSPSDK performs its matrix work
 and flushes model/view/projection state through ordinary GE commands before

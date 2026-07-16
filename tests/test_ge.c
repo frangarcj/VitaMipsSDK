@@ -162,9 +162,16 @@ int main(void)
   DrawCapture capture;
   uint64_t response;
 
-  CHECK(vitamips_ge_mips_producer_alias(0x08040000u) == 0x88040000u);
+  CHECK(vitamips_ge_mips_producer_alias(0x08040000u) == 0x48040000u);
+  CHECK(vitamips_ge_mips_producer_alias(0x08640000u) == 0x88640000u);
   CHECK(vitamips_ge_mips_producer_alias(0x88040000u) == 0x88040000u);
   CHECK(vitamips_ge_mips_producer_alias(0xc8040000u) == 0xc8040000u);
+  CHECK(vitamips_ge_direct_list_range(0x08040000u, 4u));
+  CHECK(vitamips_ge_direct_list_range(0x080bfffcu, 4u));
+  CHECK(!vitamips_ge_direct_list_range(0x080c0000u, 4u));
+  CHECK(!vitamips_ge_direct_list_range(0x08040000u, 0u));
+  CHECK(!vitamips_ge_direct_list_range(0x08040000u, 0xffffffffu));
+  CHECK(!vitamips_ge_direct_list_range(0xffffffffu, 4u));
 
   memset(&capture, 0, sizeof(capture));
   vitamips_ge_state_init(&state);

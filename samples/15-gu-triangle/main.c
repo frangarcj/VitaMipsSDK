@@ -33,6 +33,9 @@ int main(void)
   int finish_bytes;
   int sync_result;
   int init_result;
+  unsigned int direct_lists;
+  unsigned int published_lists;
+  int pass;
 
   printf("VitaMips PSPSDK GU triangle\n");
   init_result = sceGuInit();
@@ -77,8 +80,12 @@ int main(void)
   printf("GE cull/depth pattern emitted\n");
   finish_bytes = sceGuFinish();
   sync_result = sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
-  printf("GU list bytes=%d sync=%d %s\n", finish_bytes, sync_result,
-         sync_result == PSP_GE_LIST_DONE ? "PASS" : "FAIL");
+  direct_lists = (unsigned int)vitamips_ge_direct_list_count();
+  published_lists = (unsigned int)vitamips_ge_published_list_count();
+  pass = sync_result == PSP_GE_LIST_DONE && direct_lists >= 1u;
+  printf("GU list bytes=%d sync=%d direct=%u copy=%u %s\n",
+         finish_bytes, sync_result, direct_lists, published_lists,
+         pass ? "PASS" : "FAIL");
 
   for (;;)
     sceDisplayWaitVblankStart();

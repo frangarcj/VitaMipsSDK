@@ -673,16 +673,23 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         `sysmem.elf:0xABE0` implementa el nibble por bloque; Power Lock/TryLock
         usa `F`, Unlock usa `0` y loadexec restaura `C`. La prueba usa sólo la
         transición Sony `C -> F -> C`, opt-in y con rollback completo.
-  - [ ] Mantener CRT, pila, heap y MMIO en K0/K1 durante el bring-up.
+  - [x] Mantener CRT, pila, heap y MMIO en K0/K1 durante el bring-up; sólo el
+        arena GE explícita abre los bloques 1-2 como KU0/KU1.
   - [x] Implementar regiones CDRAM KU opt-in con tokens, ocho propietarios,
         referencias por bloque y rollback del CRT. Vita validó dos regiones
         solapadas con `CCCCCCCC -> CCCCCFFC -> CCCCCFFC -> CCCCCFCC ->
         CCCCCCCC` y aliases `08040000/48040000`.
-  - [ ] Usar la región validada para un arena GE KU0 cuyo
-        `pointer | 0x40000000` sea el KU1 uncached que usa PSPSDK/GU.
-  - [ ] Eliminar `publish_list()` sólo cuando una lista GU escrita por PSPSDK
-        llegue sin copia, pase los píxeles y SHA-256 de `22-gu-texture-formats`
-        y conserve las regresiones Kermit, display, audio y filesystem.
+  - [x] Usar la región validada para un arena GE KU0 cuyo
+        `pointer | 0x40000000` es el KU1 uncached que usa PSPSDK/GU; el módulo
+        enlazado adquiere 512 KiB al arrancar y los libera al parar.
+  - [x] Eliminar `publish_list()` de las listas GU de aplicación administradas.
+        Vita validó `15-gu-triangle` con `direct=1 copy=1` y sus píxeles/SHA
+        exactos; la única copia es la lista K0 interna de `sceGuInit`.
+        `22-gu-texture-formats` validó `direct=1`, los cinco formatos por
+        `shared-cdram`, las 21 aserciones y el mismo SHA-256 anterior.
+  - [ ] Repetir el smoke de hardware Kermit, display, audio y filesystem tras
+        integrar el gestor KU; los tests offline completos ya permanecen
+        verdes y estos servicios no enlazan el módulo GE.
   - [ ] Diseñar PSX fastmem sin page faults: máscaras para RAM/mirrors, tabla
         software para BIOS/MMIO, slow path del DRC y dirty tracking medido.
   - [ ] Publicar code cache DRC con writeback D-cache e invalidate I-cache;
