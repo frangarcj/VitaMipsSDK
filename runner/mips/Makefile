@@ -94,6 +94,10 @@ LENA_SOURCE ?= $(SDK_ROOT)/../../ps2/superpsx/tests/gpu/benchmark/lena.h
 LENA_GENERATED = $(SDK_ROOT)/build/generated/23-gu-lena/vitamips_lena_tim.h
 SAMPLE_GENERATED = $(LENA_GENERATED)
 SAMPLE_DEFINES = -I$(dir $(LENA_GENERATED))
+else ifeq ($(SAMPLE),24-gu-texture-extended)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/24-gu-texture-extended/main.c
+PSPCOMPAT_LIBS = -lvitamips_pspcompat
+SAMPLE_LIBS = -lpspgu
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else

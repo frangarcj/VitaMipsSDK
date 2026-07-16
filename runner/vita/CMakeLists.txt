@@ -68,6 +68,7 @@ add_executable(VitaMipsRunner
   ${SDK_ROOT}/sdk/arm/src/services/ge.c
   ${SDK_ROOT}/sdk/common/src/ge.c
   ${SDK_ROOT}/sdk/common/src/ge_primitive.c
+  ${SDK_ROOT}/sdk/common/src/ge_texture_codec.c
   ${SDK_ROOT}/sdk/common/src/ge_transform.c
   ${SDK_ROOT}/sdk/common/src/ge_vertex.c
   ${SDK_ROOT}/sdk/arm/vita/src/platform.c
@@ -103,7 +104,8 @@ if(VITAMIPS_SAMPLE STREQUAL "15-gu-triangle" OR
    VITAMIPS_SAMPLE STREQUAL "20-gu-composite-layout" OR
    VITAMIPS_SAMPLE STREQUAL "21-gu-texture" OR
    VITAMIPS_SAMPLE STREQUAL "22-gu-texture-formats" OR
-   VITAMIPS_SAMPLE STREQUAL "23-gu-lena")
+   VITAMIPS_SAMPLE STREQUAL "23-gu-lena" OR
+   VITAMIPS_SAMPLE STREQUAL "24-gu-texture-extended")
   target_compile_definitions(VitaMipsRunner PRIVATE
     VITAMIPS_GE_SAMPLE=1)
   target_sources(VitaMipsRunner PRIVATE
@@ -129,7 +131,8 @@ if(VITAMIPS_SAMPLE STREQUAL "15-gu-triangle" OR
    VITAMIPS_SAMPLE STREQUAL "20-gu-composite-layout" OR
    VITAMIPS_SAMPLE STREQUAL "21-gu-texture" OR
    VITAMIPS_SAMPLE STREQUAL "22-gu-texture-formats" OR
-   VITAMIPS_SAMPLE STREQUAL "23-gu-lena")
+   VITAMIPS_SAMPLE STREQUAL "23-gu-lena" OR
+   VITAMIPS_SAMPLE STREQUAL "24-gu-texture-extended")
   target_link_libraries(VitaMipsRunner
     vitashark
     SceShaccCgExt

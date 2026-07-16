@@ -1,0 +1,96 @@
+#include <vitamips/ge_texture_codec.h>
+
+#include <limits.h>
+#include <stdint.h>
+#include <string.h>
+
+uint32_t vitamips_ge_texture_row_bytes(uint32_t pixels, uint32_t format)
+{
+  if (format <= 2u || format == 6u)
+    return pixels <= UINT32_MAX / 2u ? pixels * 2u : 0u;
+  if (format == 3u || format == 7u)
+    return pixels <= UINT32_MAX / 4u ? pixels * 4u : 0u;
+  if (format == 4u)
+    return pixels <= UINT32_MAX - 1u ? (pixels + 1u) / 2u : 0u;
+  if (format == 5u)
+    return pixels;
+  if (format >= 8u && format <= 10u) {
+    uint32_t blocks;
+    uint32_t block_size = format == 8u ? 8u : 16u;
+    if (pixels > UINT32_MAX - 3u)
+      return 0u;
+    blocks = (pixels + 3u) / 4u;
+    return blocks <= UINT32_MAX / block_size ? blocks * block_size : 0u;
+  }
+  return 0u;
+}
+
+uint32_t vitamips_ge_texture_rows(uint32_t height, uint32_t format)
+{
+  if (format >= 8u && format <= 10u)
+    return height <= UINT32_MAX - 3u ? (height + 3u) / 4u : 0u;
+  return format <= 10u ? height : 0u;
+}
+
+uint32_t vitamips_ge_clut_index(uint32_t raw, uint32_t shift,
+                               uint32_t mask, uint32_t start,
+                               uint32_t clut_format)
+{
+  uint32_t wrap_mask = clut_format == 3u ? 0xffu : 0x1ffu;
+  return (((raw >> shift) & mask) | (start << 4)) & wrap_mask;
+}
+
+static void reorder_dxt1_block(const uint8_t *source, uint8_t *destination)
+{
+  memcpy(destination, source + 4u, 4u);
+  memcpy(destination + 4u, source, 4u);
+}
+
+int vitamips_ge_reorder_dxt(uint32_t format, const void *source,
+                           uint32_t source_width, uint32_t width,
+                           uint32_t height, void *destination,
+                           uint32_t destination_size)
+{
+  const uint8_t *source_bytes = source;
+  uint8_t *destination_bytes = destination;
+  uint32_t source_stride;
+  uint32_t destination_stride;
+  uint32_t rows;
+  uint32_t block_size;
+  uint32_t row;
+  uint32_t column;
+
+  if (!source || !destination || format < 8u || format > 10u ||
+      source_width == 0u || width == 0u || height == 0u)
+    return -1;
+  source_stride = vitamips_ge_texture_row_bytes(source_width, format);
+  destination_stride = vitamips_ge_texture_row_bytes(width, format);
+  rows = vitamips_ge_texture_rows(height, format);
+  block_size = format == 8u ? 8u : 16u;
+  if (source_stride == 0u || destination_stride == 0u || rows == 0u ||
+      destination_stride > destination_size / rows)
+    return -1;
+  for (row = 0u; row < rows; row++) {
+    for (column = 0u; column < destination_stride; column += block_size) {
+      const uint8_t *input;
+      uint8_t *output = destination_bytes + row * destination_stride + column;
+      if (column >= source_stride) {
+        memset(output, 0, block_size);
+        continue;
+      }
+      input = source_bytes + row * source_stride + column;
+      if (format == 8u)
+        reorder_dxt1_block(input, output);
+      else if (format == 9u) {
+        memcpy(output, input + 8u, 8u);
+        reorder_dxt1_block(input, output + 8u);
+      } else {
+        output[0] = input[14];
+        output[1] = input[15];
+        memcpy(output + 2u, input + 8u, 6u);
+        reorder_dxt1_block(input, output + 8u);
+      }
+    }
+  }
+  return 0;
+}
