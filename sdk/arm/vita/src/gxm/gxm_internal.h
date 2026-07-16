@@ -18,6 +18,7 @@
 #define VITAMIPS_GXM_GE_VERTEX_CAPACITY 4096u
 #define VITAMIPS_GXM_GE_TEXTURE_CAPACITY (2u * 1024u * 1024u)
 #define VITAMIPS_GXM_GE_TEXTURE_CACHE_ENTRIES 16u
+#define VITAMIPS_GXM_GE_BLEND_CACHE_ENTRIES 32u
 #define VITAMIPS_GXM_INDEX_CAPACITY VITAMIPS_GE_MAX_LOWERED_VERTICES
 #define VITAMIPS_GXM_TOTAL_LEGACY_VERTICES \
   (3u + VITAMIPS_GXM_MAX_VERTICES)
@@ -34,6 +35,13 @@ typedef struct VitaMipsGxmTextureCacheEntry {
   uint64_t clut_hash;
   int valid;
 } VitaMipsGxmTextureCacheEntry;
+
+typedef struct VitaMipsGxmBlendCacheEntry {
+  SceGxmFragmentProgram *program;
+  uint32_t blend_key;
+  uint8_t shader_key;
+  uint8_t valid;
+} VitaMipsGxmBlendCacheEntry;
 
 struct VitaMipsVitaGxm {
   int initialized;
@@ -57,24 +65,32 @@ struct VitaMipsVitaGxm {
   SceGxmShaderPatcherId ge_vertex_id;
   SceGxmShaderPatcherId ge_vertex_3d_id;
   SceGxmShaderPatcherId ge_fragment_id;
+  SceGxmShaderPatcherId ge_alpha_fragment_id;
   SceGxmShaderPatcherId ge_texture_vertex_id;
   SceGxmShaderPatcherId ge_texture_vertex_3d_id;
   SceGxmShaderPatcherId ge_texture_fragment_id;
+  SceGxmShaderPatcherId ge_texture_alpha_fragment_id;
   SceGxmVertexProgram *ge_vertex_program;
   SceGxmVertexProgram *ge_vertex_3d_program;
   SceGxmFragmentProgram *ge_fragment_program;
   SceGxmFragmentProgram *ge_fragment_3d_program;
   SceGxmFragmentProgram *ge_fragment_no_color_program;
+  SceGxmFragmentProgram *ge_alpha_fragment_program;
+  SceGxmFragmentProgram *ge_alpha_fragment_3d_program;
   SceGxmVertexProgram *ge_texture_vertex_program;
   SceGxmVertexProgram *ge_texture_vertex_3d_program;
   SceGxmFragmentProgram *ge_texture_fragment_program;
   SceGxmFragmentProgram *ge_texture_fragment_3d_program;
+  SceGxmFragmentProgram *ge_texture_alpha_fragment_program;
+  SceGxmFragmentProgram *ge_texture_alpha_fragment_3d_program;
   SceGxmProgram *ge_vertex_gxp;
   SceGxmProgram *ge_vertex_3d_gxp;
   SceGxmProgram *ge_fragment_gxp;
+  SceGxmProgram *ge_alpha_fragment_gxp;
   SceGxmProgram *ge_texture_vertex_gxp;
   SceGxmProgram *ge_texture_vertex_3d_gxp;
   SceGxmProgram *ge_texture_fragment_gxp;
+  SceGxmProgram *ge_texture_alpha_fragment_gxp;
   const SceGxmProgramParameter *ge_model_parameter;
   const SceGxmProgramParameter *ge_view_parameter;
   const SceGxmProgramParameter *ge_projection_parameter;
@@ -87,7 +103,12 @@ struct VitaMipsVitaGxm {
   const SceGxmProgramParameter *ge_texture_uv_projection_parameter;
   const SceGxmProgramParameter *ge_texture_modulate_parameter;
   const SceGxmProgramParameter *ge_texture_alpha_parameter;
+  const SceGxmProgramParameter *ge_alpha_test_parameter;
+  const SceGxmProgramParameter *ge_texture_alpha_test_parameter;
+  const SceGxmProgramParameter *ge_texture_alpha_modulate_parameter;
+  const SceGxmProgramParameter *ge_texture_alpha_component_parameter;
   uint32_t ge_texture_sampler;
+  uint32_t ge_texture_alpha_sampler;
   const SceGxmProgramParameter *color_parameter;
   SceUID vdm_uid;
   SceUID vertex_ring_uid;
@@ -118,6 +139,8 @@ struct VitaMipsVitaGxm {
   uint32_t ge_texture_cursor;
   VitaMipsGxmTextureCacheEntry
       ge_texture_cache[VITAMIPS_GXM_GE_TEXTURE_CACHE_ENTRIES];
+  VitaMipsGxmBlendCacheEntry
+      ge_blend_cache[VITAMIPS_GXM_GE_BLEND_CACHE_ENTRIES];
   uint32_t ge_texture_cache_count;
   uint32_t ge_texture_cache_hits;
   uint32_t ge_texture_cache_misses;

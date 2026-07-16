@@ -136,6 +136,12 @@ and strides into a linear GXM mip chain. A magnified sprite must select red
 level zero while a minified sprite selects green level one; the framebuffer
 checker fixes both regions and their outside boundaries.
 
+`32-gu-alpha-blend` emits the real PSPSDK alpha-test and blend registers. It
+draws a half-alpha red sprite over an opaque blue sprite using
+`GU_SRC_ALPHA/GU_ONE_MINUS_SRC_ALPHA`, then proves `GU_GREATER` rejects alpha
+`0x40` and accepts `0xC0`. The capture checker fixes the blended RGB result,
+both alpha-test regions and their surrounding background.
+
 `23-gu-lena` is the visual real-asset test: at
 build time it validates and extracts the 128x128 direct-16 TIM from the
 adjacent SuperPSX checkout, then passes its pixel block to unmodified PSPSDK

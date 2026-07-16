@@ -312,10 +312,23 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
 
 void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
   void *base;
+#ifdef VITAMIPS_GE_SAMPLE
+  uint32_t index;
+#endif
   if (!gxm || !gxm->initialized)
     return;
   sceGxmFinish(gxm->context);
 #ifdef VITAMIPS_GE_SAMPLE
+  for (index = 0u; index < VITAMIPS_GXM_GE_BLEND_CACHE_ENTRIES; index++)
+    if (gxm->ge_blend_cache[index].valid)
+      sceGxmShaderPatcherReleaseFragmentProgram(
+          gxm->patcher, gxm->ge_blend_cache[index].program);
+  if (gxm->ge_texture_alpha_fragment_3d_program)
+    sceGxmShaderPatcherReleaseFragmentProgram(
+        gxm->patcher, gxm->ge_texture_alpha_fragment_3d_program);
+  if (gxm->ge_texture_alpha_fragment_program)
+    sceGxmShaderPatcherReleaseFragmentProgram(
+        gxm->patcher, gxm->ge_texture_alpha_fragment_program);
   if (gxm->ge_texture_fragment_3d_program)
     sceGxmShaderPatcherReleaseFragmentProgram(
         gxm->patcher, gxm->ge_texture_fragment_3d_program);
@@ -331,6 +344,12 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
   if (gxm->ge_fragment_program)
     sceGxmShaderPatcherReleaseFragmentProgram(gxm->patcher,
                                               gxm->ge_fragment_program);
+  if (gxm->ge_alpha_fragment_program)
+    sceGxmShaderPatcherReleaseFragmentProgram(
+        gxm->patcher, gxm->ge_alpha_fragment_program);
+  if (gxm->ge_alpha_fragment_3d_program)
+    sceGxmShaderPatcherReleaseFragmentProgram(
+        gxm->patcher, gxm->ge_alpha_fragment_3d_program);
   if (gxm->ge_fragment_3d_program)
     sceGxmShaderPatcherReleaseFragmentProgram(gxm->patcher,
                                               gxm->ge_fragment_3d_program);
@@ -345,6 +364,9 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
   if (gxm->ge_texture_fragment_gxp)
     sceGxmShaderPatcherUnregisterProgram(
         gxm->patcher, gxm->ge_texture_fragment_id);
+  if (gxm->ge_texture_alpha_fragment_gxp)
+    sceGxmShaderPatcherUnregisterProgram(
+        gxm->patcher, gxm->ge_texture_alpha_fragment_id);
   if (gxm->ge_texture_vertex_gxp)
     sceGxmShaderPatcherUnregisterProgram(
         gxm->patcher, gxm->ge_texture_vertex_id);
@@ -353,6 +375,9 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
         gxm->patcher, gxm->ge_texture_vertex_3d_id);
   if (gxm->ge_fragment_gxp)
     sceGxmShaderPatcherUnregisterProgram(gxm->patcher, gxm->ge_fragment_id);
+  if (gxm->ge_alpha_fragment_gxp)
+    sceGxmShaderPatcherUnregisterProgram(
+        gxm->patcher, gxm->ge_alpha_fragment_id);
   if (gxm->ge_vertex_gxp)
     sceGxmShaderPatcherUnregisterProgram(gxm->patcher, gxm->ge_vertex_id);
   if (gxm->ge_vertex_3d_gxp)
@@ -394,11 +419,13 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
   free(gxm->context_host);
 #ifdef VITAMIPS_GE_SAMPLE
   free(gxm->ge_fragment_gxp);
+  free(gxm->ge_alpha_fragment_gxp);
   free(gxm->ge_vertex_gxp);
   free(gxm->ge_vertex_3d_gxp);
   free(gxm->ge_texture_vertex_gxp);
   free(gxm->ge_texture_vertex_3d_gxp);
   free(gxm->ge_texture_fragment_gxp);
+  free(gxm->ge_texture_alpha_fragment_gxp);
   if (gxm->shark_initialized)
     shark_end();
 #endif

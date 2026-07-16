@@ -581,3 +581,33 @@ with `project=1`, `sync=0` and no Kermit timeout. Its capture SHA-256 is
 VERIFY=./verify-screen-primitives-frame.sh \
   ./capture-frame.sh ge-gum-screen-primitives.ppm
 ```
+
+## Alpha test and blend
+
+Reverse of PSPSDK `libpspgu.a` establishes the producer contract: enable bits
+use GE commands `ABE 0x21` and `ATE 0x22`; `sceGuAlphaFunc` packs
+function/reference/mask into `ATEST 0xDB`; `sceGuBlendFunc` packs operation and
+factors into `BLEND 0xDF` plus the two fixed colors at `0xE0/0xE1`.
+
+GXM blend state is immutable fragment-program state. VitaMips therefore
+creates a patched fragment program through
+`sceGxmShaderPatcherCreateFragmentProgram` and caches it by textured/3D/alpha
+shader variant and blend descriptor. ADD, SUBTRACT, REVERSE_SUBTRACT, MIN and
+MAX plus PSP factors 0..5 map exactly. Ordinary color blending preserves the
+destination alpha channel because PSP framebuffer alpha is stencil. `GU_FIX`,
+double factors and `GU_ABS` are rejected until an exact shader path exists.
+
+Alpha test is performed on the fragment's rounded 8-bit alpha. The current
+exact path accepts mask `0xff` and all eight PSP comparisons. Other masks are
+rejected: the first exact bitwise emulation compiled under vitaShaRK but made
+the GXM service unstable on hardware, so it is not retained as a plausible
+approximation. Alpha-enabled shaders are separate variants, keeping existing
+draws on the already verified base fragments.
+
+`32-gu-alpha-blend` is the hardware gate:
+
+```sh
+./deploy.sh 32-gu-alpha-blend
+VERIFY=./verify-alpha-blend-frame.sh \
+  ./capture-frame.sh ge-gu-alpha-blend.ppm
+```

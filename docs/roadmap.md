@@ -680,6 +680,25 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
   - [ ] Completar LOD CONST/SLOPE y bias no cero, y cadenas mip CLUT, DXT y
         swizzled sin aproximar la semántica PSP.
 - [ ] Fase 8.5 — alpha/stencil/blend, fog, iluminación y shaders por estado.
+  - [x] Revertir en `libpspgu.a` los contratos `ABE 0x21`, `ATE 0x22`,
+        `ATEST 0xDB`, `BLEND 0xDF` y `FIXA/FIXB 0xE0/0xE1`, y conservarlos
+        en el banco de registros portable.
+  - [x] Implementar alpha test de 8 bits para máscara `0xff` en variantes de
+        fragment shader separadas. Mantener el shader base sin `discard` evita
+        una regresión observada en Vita cuando vitaShaRK compilaba siempre la
+        primera variante bitwise sobredimensionada.
+  - [x] Implementar blend RGB con `SceGxmBlendInfo`, creando y cacheando el
+        fragment program parcheado por estado, como requiere GXM. Soportar
+        ADD/SUB/RSUB/MIN/MAX y factores PSP 0..5; preservar alpha destino
+        porque el alpha del framebuffer PSP representa stencil.
+  - [ ] Validar en Vita el sample PSPSDK `32-gu-alpha-blend`: mezcla alpha
+        50% sobre azul y pares descartado/aceptado por `GU_GREATER`.
+  - [ ] Reproducir máscaras ATEST distintas de `0xff` sin provocar la
+        inestabilidad de vitaShaRK; hasta entonces se rechazan explícitamente.
+  - [ ] Añadir `GU_FIX`, factores 2x, `GU_ABS` y operaciones de stencil.
+        GXM no expone equivalentes directos para todos ellos, por lo que
+        requieren shader/estado especializado y no aproximaciones.
+  - [ ] Fog, iluminación y shaders por estado restantes.
 - [ ] Fase 8.6 — scheduler fiel: listas múltiples, `CALL/RET`, `SIGNAL`,
       callbacks, break/continue y actualización incremental del stall.
 - [ ] Fase 8.7 — segmentos Allegrex, protección y base de fastmem software.
