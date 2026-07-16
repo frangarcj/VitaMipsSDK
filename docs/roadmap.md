@@ -652,6 +652,10 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
 - [ ] Fase 8.7 — MMU mínima, aliases PSPSDK y base de fastmem.
   - [ ] Inventariar en solo lectura CP0 Status/Config, Wired, PageMask y todas
         las entradas TLB heredadas de SceCompat; nunca asumir que están libres.
+    - [x] Añadir `25-mmu-probe`, restaurar los registros CP0 alterados por
+          `tlbr` y bloquear por inspección del ELF cualquier `tlbwi/tlbwr`.
+    - [ ] Ejecutarlo en Vita y conservar el volcado como evidencia; el primer
+          despliegue se canceló antes del FTP porque VitaCompanion no respondió.
   - [ ] Separar el vector de IRQ actual de excepciones generales y registrar
         Cause, EPC, BadVAddr y EntryHi antes de permitir fallos/refills TLB.
   - [x] Definir y probar offline un mapa estático versionado, sin procesos,

@@ -100,3 +100,18 @@ del DRC R3000A→Allegrex; no forman parte del primer mapa estático.
 - Un acceso a guard page queda identificado como excepción general.
 - GE funciona sin `publish_list()` y mantiene píxeles, SHA-256 y telemetría.
 - Reiniciar el sample no depende de CDRAM o TLB residual de la ejecución previa.
+
+## Estado de implementación
+
+El modelo portable ya valida ventanas, guard pages, permisos, traducción y la
+relación PSPSDK del bit 30 bajo ASan/UBSan. `25-mmu-probe` lee Config/Config1,
+Wired y todas las entradas anunciadas por `Config1.MMUSize`; guarda y restaura
+Index, EntryLo0/1, PageMask, EntryHi y el estado de interrupciones alrededor de
+`tlbr`. El build inspecciona el ELF y rechaza el sample si aparece `tlbwi` o
+`tlbwr`.
+
+Todavía no existe instalador TLB. Antes hacen falta dos evidencias de hardware:
+el número/forma real de las entradas heredadas y que el probe retorna sin
+alterar Kermit, display ni el siguiente arranque. El primer intento de despliegue
+se detuvo antes de subir o lanzar porque VitaCompanion no aceptó la orden de
+parada; no se reintentó.

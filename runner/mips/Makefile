@@ -189,7 +189,8 @@ check-kermit-codegen: payload.elf
 check-mmu-probe-codegen: payload.elf
 	@$(PSP_OBJDUMP) -dr $< | \
 		sed -n '/<vitamips_mmu_snapshot>:/,/^$$/p' | grep -q 'tlbr'
-	@if $(PSP_OBJDUMP) -dr $< | grep -Eq '\btlbwi\b|\btlbwr\b'; then \
+	@if $(PSP_OBJDUMP) -dr $< | \
+		grep -Eq '(^|[^[:alnum:]_])tlbw[ir]([^[:alnum:]_]|$$)'; then \
 		echo "MMU probe unexpectedly writes the TLB" >&2; exit 1; \
 	fi
 	@echo "ok: MMU probe reads TLB and contains no TLB write instruction"
