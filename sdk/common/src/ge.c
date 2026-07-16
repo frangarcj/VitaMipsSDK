@@ -229,6 +229,12 @@ int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
     case VITAMIPS_GE_CMD_TEXTURE_ENABLE:
       state->raster.texture_enabled = (uint8_t)(argument & 1u);
       break;
+    case VITAMIPS_GE_CMD_BLEND_ENABLE:
+      state->raster.blend_enabled = (uint8_t)(argument & 1u);
+      break;
+    case VITAMIPS_GE_CMD_ALPHA_TEST_ENABLE:
+      state->raster.alpha_test_enabled = (uint8_t)(argument & 1u);
+      break;
     case VITAMIPS_GE_CMD_LIGHTING_ENABLE:
       state->raster.lighting_enabled = (uint8_t)(argument & 1u);
       break;
@@ -273,6 +279,22 @@ int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
       break;
     case VITAMIPS_GE_CMD_MAX_DEPTH:
       state->raster.max_depth = (uint16_t)argument;
+      break;
+    case VITAMIPS_GE_CMD_ALPHA_TEST:
+      state->raster.alpha_func = (uint8_t)(argument & 7u);
+      state->raster.alpha_ref = (uint8_t)(argument >> 8);
+      state->raster.alpha_mask = (uint8_t)(argument >> 16);
+      break;
+    case VITAMIPS_GE_CMD_BLEND_MODE:
+      state->raster.blend_src = (uint8_t)(argument & 0x0fu);
+      state->raster.blend_dst = (uint8_t)((argument >> 4) & 0x0fu);
+      state->raster.blend_op = (uint8_t)((argument >> 8) & 7u);
+      break;
+    case VITAMIPS_GE_CMD_BLEND_FIXED_SRC:
+      state->raster.blend_fixed_src = argument;
+      break;
+    case VITAMIPS_GE_CMD_BLEND_FIXED_DST:
+      state->raster.blend_fixed_dst = argument;
       break;
     case VITAMIPS_GE_CMD_TEXTURE_MAP_MODE:
       state->texture.map_mode = (uint8_t)(argument & 3u);

@@ -105,6 +105,8 @@ int main(void)
     0x4c007100u, 0x4d007780u,
     0xd4006020u, 0xd503dd9fu,
     0x1d000001u, 0x9b000000u,
+    0x22000001u, 0xdb80a504u,
+    0x21000001u, 0xdf000320u, 0xe0123456u, 0xe1654321u,
     0x23000001u, 0xde000007u, 0xe7000000u,
     0xd6000000u, 0xd700ffffu,
     0x10080000u, 0x01040000u, 0x1280019cu, 0x04030003u,
@@ -215,6 +217,16 @@ int main(void)
   CHECK(capture.raster.depth_test_enabled &&
         capture.raster.depth_func == 7u &&
         capture.raster.depth_write_enabled);
+  CHECK(capture.raster.alpha_test_enabled &&
+        capture.raster.alpha_func == 4u &&
+        capture.raster.alpha_ref == 0xa5u &&
+        capture.raster.alpha_mask == 0x80u);
+  CHECK(capture.raster.blend_enabled &&
+        capture.raster.blend_op == 3u &&
+        capture.raster.blend_src == 0u &&
+        capture.raster.blend_dst == 2u &&
+        capture.raster.blend_fixed_src == 0x123456u &&
+        capture.raster.blend_fixed_dst == 0x654321u);
   CHECK(capture.raster.min_depth == 0u &&
         capture.raster.max_depth == 65535u);
 

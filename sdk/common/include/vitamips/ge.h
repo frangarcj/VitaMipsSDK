@@ -56,6 +56,8 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_LIGHTING_ENABLE = 0x17,
   VITAMIPS_GE_CMD_CULL_ENABLE = 0x1D,
   VITAMIPS_GE_CMD_TEXTURE_ENABLE = 0x1E,
+  VITAMIPS_GE_CMD_BLEND_ENABLE = 0x21,
+  VITAMIPS_GE_CMD_ALPHA_TEST_ENABLE = 0x22,
   VITAMIPS_GE_CMD_DEPTH_TEST_ENABLE = 0x23,
   VITAMIPS_GE_CMD_MODEL_MATRIX_NUMBER = 0x3A,
   VITAMIPS_GE_CMD_MODEL_MATRIX_DATA = 0x3B,
@@ -100,7 +102,11 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_SCISSOR2 = 0xD5,
   VITAMIPS_GE_CMD_MIN_DEPTH = 0xD6,
   VITAMIPS_GE_CMD_MAX_DEPTH = 0xD7,
+  VITAMIPS_GE_CMD_ALPHA_TEST = 0xDB,
   VITAMIPS_GE_CMD_DEPTH_FUNC = 0xDE,
+  VITAMIPS_GE_CMD_BLEND_MODE = 0xDF,
+  VITAMIPS_GE_CMD_BLEND_FIXED_SRC = 0xE0,
+  VITAMIPS_GE_CMD_BLEND_FIXED_DST = 0xE1,
   VITAMIPS_GE_CMD_DEPTH_MASK = 0xE7
 };
 
@@ -127,6 +133,8 @@ typedef struct VitaMipsGeRasterState {
   float viewport_x_center;
   float viewport_y_center;
   float viewport_z_center;
+  uint32_t blend_fixed_src;
+  uint32_t blend_fixed_dst;
   uint16_t offset_x;
   uint16_t offset_y;
   uint16_t region_x1;
@@ -144,6 +152,14 @@ typedef struct VitaMipsGeRasterState {
   uint8_t depth_test_enabled;
   uint8_t depth_func;
   uint8_t depth_write_enabled;
+  uint8_t alpha_test_enabled;
+  uint8_t alpha_func;
+  uint8_t alpha_ref;
+  uint8_t alpha_mask;
+  uint8_t blend_enabled;
+  uint8_t blend_op;
+  uint8_t blend_src;
+  uint8_t blend_dst;
   uint8_t texture_enabled;
   uint8_t lighting_enabled;
   uint8_t clear_enabled;
