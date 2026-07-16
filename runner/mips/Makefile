@@ -187,13 +187,11 @@ check-kermit-codegen: payload.elf
 	@echo "ok: Sony-shaped Kermit IRQ call boundary"
 
 check-mmu-probe-codegen: payload.elf
-	@$(PSP_OBJDUMP) -dr $< | \
-		sed -n '/<vitamips_mmu_snapshot>:/,/^$$/p' | grep -q 'tlbr'
 	@if $(PSP_OBJDUMP) -dr $< | \
-		grep -Eq '(^|[^[:alnum:]_])tlbw[ir]([^[:alnum:]_]|$$)'; then \
-		echo "MMU probe unexpectedly writes the TLB" >&2; exit 1; \
+		grep -Eq '(^|[^[:alnum:]_])tlb(r|wi|wr)([^[:alnum:]_]|$$)'; then \
+		echo "Allegrex probe unexpectedly contains a TLB instruction" >&2; exit 1; \
 	fi
-	@echo "ok: MMU probe reads TLB and contains no TLB write instruction"
+	@echo "ok: Allegrex probe contains no unsupported TLB instruction"
 
 PSPSDK = $(shell psp-config --pspsdk-path)
 include build.mak

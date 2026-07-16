@@ -9,7 +9,6 @@ RPC_TARGET := $(BUILD_DIR)/test_rpc
 DISPATCH_TARGET := $(BUILD_DIR)/test_dispatcher
 LOG_TARGET := $(BUILD_DIR)/test_log
 MEMORY_TARGET := $(BUILD_DIR)/test_memory
-MMU_MAP_TARGET := $(BUILD_DIR)/test_mmu_map
 CLOCK_TARGET := $(BUILD_DIR)/test_clock
 SERVICE_TARGET := $(BUILD_DIR)/test_service
 TIMER_TARGET := $(BUILD_DIR)/test_timer
@@ -26,7 +25,6 @@ GE_PRIMITIVE_TARGET := $(BUILD_DIR)/test_ge_primitive
 GE_TRANSFORM_TARGET := $(BUILD_DIR)/test_ge_transform
 GE_TEXTURE_CODEC_TARGET := $(BUILD_DIR)/test_ge_texture_codec
 TARGETS := $(RPC_TARGET) $(DISPATCH_TARGET) $(LOG_TARGET) $(MEMORY_TARGET) \
-           $(MMU_MAP_TARGET) \
            $(CLOCK_TARGET) $(SERVICE_TARGET) $(TIMER_TARGET) $(MODULE_TARGET) \
            $(INPUT_TARGET) $(DISPLAY_TARGET) $(MSFS_TARGET) $(AUDIOTARGET) \
            $(AUDIO_QUEUE_TARGET) $(ME_TARGET) $(GE_TARGET) $(GE_VERTEX_TARGET) \
@@ -59,12 +57,6 @@ $(LOG_TARGET): test_log.c ../sdk/common/include/vitamips/log.h
 $(MEMORY_TARGET): test_memory.c ../sdk/common/include/vitamips/memory.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) $< -o $@
-
-$(MMU_MAP_TARGET): test_mmu_map.c ../sdk/common/src/mmu_map.c \
-                   ../sdk/common/include/vitamips/mmu_map.h
-	@mkdir -p $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) \
-		test_mmu_map.c ../sdk/common/src/mmu_map.c -o $@
 
 $(CLOCK_TARGET): test_clock.c ../sdk/common/include/vitamips/clock.h
 	@mkdir -p $(BUILD_DIR)
@@ -173,7 +165,6 @@ test: $(TARGETS)
 	ASAN_OPTIONS=abort_on_error=1 $(DISPATCH_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(LOG_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(MEMORY_TARGET)
-	ASAN_OPTIONS=abort_on_error=1 $(MMU_MAP_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(CLOCK_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(SERVICE_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(TIMER_TARGET)

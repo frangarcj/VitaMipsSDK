@@ -15,11 +15,11 @@ realloc/free, formatting, parsing, errno, monotonic time and Vita RTC time.
 does not write control, prescaler or compare registers; hardware results decide
 whether a timer can later be reserved by the runtime.
 
-`25-mmu-probe` is intentionally separate from normal bootstrap. It reads CP0
-Config/Wired and snapshots every TLB entry advertised by Config1 using `tlbr`,
-then restores the CP0 scratch registers touched by the read. It contains no
-`tlbwi` or `tlbwr`; its output is the prerequisite for choosing a free static
-mapping without destroying mappings inherited from SceCompat.
+`25-mmu-probe` is intentionally separate from normal bootstrap. It confirms
+that Allegrex reports `Config.M=0` and therefore has no Config1/TLB, then reads
+the coarse memory-protection and size-control registers used by Sony. The build
+rejects any `tlbr`, `tlbwi` or `tlbwr`; the sample never writes memory-control
+state.
 
 `04-pspsdk-template` is the original PSPSDK `template/elf_template/main.c`.
 It uses the real PSPSDK headers unchanged and links its debug symbols from

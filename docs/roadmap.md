@@ -649,34 +649,29 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
 - [ ] Fase 8.5 — alpha/stencil/blend, fog, iluminación y shaders por estado.
 - [ ] Fase 8.6 — scheduler fiel: listas múltiples, `CALL/RET`, `SIGNAL`,
       callbacks, break/continue y actualización incremental del stall.
-- [ ] Fase 8.7 — MMU mínima, aliases PSPSDK y base de fastmem.
-  - [ ] Inventariar en solo lectura CP0 Status/Config, Wired, PageMask y todas
-        las entradas TLB heredadas de SceCompat; nunca asumir que están libres.
-    - [x] Añadir `25-mmu-probe`, restaurar los registros CP0 alterados por
-          `tlbr` y bloquear por inspección del ELF cualquier `tlbwi/tlbwr`.
-    - [ ] Ejecutarlo en Vita y conservar el volcado como evidencia; el primer
-          despliegue se canceló antes del FTP porque VitaCompanion no respondió.
-  - [ ] Separar el vector de IRQ actual de excepciones generales y registrar
-        Cause, EPC, BadVAddr y EntryHi antes de permitir fallos/refills TLB.
-  - [x] Definir y probar offline un mapa estático versionado, sin procesos,
-        swapping ni paginación bajo demanda.
-  - [ ] Mantener CRT, pila, heap y MMIO de bootstrap en sus aliases directos
-        KSEG0/KSEG1 hasta que el mapa nuevo haya superado hardware.
-  - [ ] Reservar una ventana de aplicación con dos direcciones virtuales hacia
-        el mismo CDRAM: vista cached normal y vista uncached compatible con el
-        `pointer | 0x40000000` usado por PSPSDK/GU.
-  - [ ] Instalar sólo entradas no heredadas, a partir de `Wired`, con rollback
-        completo y activación opt-in durante bring-up.
-  - [ ] Añadir guard pages reales para pila, arenas compartidas y code cache;
-        un acceso inválido debe producir telemetría y parada, no volver al ISR.
-  - [ ] Validar en Vita coherencia cached→uncached→ARM y límites de cada alias
-        antes de cambiar GE.
+- [ ] Fase 8.7 — segmentos Allegrex, protección y base de fastmem software.
+  - [x] Confirmar en Vita `Config.M=0`: Allegrex no anuncia Config1 ni tiene
+        TLB programable; prohibir `tlbr/tlbwi/tlbwr` en el probe.
+  - [x] Fijar desde uOFW KU0/KU1/K0/K1 y el error actual: aplicar el bit 30 a
+        un arena K0 produce K2 cached, no el KU1 uncached esperado por PSPSDK.
+  - [x] Volcar en solo lectura `0xbc000000..0xbc00000c` y `0xbc100040`, que
+        implementan protección/apertura gruesa en lugar de traducción virtual.
+        Vita devolvió cuatro veces `0xCCCCCCCC` y `0xF0000003`: 32 bloques de
+        256 KiB cubren exactamente los 8 MiB CDRAM (2026-07-16).
+  - [ ] Sondear con escritura restaurada los aliases K0/K1/KU0/KU1 sobre una
+        palabra reservada y registrar qué ventana CDRAM habilita SceCompat.
+  - [ ] Revertir la inicialización Sony de protección y apertura antes de
+        modificar un solo bit; toda prueba será opt-in y con rollback completo.
+  - [ ] Mantener CRT, pila, heap y MMIO en K0/K1 durante el bring-up.
+  - [ ] Habilitar, si el hardware lo permite, un arena KU0 cuyo
+        `pointer | 0x40000000` sea el KU1 uncached que usa PSPSDK/GU.
   - [ ] Eliminar `publish_list()` sólo cuando una lista GU escrita por PSPSDK
         llegue sin copia, pase los píxeles y SHA-256 de `22-gu-texture-formats`
         y conserve las regresiones Kermit, display, audio y filesystem.
-  - [ ] Reservar para PSX fastmem ventanas separadas de RAM/mirrors, BIOS RO,
-        MMIO no mapeado y code cache RW/RX; dirty tracking/SMC vendrá después
-        de medir el DRC, no dentro de la primera MMU estática.
+  - [ ] Diseñar PSX fastmem sin page faults: máscaras para RAM/mirrors, tabla
+        software para BIOS/MMIO, slow path del DRC y dirty tracking medido.
+  - [ ] Publicar code cache DRC con writeback D-cache e invalidate I-cache;
+        usar canarios/límites software porque no existen guard pages TLB.
 - [ ] Mantener una caché RAM de GXP y programas GXM por clave normalizada de
       estado GE; añadir caché persistente sólo después de medir compilación.
 - [ ] Mantener 480x272 como semántica PSP y ofrecer 960x544 como extensión
@@ -684,8 +679,8 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
 
 ## Fase 9 — Camino al emulador arcade PSX
 
-- [ ] Usar el mapa estático de 8.7 como cimiento de fastmem; no hacer depender
-      el primer intérprete/DRC de un sistema de memoria virtual completo.
+- [ ] Usar el mapa software de 8.7 como cimiento; Allegrex no permite fastmem
+      por reserva virtual/page faults ni mirrors TLB.
 - [ ] Ejecutar tests CPU de SuperPSX headless en Allegrex.
 - [ ] Ejecutar tests GTE/VFPU.
 - [ ] Integrar DRC R3000A→Allegrex.

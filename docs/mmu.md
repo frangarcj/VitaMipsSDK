@@ -1,117 +1,101 @@
-# MMU y aliases de memoria en VitaMips
+# Segmentación y protección de memoria en VitaMips
 
-## Objetivo acotado
+## Veredicto de hardware
 
-VitaMips no necesita un sistema de memoria virtual de propósito general. La
-primera MMU será una tabla estática de ventanas que resuelva dos problemas
-medibles:
+Allegrex no tiene una MMU/TLB programable. El probe en Vita devolvió
+`Config.M=0`, por lo que CP0 no anuncia `Config1`; las fuentes técnicas de PSP
+y uOFW coinciden en que las instrucciones y registros TLB no están disponibles.
+VitaMips no debe ejecutar `tlbr`, `tlbwi` ni `tlbwr` ni diseñar fastmem alrededor
+de page faults.
 
-1. reproducir la semántica de aliases cached/uncached que PSPSDK espera;
-2. dejar una base segura para fastmem y code cache de un emulador PSX.
-
-No habrá procesos, swapping ni refill bajo demanda en esta fase.
-
-## Estado actual y causa del problema GE
-
-SceCompat expone 8 MiB de CDRAM física en `0x08000000..0x087fffff`. VitaMips
-arranca la imagen y sus datos en el alias directo cached
-`0x88600000..0x887fffff`; para tráfico compartido usa KSEG1 uncached
-`0xa8000000..0xa87fffff`.
-
-PSPSDK GU transforma algunos punteros con `pointer | 0x40000000`. Con el arena
-actual en `0x88040000`, la lista termina en `0xc8040000`. Esa dirección no es
-un alias coherente demostrado por nuestro entorno bare-metal. Por eso
-`sceGeListEnQueue` publica hoy cada palabra mediante `0xa8...`: no crea otro
-buffer, pero sí reescribe toda la lista para hacerla visible.
-
-El reverse de `ge.prx` muestra que Sony no hace esa copia en el enqueue normal:
-conserva los punteros y programa la GE. Las pruebas Vita de VitaMips confirman
-la diferencia de entorno:
-
-- quitar la publicación dejó comandos/datos antiguos;
-- hacer writeback sobre `0x88...` no limpió todas las líneas sucias creadas a
-  través de `0xc8...`;
-- el `publish_list()` original recuperó los 157 words, 111 consumidos, seis
-  primitivas, 21 píxeles exactos y el SHA-256 de referencia.
-
-La copia es por tanto un workaround de alias virtual, no parte del contrato GE.
-
-## Arquitectura propuesta
-
-El bootstrap permanece en KSEG0/KSEG1, que no depende de la TLB. Una ventana
-de aplicación separada tendrá dos direcciones virtuales apuntando a los mismos
-frames de CDRAM:
+Sí existen segmentos fijos y protección gruesa de memoria:
 
 ```text
-vista cached de aplicación ─┐
-                            ├─ mismo PFN CDRAM ─ ARM/GXM
-vista uncached (bit 30) ────┘
+KU0 0x00000000  cached,   user/supervisor/kernel
+KU1 0x40000000  uncached, user/supervisor/kernel
+K0  0x80000000  cached,   kernel
+K1  0xa0000000  uncached, kernel
+K2  0xc0000000  cached,   supervisor/kernel
+K3  0xe0000000  cached,   kernel
 ```
 
-La dirección concreta se fijará después de volcar la TLB heredada y revertir
-el mapa Sony. El requisito contractual, más importante que elegirla pronto, es
-que `cached_pointer | 0x40000000` seleccione la vista uncached sin cambiar el
-offset físico. No se convertirá `0xc8...` en política permanente sólo porque el
-bring-up actual haya colocado allí accidentalmente el alias de GU.
+Los cuatro segmentos conservan los 29 bits físicos bajos. uOFW expresa por
+ello `UUNCACHED(ptr)` como `(ptr & 0x1fffffff) | 0x40000000` y `KUNCACHED(ptr)`
+como `(ptr & 0x1fffffff) | 0xa0000000`. Los registros `0xbc000000..0xbc00000c`
+aplican protección por bloques y `0xbc100040` controla tamaño/apertura; no
+proporcionan remapeo virtual arbitrario.
 
-Cada descriptor del mapa contiene base virtual, base física, tamaño,
-cacheabilidad y permisos. Un modelo portable valida alineación, overflow,
-solapes virtuales/físicos permitidos y la relación exacta entre ambos aliases.
+## Causa de la copia GE
 
-## Orden seguro de bring-up
+VitaMips coloca actualmente el arena de listas en K0 `0x88040000`. PSPSDK GU
+activa su vista uncached con `pointer | 0x40000000`, pero sobre ese puntero el
+resultado es `0xc8040000`: K2 cached, no KU1 uncached. Sony normalmente entrega
+a GU un puntero KU0 como `0x088...`, cuyo alias se convierte en `0x488...`.
 
-1. Volcar CP0 y todas las entradas TLB con `tlbr`, sin escribirlas.
-2. Confirmar el número real de entradas y preservar `Wired` y cualquier mapa
-   instalado por SceCompat.
-3. Convertir el vector actual, que sólo atiende IRQ, en un dispatcher de
-   excepción que capture Cause/EPC/BadVAddr/EntryHi.
-4. Instalar una única pareja experimental fuera del mapa heredado, con rollback
-   y sample opt-in.
-5. Escribir por cached, observar por uncached y ARM, y probar guard pages.
-6. Mover únicamente el arena GU y retirar `publish_list()`.
-7. Hacer permanente la configuración sólo tras pasar todas las regresiones.
+Esto explica las pruebas anteriores:
 
-No se limpiará la TLB completa ni se escribirá el índice cero por conveniencia.
-Un fallo antes del paso 3 no es recuperable con el ISR actual.
+- quitar `publish_list()` dejó datos antiguos;
+- hacer writeback sobre K0 no limpió líneas creadas por el alias K2;
+- reescribir por K1 recuperó los píxeles exactos;
+- mover sin más el arena a `0x08040000` tampoco bastó en VitaMips: ARM recibió
+  212 palabras antiguas y cero primitivas, por lo que la ventana CDRAM KU0/KU1
+  no está habilitada con la configuración bare-metal heredada.
 
-## Qué aporta al futuro emulador PSX
+La próxima investigación no es una TLB: es revertir la protección/apertura que
+Sony aplica a las ventanas KU de CDRAM y sondear sus aliases sin alterar los
+registros. `publish_list()` se conserva hasta demostrar esa ruta.
 
-- Acceso fastmem a RAM emulada sin una comprobación de rango en cada load/store
-  común del DRC.
-- Mirrors de RAM mediante varios virtuales hacia el mismo PFN.
-- BIOS de solo lectura y MMIO deliberadamente sin mapear para detectar accesos
-  lentos o erróneos.
-- Guard pages alrededor de RAM y code cache para convertir corrupción en un
-  fallo diagnosticable.
-- Separación de vista de escritura del DRC y vista ejecutable/instrucciones,
-  con invalidación explícita de I-cache.
+## Consecuencias para un emulador PSX
 
-Dirty tracking, protección dinámica para código automodificable y un handler
-fastmem de fallos son extensiones posteriores. Deben justificarse con perfiles
-del DRC R3000A→Allegrex; no forman parte del primer mapa estático.
+La ausencia de MMU elimina el fastmem basado en reservar el espacio virtual de
+PSX y capturar page faults. El diseño eficiente en Allegrex debe combinar:
+
+- RAM y mirrors mediante máscaras cuando el rango sea inequívoco;
+- tabla de páginas software de primer nivel para separar RAM, BIOS y MMIO;
+- fast path inline del DRC para RAM y slow path sólo para MMIO/excepciones;
+- code cache en memoria física disponible con escritura, D-cache writeback e
+  I-cache invalidate explícitos antes de ejecutar;
+- dirty tracking/SMC por páginas software o instrumentación del DRC;
+- límites y canarios software, porque no habrá guard pages virtuales reales.
+
+La protección hardware por bloques puede ayudar a separar user/kernel o a
+diagnosticar regiones grandes, pero no sustituye las páginas, permisos RW/RX ni
+mirrors necesarios por un emulador. No debe convertirse en dependencia del DRC
+sin medir primero el coste y la granularidad real bajo SceCompat.
+
+## Orden seguro
+
+1. `25-mmu-probe` registra CP0 Config y los controles de protección en solo
+   lectura, y el build rechaza cualquier instrucción TLB.
+2. Un probe separado escribirá y restaurará una palabra reservada para comparar
+   K0/K1 con KU0/KU1, sin tocar registros de protección.
+3. Revertir el código Sony que configura `0xbc000000..48` y la apertura CDRAM.
+4. Sólo si se entiende cada bit, probar una modificación opt-in con snapshot y
+   rollback completo.
+5. Mover el arena GU a KU0 y retirar `publish_list()` únicamente si la regresión
+   de framebuffer conserva píxeles, SHA-256 y telemetría.
 
 ## Gates de aceptación
 
-- Tests host del mapa y de sus aliases pasan con ASan/UBSan.
-- El probe read-only no altera ni una entrada TLB.
-- Una pareja opt-in puede instalarse y retirarse conservando el mapa heredado.
-- Cached→uncached y cached→ARM ven bytes idénticos tras la operación de caché
-  definida por el contrato.
-- Un acceso a guard page queda identificado como excepción general.
-- GE funciona sin `publish_list()` y mantiene píxeles, SHA-256 y telemetría.
-- Reiniciar el sample no depende de CDRAM o TLB residual de la ejecución previa.
+- El probe confirma `Config.M=0` y no contiene instrucciones TLB.
+- Se conserva un volcado de protección/apertura heredado de SceCompat.
+- Los cuatro aliases se caracterizan sin depender de datos CDRAM residuales.
+- Cualquier escritura de configuración tiene rollback y no entra al bootstrap
+  por defecto.
+- GE sin copia conserva las regresiones de texturas, Kermit, audio y filesystem.
+- El roadmap PSX no promete guard pages ni page-fault fastmem inexistentes.
 
-## Estado de implementación
+## Evidencia Vita 2026-07-16
 
-El modelo portable ya valida ventanas, guard pages, permisos, traducción y la
-relación PSPSDK del bit 30 bajo ASan/UBSan. `25-mmu-probe` lee Config/Config1,
-Wired y todas las entradas anunciadas por `Config1.MMUSize`; guarda y restaura
-Index, EntryLo0/1, PageMask, EntryHi y el estado de interrupciones alrededor de
-`tlbr`. El build inspecciona el ELF y rechaza el sample si aparece `tlbwi` o
-`tlbwr`.
+`25-mmu-probe` completó sin requests Kermit ni interrupciones:
 
-Todavía no existe instalador TLB. Antes hacen falta dos evidencias de hardware:
-el número/forma real de las entradas heredadas y que el probe retorna sin
-alterar Kermit, display ni el siguiente arranque. El primer intento de despliegue
-se detuvo antes de subir o lanzar porque VitaCompanion no aceptó la orden de
-parada; no se reintentó.
+```text
+status=6010ff01 cause=00000000 prid=31040125
+config=00000480 M=0 badvaddr=1a01e120
+protect=cccccccc/cccccccc/cccccccc/cccccccc size=f0000003
+no programmable TLB PASS
+```
+
+Los 32 nibbles de protección corresponden a 32 bloques de 256 KiB, exactamente
+los 8 MiB de la ventana CDRAM. Falta revertir qué permisos codifica `C` para
+KU0/KU1 bajo SceCompat; no se deducirá cambiándolo a prueba y error.

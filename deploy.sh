@@ -215,7 +215,7 @@ case "$SAMPLE" in
     EXPECTED='\[MIPS\] GU extended texture formats bytes=.* PASS'
     ;;
   25-mmu-probe)
-    EXPECTED='\[MIPS\] probe complete; no TLB entry was written'
+    EXPECTED='\[MIPS\] no programmable TLB PASS'
     ;;
   *)
     EXPECTED=
