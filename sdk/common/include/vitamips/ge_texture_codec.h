@@ -18,6 +18,9 @@ int vitamips_ge_unswizzle_texture(const void *source, uint32_t source_stride,
                                   uint32_t height, void *destination,
                                   uint32_t destination_stride,
                                   uint32_t copied_bytes);
+int vitamips_ge_linear_mip_layout(const VitaMipsGeTextureState *state,
+                                  uint32_t offsets[8], uint32_t strides[8],
+                                  uint32_t *total_size);
 uint64_t vitamips_ge_texture_content_hash(const void *data, uint32_t size);
 int vitamips_ge_texture_descriptor_matches(
     const VitaMipsGeTextureState *cached,

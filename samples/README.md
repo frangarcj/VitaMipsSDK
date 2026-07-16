@@ -130,6 +130,12 @@ portable codec and Vita staging path invert that layout. Hardware must produce
 the same seven checked pixels and complete framebuffer SHA-256 as the linear
 sample 21.
 
+`30-gu-texture-mipmap` submits separate 64x64 red and 32x32 green PSP image
+levels with `GU_NEAREST_MIPMAP_NEAREST`. ARM packs their independent addresses
+and strides into a linear GXM mip chain. A magnified sprite must select red
+level zero while a minified sprite selects green level one; the framebuffer
+checker fixes both regions and their outside boundaries.
+
 `23-gu-lena` is the visual real-asset test: at
 build time it validates and extracts the 128x128 direct-16 TIM from the
 adjacent SuperPSX checkout, then passes its pixel block to unmodified PSPSDK

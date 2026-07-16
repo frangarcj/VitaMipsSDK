@@ -181,6 +181,39 @@ static void test_pspsdk_swizzle_layout(void)
             swizzled, 32u, 8u, output, 31u, 32u) < 0);
 }
 
+static void test_linear_mip_layout(void)
+{
+  VitaMipsGeTextureState state;
+  uint32_t offsets[8];
+  uint32_t strides[8];
+  uint32_t size;
+
+  memset(&state, 0, sizeof(state));
+  state.pixel_format = 3u;
+  state.max_mip_level = 1u;
+  state.width[0] = state.height[0] = 64u;
+  state.width[1] = state.height[1] = 32u;
+  CHECK(vitamips_ge_linear_mip_layout(
+            &state, offsets, strides, &size) == 0);
+  CHECK(offsets[0] == 0u && strides[0] == 256u);
+  CHECK(offsets[1] == 16384u && strides[1] == 128u);
+  CHECK(size == 20480u);
+
+  state.width[0] = state.height[0] = 8u;
+  state.width[1] = state.height[1] = 4u;
+  CHECK(vitamips_ge_linear_mip_layout(
+            &state, offsets, strides, &size) == 0);
+  CHECK(offsets[0] == 0u && strides[0] == 32u);
+  CHECK(offsets[1] == 256u && strides[1] == 32u && size == 384u);
+  state.width[1] = 3u;
+  CHECK(vitamips_ge_linear_mip_layout(
+            &state, offsets, strides, &size) < 0);
+  state.width[1] = 4u;
+  state.pixel_format = 4u;
+  CHECK(vitamips_ge_linear_mip_layout(
+            &state, offsets, strides, &size) < 0);
+}
+
 int main(void)
 {
   test_layout();
@@ -191,6 +224,7 @@ int main(void)
   test_dxt5_and_stride();
   test_texture_cache_key();
   test_pspsdk_swizzle_layout();
+  test_linear_mip_layout();
   if (failures != 0)
     return 1;
   puts("GE texture codec tests passed");

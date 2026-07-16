@@ -668,7 +668,15 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         `cba0e4af9e2079d744cd76b1c70d2a5231ac119522e590cd04344f261c0cae09`.
   - [ ] Revertir y validar por separado la combinación de swizzle PSP con
         DXT1/DXT3/DXT5; hasta entonces se rechaza explícitamente.
-  - [ ] Implementar mipmaps PSP y selección de LOD.
+  - [x] Revertir `TLEVEL 0xc8` y `TSLOPE 0xd0`, conservar modo, bias signed
+        1/16 y pendiente float24 en el estado portable.
+  - [x] Empaquetar niveles PSP de direcciones/strides independientes en una
+        cadena lineal GXM para formatos directos y LOD automático con bias 0.
+        El sample 30 selecciona rojo en magnificación y verde en minificación
+        (`240` bytes, `60/54` words, `sync=0`), pasa ocho píxeles y fija SHA-256
+        `b2a1915d2422914fb6bdbde360f33d0f12b03ef2c9f8bcf5eb5cd8a2788d2133`.
+  - [ ] Completar LOD CONST/SLOPE y bias no cero, y cadenas mip CLUT, DXT y
+        swizzled sin aproximar la semántica PSP.
 - [ ] Fase 8.5 — alpha/stencil/blend, fog, iluminación y shaders por estado.
 - [ ] Fase 8.6 — scheduler fiel: listas múltiples, `CALL/RET`, `SIGNAL`,
       callbacks, break/continue y actualización incremental del stall.

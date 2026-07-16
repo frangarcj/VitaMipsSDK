@@ -69,13 +69,14 @@ static SceGxmTextureFormat native_texture_format(uint32_t format)
 
 static int init_linear_texture(SceGxmTexture *texture, const void *data,
                                SceGxmTextureFormat format, uint32_t width,
-                               uint32_t height, uint32_t psp_format)
+                               uint32_t height, uint32_t psp_format,
+                               uint32_t mip_count)
 {
   uint32_t *words;
 
   if (psp_format < 8u)
     return sceGxmTextureInitLinear(
-        texture, data, format, width, height, 0u);
+        texture, data, format, width, height, mip_count);
 
   /* sceGxmTextureInitLinear rejects extended UBC descriptors even when GXM
    * was initialized through the extended VSH entry point.  These are the
@@ -91,17 +92,17 @@ static int init_linear_texture(SceGxmTexture *texture, const void *data,
   return 0;
 }
 
-static int copy_texture_rows(const VitaMipsGeTextureState *state,
-                             const uint8_t *source, uint8_t *destination)
+static int copy_texture_level(const VitaMipsGeTextureState *state,
+                              uint32_t level, const uint8_t *source,
+                              uint8_t *destination,
+                              uint32_t destination_stride)
 {
-  uint32_t width = state->width[0];
-  uint32_t height = state->height[0];
-  uint32_t copied_pixels = state->buffer_width[0] < width ?
-      state->buffer_width[0] : width;
+  uint32_t width = state->width[level];
+  uint32_t height = state->height[level];
+  uint32_t copied_pixels = state->buffer_width[level] < width ?
+      state->buffer_width[level] : width;
   uint32_t source_stride = vitamips_ge_texture_row_bytes(
-      state->buffer_width[0], state->pixel_format);
-  uint32_t destination_stride = vitamips_ge_texture_row_bytes(
-      width, state->pixel_format);
+      state->buffer_width[level], state->pixel_format);
   uint32_t copied_bytes = vitamips_ge_texture_row_bytes(
       copied_pixels, state->pixel_format);
   uint32_t row;
@@ -285,15 +286,19 @@ static void texture_cache_store(VitaMipsVitaGxm *gxm,
 
 int vitamips_vita_gxm_ge_stage_texture(
     VitaMipsVitaGxm *gxm, const VitaMipsGeTextureState *state,
-    const void *pixels, const void *clut_pixels, SceGxmTexture *texture)
+    const void *const pixels[8], const void *clut_pixels,
+    SceGxmTexture *texture)
 {
   uint32_t width = state->width[0];
   uint32_t height = state->height[0];
   uint32_t source_width = state->buffer_width[0];
   uint32_t bytes;
-  uint32_t source_bytes;
+  uint32_t source_bytes[8] = {0};
+  uint32_t level_offset[8] = {0};
+  uint32_t destination_stride[8] = {0};
   uint32_t source_row_bytes;
   uint32_t source_rows;
+  uint32_t level;
   uint32_t offset;
   uint32_t palette_entries;
   uint32_t palette_bytes;
@@ -308,33 +313,67 @@ int vitamips_vita_gxm_ge_stage_texture(
   int cacheable;
   int result;
 
-  if (!pixels || !texture || width == 0u || height == 0u ||
+  if (!pixels || !pixels[0] || !texture || width == 0u || height == 0u ||
       width > 512u || height > 512u || source_width == 0u ||
-      state->pixel_format > 10u || state->max_mip_level != 0u ||
-      state->min_filter > 1u || state->mag_filter > 1u ||
+      state->pixel_format > 10u ||
+      (state->max_mip_level == 0u ? state->min_filter > 1u :
+       (state->pixel_format > 3u || state->swizzled ||
+        state->level_mode != 0u || state->level_bias_16 != 0 ||
+        state->min_filter < 4u || state->min_filter > 7u)) ||
+      state->mag_filter > 1u ||
       state->wrap_u > 1u || state->wrap_v > 1u ||
       (state->function != 0u && state->function != 3u))
     return -1;
-  if (state->pixel_format <= 5u)
-    bytes = vitamips_ge_texture_row_bytes(width, state->pixel_format) *
-        height;
-  else if (state->pixel_format <= 7u)
-    bytes = width * height;
-  else
-    bytes = vitamips_ge_texture_row_bytes(width, state->pixel_format) *
-        vitamips_ge_texture_rows(height, state->pixel_format);
-  source_row_bytes = vitamips_ge_texture_row_bytes(
-      source_width, state->pixel_format);
-  source_rows = vitamips_ge_texture_rows(height, state->pixel_format);
-  if (source_row_bytes == 0u || source_rows == 0u ||
-      source_row_bytes > UINT32_MAX / source_rows)
+  bytes = 0u;
+  if (state->max_mip_level != 0u &&
+      vitamips_ge_linear_mip_layout(
+          state, level_offset, destination_stride, &bytes) < 0)
     return -1;
-  if (state->swizzled &&
-      (state->pixel_format > 7u || (source_row_bytes & 15u) != 0u ||
-       (height & 7u) != 0u))
-    return -1;
-  source_bytes = source_row_bytes * source_rows;
-  direct = shared_texture_usable(gxm, state, pixels, bytes);
+  for (level = 0u; level <= state->max_mip_level; level++) {
+    uint32_t level_width = state->width[level];
+    uint32_t level_height = state->height[level];
+    uint32_t expected_width = width >> level;
+    uint32_t expected_height = height >> level;
+    uint32_t level_bytes;
+    if (expected_width == 0u)
+      expected_width = 1u;
+    if (expected_height == 0u)
+      expected_height = 1u;
+    if (!pixels[level] || level_width != expected_width ||
+        level_height != expected_height ||
+        state->buffer_width[level] == 0u)
+      return -1;
+    source_row_bytes = vitamips_ge_texture_row_bytes(
+        state->buffer_width[level], state->pixel_format);
+    source_rows = vitamips_ge_texture_rows(
+        level_height, state->pixel_format);
+    if (source_row_bytes == 0u || source_rows == 0u ||
+        source_row_bytes > UINT32_MAX / source_rows)
+      return -1;
+    if (state->swizzled &&
+        (state->pixel_format > 7u || (source_row_bytes & 15u) != 0u ||
+         (level_height & 7u) != 0u))
+      return -1;
+    source_bytes[level] = source_row_bytes * source_rows;
+    if (state->max_mip_level == 0u) {
+      if (state->pixel_format <= 5u)
+        level_bytes = vitamips_ge_texture_row_bytes(
+            level_width, state->pixel_format) * level_height;
+      else if (state->pixel_format <= 7u)
+        level_bytes = level_width * level_height;
+      else
+        level_bytes = vitamips_ge_texture_row_bytes(
+            level_width, state->pixel_format) *
+            vitamips_ge_texture_rows(level_height, state->pixel_format);
+      if (level_bytes == 0u)
+        return -1;
+      destination_stride[level] = vitamips_ge_texture_row_bytes(
+          level_width, state->pixel_format);
+      bytes = level_bytes;
+    }
+  }
+  direct = state->max_mip_level == 0u &&
+      shared_texture_usable(gxm, state, pixels[0], bytes);
   palette_entries = state->pixel_format == 4u ? 16u :
       (state->pixel_format >= 5u && state->pixel_format <= 7u ? 256u : 0u);
   palette_bytes = palette_entries * 4u;
@@ -342,7 +381,17 @@ int vitamips_vita_gxm_ge_stage_texture(
   pixels_hash = 0u;
   clut_hash = 0u;
   if (cacheable) {
-    pixels_hash = vitamips_ge_texture_content_hash(pixels, source_bytes);
+    if (state->max_mip_level == 0u) {
+      pixels_hash = vitamips_ge_texture_content_hash(
+          pixels[0], source_bytes[0]);
+    } else {
+      pixels_hash = UINT64_C(14695981039346656037);
+      for (level = 0u; level <= state->max_mip_level; level++) {
+        pixels_hash ^= vitamips_ge_texture_content_hash(
+            pixels[level], source_bytes[level]);
+        pixels_hash *= UINT64_C(1099511628211);
+      }
+    }
     if (palette_entries != 0u)
       clut_hash = vitamips_ge_texture_content_hash(
           clut_pixels, state->clut_blocks * 32u);
@@ -400,16 +449,21 @@ int vitamips_vita_gxm_ge_stage_texture(
   if (next_cursor == UINT32_MAX)
     return -1;
   if (direct) {
-    destination = (uint8_t *)pixels;
+    destination = (uint8_t *)pixels[0];
   } else {
     destination = gxm->ge_texture_memory + offset;
   }
-  if (!direct && state->pixel_format <= 5u &&
-      copy_texture_rows(state, pixels, destination) < 0)
-    return -1;
+  if (!direct && state->pixel_format <= 5u) {
+    for (level = 0u; level <= state->max_mip_level; level++) {
+      if (copy_texture_level(
+              state, level, pixels[level], destination + level_offset[level],
+              destination_stride[level]) < 0)
+        return -1;
+    }
+  }
   else if (!direct && state->pixel_format >= 8u &&
            vitamips_ge_reorder_dxt(
-               state->pixel_format, pixels, source_width, width, height,
+               state->pixel_format, pixels[0], source_width, width, height,
                destination, bytes) < 0)
     return -1;
   palette = NULL;
@@ -420,18 +474,26 @@ int vitamips_vita_gxm_ge_stage_texture(
                                palette_entries) < 0)
         return -1;
     } else if (stage_wide_indexed(
-                   state, pixels, clut_pixels, destination, palette) < 0)
+                   state, pixels[0], clut_pixels, destination, palette) < 0)
       return -1;
   }
   gxm->ge_texture_cursor = next_cursor;
   gxm_format = native_texture_format(state->pixel_format);
   result = init_linear_texture(
-      texture, destination, gxm_format, width, height, state->pixel_format);
+      texture, destination, gxm_format, width, height, state->pixel_format,
+      state->max_mip_level == 0u ? 0u :
+                                   state->max_mip_level + 1u);
   if (result < 0 || (palette &&
       (result = sceGxmTextureSetPalette(texture, palette)) < 0) ||
       (result = sceGxmTextureSetMinFilter(
-           texture, state->min_filter ? SCE_GXM_TEXTURE_FILTER_LINEAR :
-                                       SCE_GXM_TEXTURE_FILTER_POINT)) < 0 ||
+           texture, (state->min_filter & 1u) ?
+               SCE_GXM_TEXTURE_FILTER_LINEAR :
+               SCE_GXM_TEXTURE_FILTER_POINT)) < 0 ||
+      (state->max_mip_level != 0u &&
+       (result = sceGxmTextureSetMipFilter(
+            texture, state->min_filter >= 6u ?
+                SCE_GXM_TEXTURE_MIP_FILTER_ENABLED :
+                SCE_GXM_TEXTURE_MIP_FILTER_DISABLED)) < 0) ||
       (result = sceGxmTextureSetMagFilter(
            texture, state->mag_filter ? SCE_GXM_TEXTURE_FILTER_LINEAR :
                                        SCE_GXM_TEXTURE_FILTER_POINT)) < 0 ||

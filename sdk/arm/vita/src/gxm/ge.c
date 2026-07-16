@@ -510,7 +510,7 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
                               uint32_t vertex_count, uint32_t vertex_type,
                               uint32_t primitive_type,
                               const VitaMipsGeState *state,
-                              const void *texture_pixels,
+                              const void *const texture_pixels[8],
                               const void *clut_pixels)
 {
   VitaMipsGeVertex *destination;

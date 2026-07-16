@@ -122,6 +122,7 @@ int vitamips_vita_gxm_present_surface(VitaMipsVitaGxm *gxm,
                                       const char *complete_stage);
 int vitamips_vita_gxm_ge_stage_texture(
     VitaMipsVitaGxm *gxm, const VitaMipsGeTextureState *state,
-    const void *pixels, const void *clut_pixels, SceGxmTexture *texture);
+    const void *const pixels[8], const void *clut_pixels,
+    SceGxmTexture *texture);
 
 #endif

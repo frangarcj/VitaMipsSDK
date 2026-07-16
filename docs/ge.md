@@ -449,7 +449,8 @@ the persistent staging path. Their byte stride must be a multiple of 16 and
 their height a multiple of eight, matching the PSP tile contract. Swizzled
 DXT is rejected explicitly until its combination of texel swizzle and PSP
 compressed-block order has a source-backed contract; it is not silently
-treated as linear. Mip levels beyond zero remain the next separate step.
+treated as linear. Swizzled mip chains remain a separate combination to
+validate.
 
 `29-gu-texture-swizzle` uses unmodified PSPSDK GU to submit an 8x8 RGBA8888
 texture composed of two PSP tiles. The 2026-07-16 Vita run reports `220` bytes,
@@ -462,6 +463,45 @@ sample 21, SHA-256
 VERIFY=./verify-texture-frame.sh \
   ./capture-frame.sh ge-gu-texture-swizzle.ppm
 ```
+
+## First PSP mip chain
+
+Disassembly of PSPSDK fixes the remaining state contract. `sceGuTexLevelMode`
+emits `TLEVEL 0xc8`: mode in the low bits and a signed bias in units of 1/16
+in bits 16..23. `sceGuTexSlope` emits float24 `TSLOPE 0xd0`. Both are now
+persisted in the portable GE state. `sceGuTexImage` continues to provide each
+level as an independent PSP address, buffer width and logical size.
+
+GXM instead consumes one contiguous chain. The ARM adapter stages each direct
+PSP level in order, using the minimum eight-texel row storage found in vitaGL's
+production linear mip allocator, then initializes one GXM texture with the
+real level count. The layout calculation is portable and unit-tested for both
+large and sub-eight-pixel levels. Source fingerprints cover every PSP level,
+including its padding.
+
+The first deliberately bounded subset is unswizzled direct
+5650/5551/4444/8888, automatic LOD, zero bias and the four PSP mip minification
+filters. GXM point/linear min filtering follows bit zero; PSP nearest versus
+linear interpolation between mip levels maps to the GXM mip filter. CONST,
+SLOPE, non-zero bias, CLUT/DXT mip chains and swizzled mip chains are rejected
+rather than approximated.
+
+`30-gu-texture-mipmap` submits a red 64x64 level zero and green 32x32 level one
+through unmodified PSPSDK GU. On Vita it reports `240` bytes, `60` words (`54`
+consumed), `sync=0`, one cache miss and no timeout. A magnified sprite samples
+red while a 4x-minified sprite samples green, proving that GXM did not silently
+ignore the second level. All eight framebuffer assertions pass; complete
+SHA-256:
+`b2a1915d2422914fb6bdbde360f33d0f12b03ef2c9f8bcf5eb5cd8a2788d2133`.
+
+```sh
+VERIFY=./verify-mipmap-frame.sh \
+  ./capture-frame.sh ge-gu-texture-mipmap.ppm
+```
+
+The post-change extended-format gate also retained `hits=4 misses=6 resets=0`,
+`sync=0/0`, all 21 pixel assertions and SHA-256
+`6ff5e4daabaa05e2bf7655f77f4044421e6c6259dc0f461dd050df7604d08312`.
 
 ## Primitive topology hardware regression
 

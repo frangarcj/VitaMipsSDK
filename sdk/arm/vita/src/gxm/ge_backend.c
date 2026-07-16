@@ -60,7 +60,7 @@ int vitamips_vita_ge_gxm_draw(void *context,
   VitaMipsGeVertexLayout layout;
   uint8_t *vertices;
   const void *indices;
-  const void *texture_pixels;
+  const void *texture_pixels[8];
   const void *clut_pixels;
   uint32_t index_format;
   uint32_t maximum_index;
@@ -107,8 +107,14 @@ int vitamips_vita_ge_gxm_draw(void *context,
         state->texture.width[0] == 0u || state->texture.width[0] > 512u ||
         state->texture.height[0] == 0u || state->texture.height[0] > 512u ||
         state->texture.pixel_format > 10u ||
-        state->texture.max_mip_level != 0u ||
-        state->texture.min_filter > 1u || state->texture.mag_filter > 1u ||
+        (state->texture.max_mip_level == 0u ?
+             state->texture.min_filter > 1u :
+             (state->texture.pixel_format > 3u ||
+              state->texture.swizzled || state->texture.level_mode != 0u ||
+              state->texture.level_bias_16 != 0 ||
+              state->texture.min_filter < 4u ||
+              state->texture.min_filter > 7u)) ||
+        state->texture.mag_filter > 1u ||
         state->texture.wrap_u > 1u || state->texture.wrap_v > 1u ||
         (state->texture.function != 0u && state->texture.function != 3u))) ||
       (index_format != 0u && index_format != VITAMIPS_GE_VTYPE_INDEX_U8 &&
@@ -141,22 +147,39 @@ int vitamips_vita_ge_gxm_draw(void *context,
   if (!vertices)
     return -1;
   vitamips_vita_cache_invalidate(vertices, size);
-  texture_pixels = NULL;
+  memset(texture_pixels, 0, sizeof(texture_pixels));
   if (state->raster.texture_enabled) {
-    uint32_t row_bytes = vitamips_ge_texture_row_bytes(
-        state->texture.buffer_width[0], state->texture.pixel_format);
-    uint32_t texture_rows = vitamips_ge_texture_rows(
-        state->texture.height[0], state->texture.pixel_format);
-    uint32_t texture_size;
-    if (row_bytes == 0u || texture_rows == 0u ||
-        row_bytes > UINT32_MAX / texture_rows)
-      return -1;
-    texture_size = row_bytes * texture_rows;
-    texture_pixels = vitamips_vita_map_mips(
-        backend->platform, state->texture.address[0], texture_size);
-    if (!texture_pixels)
-      return -1;
-    vitamips_vita_cache_invalidate((void *)texture_pixels, texture_size);
+    uint32_t level;
+    for (level = 0u; level <= state->texture.max_mip_level; level++) {
+      uint32_t expected_width = state->texture.width[0] >> level;
+      uint32_t expected_height = state->texture.height[0] >> level;
+      uint32_t row_bytes;
+      uint32_t texture_rows;
+      uint32_t texture_size;
+      if (expected_width == 0u)
+        expected_width = 1u;
+      if (expected_height == 0u)
+        expected_height = 1u;
+      if (state->texture.address[level] == 0u ||
+          state->texture.buffer_width[level] == 0u ||
+          state->texture.width[level] != expected_width ||
+          state->texture.height[level] != expected_height)
+        return -1;
+      row_bytes = vitamips_ge_texture_row_bytes(
+          state->texture.buffer_width[level], state->texture.pixel_format);
+      texture_rows = vitamips_ge_texture_rows(
+          state->texture.height[level], state->texture.pixel_format);
+      if (row_bytes == 0u || texture_rows == 0u ||
+          row_bytes > UINT32_MAX / texture_rows)
+        return -1;
+      texture_size = row_bytes * texture_rows;
+      texture_pixels[level] = vitamips_vita_map_mips(
+          backend->platform, state->texture.address[level], texture_size);
+      if (!texture_pixels[level])
+        return -1;
+      vitamips_vita_cache_invalidate(
+          (void *)texture_pixels[level], texture_size);
+    }
   }
   clut_pixels = NULL;
   if (state->raster.texture_enabled && state->texture.pixel_format >= 4u &&

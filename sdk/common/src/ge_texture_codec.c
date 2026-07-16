@@ -68,6 +68,49 @@ int vitamips_ge_unswizzle_texture(const void *source, uint32_t source_stride,
   return 0;
 }
 
+int vitamips_ge_linear_mip_layout(const VitaMipsGeTextureState *state,
+                                  uint32_t offsets[8], uint32_t strides[8],
+                                  uint32_t *total_size)
+{
+  uint32_t base_width;
+  uint32_t base_height;
+  uint32_t total = 0u;
+  uint32_t level;
+
+  if (!state || !offsets || !strides || !total_size ||
+      state->pixel_format > 3u || state->max_mip_level > 7u ||
+      state->width[0] == 0u || state->height[0] == 0u)
+    return -1;
+  base_width = state->width[0];
+  base_height = state->height[0];
+  for (level = 0u; level <= state->max_mip_level; level++) {
+    uint32_t expected_width = base_width >> level;
+    uint32_t expected_height = base_height >> level;
+    uint32_t storage_width;
+    uint32_t size;
+    if (expected_width == 0u)
+      expected_width = 1u;
+    if (expected_height == 0u)
+      expected_height = 1u;
+    if (state->width[level] != expected_width ||
+        state->height[level] != expected_height)
+      return -1;
+    storage_width = expected_width < 8u ? 8u : expected_width;
+    strides[level] = vitamips_ge_texture_row_bytes(
+        storage_width, state->pixel_format);
+    if (strides[level] == 0u ||
+        strides[level] > UINT32_MAX / expected_height)
+      return -1;
+    size = strides[level] * expected_height;
+    if (total > UINT32_MAX - size)
+      return -1;
+    offsets[level] = total;
+    total += size;
+  }
+  *total_size = total;
+  return 0;
+}
+
 uint32_t vitamips_ge_texture_row_bytes(uint32_t pixels, uint32_t format)
 {
   if (format <= 2u || format == 6u)
