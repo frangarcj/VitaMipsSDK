@@ -1,6 +1,6 @@
 SDK_ROOT := $(abspath .)
 
-.PHONY: all mips test hello-libc libc-heap timer-probe mmu-probe pspsdk-template controller display-vblank vita-native-display msfs kermit-basic upstream-interrupt gu-triangle gum-indexed gum-perspective gu-primitives gum-screen-primitives gu-composite-layout gu-texture gu-texture-formats gu-lena gu-texture-extended \
+.PHONY: all mips test hello-libc libc-heap timer-probe mmu-probe ku1-fault-probe pspsdk-template controller display-vblank vita-native-display msfs kermit-basic upstream-interrupt gu-triangle gum-indexed gum-perspective gu-primitives gum-screen-primitives gu-composite-layout gu-texture gu-texture-formats gu-lena gu-texture-extended \
         regression-mips clean
 
 all: test mips
@@ -22,6 +22,9 @@ timer-probe: mips
 
 mmu-probe: mips
 	$(MAKE) -C runner/mips clean all SAMPLE=25-mmu-probe
+
+ku1-fault-probe: mips
+	$(MAKE) -C runner/mips clean all SAMPLE=26-ku1-fault-probe
 
 pspsdk-template: mips
 	$(MAKE) -C samples/04-pspsdk-template

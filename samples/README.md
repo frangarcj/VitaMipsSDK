@@ -21,6 +21,12 @@ the coarse memory-protection and size-control registers used by Sony. The build
 rejects any `tlbr`, `tlbwi` or `tlbwr`; the sample never writes memory-control
 state.
 
+`26-ku1-fault-probe` performs the single read that previously caused an
+exception storm. The fatal dispatcher now snapshots Cause/EPC/BadVAddr and
+halts MIPS, while ARM observes the commit word and tears SceCompat down early.
+The expected result is a diagnosed fault at `0x48040000`, not a successful
+read; no protection register or CDRAM byte is written.
+
 
 `04-pspsdk-template` is the original PSPSDK `template/elf_template/main.c`.
 It uses the real PSPSDK headers unchanged and links its debug symbols from
