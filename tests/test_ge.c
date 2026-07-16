@@ -79,6 +79,7 @@ static void invalidate(void *context, void *address, uint32_t size)
 
 int main(void)
 {
+  float alpha_weights[8];
   static const uint32_t list[] = {
     0x10080000u, /* BASE -> 0x08000000 */
     0x13000000u, /* OFFSET 0 */
@@ -422,6 +423,24 @@ int main(void)
   CHECK(vitamips_arm_ge_handle(&service, &request, &response) == 0 &&
         (int32_t)response == VITAMIPS_GE_DECODE_INVALID);
 
-  puts("ok: PSP GE list state, stall, service validation and draw events");
+  {
+    uint32_t mask;
+    for (mask = 0u; mask < 256u; mask++) {
+      uint32_t alpha;
+      vitamips_ge_alpha_mask_weights((uint8_t)mask, alpha_weights);
+      CHECK(vitamips_ge_alpha_mask_reference(0xa5u, (uint8_t)mask) ==
+            (uint8_t)(0xa5u & mask));
+      for (alpha = 0u; alpha < 256u; alpha++) {
+        float reconstructed = 0.0f;
+        uint32_t bit;
+        for (bit = 0u; bit < 8u; bit++)
+          if ((alpha & (1u << bit)) != 0u)
+            reconstructed += alpha_weights[bit];
+        CHECK((uint32_t)reconstructed == (alpha & mask));
+      }
+    }
+  }
+
+  puts("ok: PSP GE list state, alpha mask, stall and draw events");
   return 0;
 }

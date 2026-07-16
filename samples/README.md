@@ -144,6 +144,13 @@ both alpha-test regions and their surrounding background. The Vita regression
 passes with a 264-byte list, five primitives, `sync=0` and framebuffer SHA-256
 `92a4bb2ce817f687cf9a87e6bc9bd99a93bccad4e412c5969fca38e657297e14`.
 
+`33-gu-alpha-mask` isolates the full PSP `ATEST` mask equation. With
+`GU_EQUAL`, reference `0xff` and mask `0xa5`, alpha `0x5a` must disappear while
+alpha `0xa5` must pass. This proves that both source alpha and reference are
+masked, including non-contiguous bits in both nibbles. Vita passes with a
+208-byte list, three primitives, `sync=0` and framebuffer SHA-256
+`3b5b2ef1d625adb94b99a456ce8bf6ae98cb1ac4454c7e7299419128b9a2d50f`.
+
 `23-gu-lena` is the visual real-asset test: at
 build time it validates and extracts the 128x128 direct-16 TIM from the
 adjacent SuperPSX checkout, then passes its pixel block to unmodified PSPSDK

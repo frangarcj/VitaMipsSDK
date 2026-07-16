@@ -104,6 +104,21 @@ void vitamips_ge_state_begin_list(VitaMipsGeState *state)
   state->saw_end = 0;
 }
 
+void vitamips_ge_alpha_mask_weights(uint8_t mask, float weights[8])
+{
+  uint32_t index;
+  if (!weights)
+    return;
+  for (index = 0u; index < 8u; index++)
+    weights[index] = (mask & (1u << index)) != 0u ?
+        (float)(1u << index) : 0.0f;
+}
+
+uint8_t vitamips_ge_alpha_mask_reference(uint8_t reference, uint8_t mask)
+{
+  return reference & mask;
+}
+
 int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
                        uint32_t word_count, VitaMipsGeDrawCallback draw,
                        void *draw_context)

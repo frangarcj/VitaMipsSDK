@@ -101,8 +101,6 @@ int vitamips_vita_ge_gxm_draw(void *context,
   index_format = primitive->vertex_type & VITAMIPS_GE_VTYPE_INDEX_MASK;
   if (vitamips_ge_vertex_layout(primitive->vertex_type, &layout) < 0 ||
       state->raster.lighting_enabled ||
-      (state->raster.alpha_test_enabled &&
-       state->raster.alpha_mask != 0xffu) ||
       (state->raster.blend_enabled &&
        (state->raster.blend_op > 4u || state->raster.blend_src > 5u ||
         state->raster.blend_dst > 5u)) ||

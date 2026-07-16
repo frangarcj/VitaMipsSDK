@@ -95,6 +95,9 @@ gum-texture-3d: mips
 gu-alpha-blend: mips
 	$(MAKE) -C samples/32-gu-alpha-blend
 
+gu-alpha-mask: mips
+	$(MAKE) -C samples/33-gu-alpha-mask
+
 regression-mips: mips
 	$(MAKE) -C runner/mips clean all SAMPLE=triangle
 
@@ -122,5 +125,6 @@ clean:
 	$(MAKE) -C samples/30-gu-texture-mipmap clean
 	$(MAKE) -C samples/31-gum-texture-3d clean
 	$(MAKE) -C samples/32-gu-alpha-blend clean
+	$(MAKE) -C samples/33-gu-alpha-mask clean
 	$(MAKE) -C runner/mips clean
 	$(MAKE) -C tests clean

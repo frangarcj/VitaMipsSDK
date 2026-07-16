@@ -683,10 +683,10 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
   - [x] Revertir en `libpspgu.a` los contratos `ABE 0x21`, `ATE 0x22`,
         `ATEST 0xDB`, `BLEND 0xDF` y `FIXA/FIXB 0xE0/0xE1`, y conservarlos
         en el banco de registros portable.
-  - [x] Implementar alpha test de 8 bits para máscara `0xff` en variantes de
-        fragment shader separadas. Mantener el shader base sin `discard` evita
-        una regresión observada en Vita cuando vitaShaRK compilaba siempre la
-        primera variante bitwise sobredimensionada.
+  - [x] Implementar alpha test exacto de 8 bits en variantes de fragment shader
+        separadas. ARM convierte cualquier máscara en ocho pesos binarios y el
+        shader reconstruye `alpha & mask` con dos operaciones vectoriales;
+        mantener el shader base sin `discard` evita afectar draws sin ATEST.
   - [x] Implementar blend RGB con `SceGxmBlendInfo`, creando y cacheando el
         fragment program parcheado por estado, como requiere GXM. Soportar
         ADD/SUB/RSUB/MIN/MAX y factores PSP 0..5; preservar alpha destino
@@ -695,8 +695,11 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         50% sobre azul y pares descartado/aceptado por `GU_GREATER`. Lista de
         `264` bytes, `66/60` words, cinco primitivas, `sync=0` y captura exacta
         SHA-256 `92a4bb2ce817f687cf9a87e6bc9bd99a93bccad4e412c5969fca38e657297e14`.
-  - [ ] Reproducir máscaras ATEST distintas de `0xff` sin provocar la
-        inestabilidad de vitaShaRK; hasta entonces se rechazan explícitamente.
+  - [x] Reproducir cualquier máscara ATEST sin la variante bitwise que había
+        desestabilizado vitaShaRK. El modelo offline agota las 65.536 parejas
+        alpha/mask; el sample 33 valida máscara no contigua `0xa5` en Vita:
+        `208` bytes, `52/46` words, tres primitivas, `sync=0` y SHA-256
+        `3b5b2ef1d625adb94b99a456ce8bf6ae98cb1ac4454c7e7299419128b9a2d50f`.
   - [ ] Añadir `GU_FIX`, factores 2x, `GU_ABS` y operaciones de stencil.
         GXM no expone equivalentes directos para todos ellos, por lo que
         requieren shader/estado especializado y no aproximaciones.

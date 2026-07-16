@@ -65,6 +65,7 @@ VITAMIPS_SAMPLE=29-gu-texture-swizzle ./build.sh  # PSP 16-byte x 8-row tiles
 VITAMIPS_SAMPLE=30-gu-texture-mipmap ./build.sh   # two-level automatic LOD
 VITAMIPS_SAMPLE=31-gum-texture-3d ./build.sh      # perspective UV + texture matrix
 VITAMIPS_SAMPLE=32-gu-alpha-blend ./build.sh      # PSP alpha test + native GXM blend patch
+VITAMIPS_SAMPLE=33-gu-alpha-mask ./build.sh       # arbitrary PSP ATEST mask
 ```
 
 Compatible GE textures use shared CDRAM without a per-draw copy by default.

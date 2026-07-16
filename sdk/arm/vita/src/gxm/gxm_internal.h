@@ -104,7 +104,11 @@ struct VitaMipsVitaGxm {
   const SceGxmProgramParameter *ge_texture_modulate_parameter;
   const SceGxmProgramParameter *ge_texture_alpha_parameter;
   const SceGxmProgramParameter *ge_alpha_test_parameter;
+  const SceGxmProgramParameter *ge_alpha_mask_lo_parameter;
+  const SceGxmProgramParameter *ge_alpha_mask_hi_parameter;
   const SceGxmProgramParameter *ge_texture_alpha_test_parameter;
+  const SceGxmProgramParameter *ge_texture_alpha_mask_lo_parameter;
+  const SceGxmProgramParameter *ge_texture_alpha_mask_hi_parameter;
   const SceGxmProgramParameter *ge_texture_alpha_modulate_parameter;
   const SceGxmProgramParameter *ge_texture_alpha_component_parameter;
   uint32_t ge_texture_sampler;

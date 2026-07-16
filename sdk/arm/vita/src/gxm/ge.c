@@ -23,24 +23,31 @@ static const char ge_vertex_3d_cg[] =
     "vColor = aColor; }";
 
 #define GE_ALPHA_HELPERS \
-    "float geAlphaPass(float alpha, float4 state) { " \
+    "float geAlphaPass(float alpha, float4 state, " \
+    "float4 maskLo, float4 maskHi) { " \
     "float a = floor(saturate(alpha)*255.0f+0.5f); " \
+    "float4 qLo = floor(a/float4(1.0f,2.0f,4.0f,8.0f)); " \
+    "float4 qHi = floor(a/float4(16.0f,32.0f,64.0f,128.0f)); " \
+    "float masked = dot(qLo-2.0f*floor(qLo*0.5f),maskLo) + " \
+    "dot(qHi-2.0f*floor(qHi*0.5f),maskHi); " \
     "float r = state.z; float f = state.y; " \
     "if (f == 1.0f) return 1.0f; " \
-    "if (f == 2.0f && a == r) return 1.0f; " \
-    "if (f == 3.0f && a != r) return 1.0f; " \
-    "if (f == 4.0f && a < r) return 1.0f; " \
-    "if (f == 5.0f && a <= r) return 1.0f; " \
-    "if (f == 6.0f && a > r) return 1.0f; " \
-    "if (f == 7.0f && a >= r) return 1.0f; return 0.0f; } "
+    "if (f == 2.0f && masked == r) return 1.0f; " \
+    "if (f == 3.0f && masked != r) return 1.0f; " \
+    "if (f == 4.0f && masked < r) return 1.0f; " \
+    "if (f == 5.0f && masked <= r) return 1.0f; " \
+    "if (f == 6.0f && masked > r) return 1.0f; " \
+    "if (f == 7.0f && masked >= r) return 1.0f; return 0.0f; } "
 
 static const char ge_fragment_cg[] =
     "float4 main(float4 vColor : COLOR) : COLOR { return vColor; }";
 
 static const char ge_alpha_fragment_cg[] =
     GE_ALPHA_HELPERS
-    "float4 main(float4 vColor : COLOR, uniform float4 uAlphaTest) "
-    ": COLOR { if (geAlphaPass(vColor.a, uAlphaTest) < 0.5f) discard; "
+    "float4 main(float4 vColor : COLOR, uniform float4 uAlphaTest, "
+    "uniform float4 uAlphaMaskLo, uniform float4 uAlphaMaskHi) : COLOR { "
+    "if (geAlphaPass(vColor.a,uAlphaTest,uAlphaMaskLo,uAlphaMaskHi)<0.5f) "
+    "discard; "
     "return vColor; }";
 
 static const char ge_texture_vertex_cg[] =
@@ -87,13 +94,15 @@ static const char ge_texture_alpha_fragment_cg[] =
     GE_ALPHA_HELPERS
     "float4 main(float4 vColor : COLOR, float3 vTexCoord : TEXCOORD0, "
     "uniform sampler2D uTexture, uniform float uModulate, "
-    "uniform float uTextureAlpha, uniform float4 uAlphaTest) : COLOR { "
+    "uniform float uTextureAlpha, uniform float4 uAlphaTest, "
+    "uniform float4 uAlphaMaskLo, uniform float4 uAlphaMaskHi) : COLOR { "
     "float4 t = tex2D(uTexture, vTexCoord.xy / vTexCoord.z); "
     "float3 rgb = t.rgb * (uModulate * vColor.rgb + (1.0f-uModulate)); "
     "float alpha = (1.0f-uTextureAlpha) * vColor.a + uTextureAlpha * "
     "t.a * (uModulate * vColor.a + (1.0f-uModulate)); "
     "float4 result = float4(rgb, alpha); "
-    "if (geAlphaPass(result.a, uAlphaTest) < 0.5f) discard; "
+    "if (geAlphaPass(result.a,uAlphaTest,uAlphaMaskLo,uAlphaMaskHi)<0.5f) "
+    "discard; "
     "return result; }";
 
 #undef GE_ALPHA_HELPERS
@@ -250,8 +259,18 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
       gxm->ge_texture_fragment_gxp, "uTextureAlpha");
   gxm->ge_alpha_test_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_alpha_fragment_gxp, "uAlphaTest");
+  gxm->ge_alpha_mask_lo_parameter = sceGxmProgramFindParameterByName(
+      gxm->ge_alpha_fragment_gxp, "uAlphaMaskLo");
+  gxm->ge_alpha_mask_hi_parameter = sceGxmProgramFindParameterByName(
+      gxm->ge_alpha_fragment_gxp, "uAlphaMaskHi");
   gxm->ge_texture_alpha_test_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_texture_alpha_fragment_gxp, "uAlphaTest");
+  gxm->ge_texture_alpha_mask_lo_parameter =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_alpha_fragment_gxp, "uAlphaMaskLo");
+  gxm->ge_texture_alpha_mask_hi_parameter =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_alpha_fragment_gxp, "uAlphaMaskHi");
   gxm->ge_texture_alpha_modulate_parameter =
       sceGxmProgramFindParameterByName(
           gxm->ge_texture_alpha_fragment_gxp, "uModulate");
@@ -286,7 +305,11 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
       !gxm->ge_texture_modulate_parameter ||
       !gxm->ge_texture_alpha_parameter ||
       !gxm->ge_alpha_test_parameter ||
+      !gxm->ge_alpha_mask_lo_parameter ||
+      !gxm->ge_alpha_mask_hi_parameter ||
       !gxm->ge_texture_alpha_test_parameter ||
+      !gxm->ge_texture_alpha_mask_lo_parameter ||
+      !gxm->ge_texture_alpha_mask_hi_parameter ||
       !gxm->ge_texture_alpha_modulate_parameter ||
       !gxm->ge_texture_alpha_component_parameter ||
       !gxm->ge_model_parameter ||
@@ -839,6 +862,7 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
   SceGxmPrimitiveType gxm_primitive;
   void *uniforms;
   float alpha_test[4];
+  float alpha_mask_weights[8];
   float modulate;
   float texture_alpha;
   int transformed_2d;
@@ -928,15 +952,32 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
       return result;
   }
   if (state->raster.alpha_test_enabled) {
+    const SceGxmProgramParameter *mask_lo_parameter =
+        state->raster.texture_enabled ?
+            gxm->ge_texture_alpha_mask_lo_parameter :
+            gxm->ge_alpha_mask_lo_parameter;
+    const SceGxmProgramParameter *mask_hi_parameter =
+        state->raster.texture_enabled ?
+            gxm->ge_texture_alpha_mask_hi_parameter :
+            gxm->ge_alpha_mask_hi_parameter;
+    vitamips_ge_alpha_mask_weights(state->raster.alpha_mask,
+                                   alpha_mask_weights);
     alpha_test[0] = 1.0f;
     alpha_test[1] = (float)state->raster.alpha_func;
-    alpha_test[2] = (float)state->raster.alpha_ref;
+    alpha_test[2] = (float)vitamips_ge_alpha_mask_reference(
+        state->raster.alpha_ref, state->raster.alpha_mask);
     alpha_test[3] = (float)state->raster.alpha_mask;
     if ((result = sceGxmSetUniformDataF(
              uniforms, state->raster.texture_enabled ?
                  gxm->ge_texture_alpha_test_parameter :
                  gxm->ge_alpha_test_parameter,
-             0, 4, alpha_test)) < 0)
+             0, 4, alpha_test)) < 0 ||
+        (result = sceGxmSetUniformDataF(
+             uniforms, mask_lo_parameter,
+             0, 4, alpha_mask_weights)) < 0 ||
+        (result = sceGxmSetUniformDataF(
+             uniforms, mask_hi_parameter,
+             0, 4, alpha_mask_weights + 4)) < 0)
       return result;
   }
   if (state->raster.texture_enabled) {

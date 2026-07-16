@@ -123,6 +123,10 @@ else ifeq ($(SAMPLE),32-gu-alpha-blend)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/32-gu-alpha-blend/main.c
 PSPCOMPAT_LIBS = -lvitamips_pspcompat
 SAMPLE_LIBS = -lpspgu
+else ifeq ($(SAMPLE),33-gu-alpha-mask)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/33-gu-alpha-mask/main.c
+PSPCOMPAT_LIBS = -lvitamips_pspcompat
+SAMPLE_LIBS = -lpspgu
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else

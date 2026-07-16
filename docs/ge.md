@@ -597,12 +597,14 @@ MAX plus PSP factors 0..5 map exactly. Ordinary color blending preserves the
 destination alpha channel because PSP framebuffer alpha is stencil. `GU_FIX`,
 double factors and `GU_ABS` are rejected until an exact shader path exists.
 
-Alpha test is performed on the fragment's rounded 8-bit alpha. The current
-exact path accepts mask `0xff` and all eight PSP comparisons. Other masks are
-rejected: the first exact bitwise emulation compiled under vitaShaRK but made
-the GXM service unstable on hardware, so it is not retained as a plausible
-approximation. Alpha-enabled shaders are separate variants, keeping existing
-draws on the already verified base fragments.
+Alpha test is performed on the fragment's rounded 8-bit alpha and supports all
+eight PSP comparisons and every 8-bit mask. ARM converts the mask into eight
+bit-value weights and masks the reference before upload. The shader extracts
+the alpha bits in two `float4` groups and takes their weighted sum, reproducing
+`alpha & mask` without integer bitwise instructions. The portable test exhausts
+all 65.536 alpha/mask pairs. This replaces an oversized scalar bitwise variant
+that vitaShaRK compiled but that made the GXM service unstable. Alpha-enabled
+shaders remain separate, keeping existing draws on the verified base fragments.
 
 `32-gu-alpha-blend` passed on Vita with a `264`-byte list, `66` words (`60`
 consumed), five primitives and `sync=0`. The backend observed the exact
@@ -618,4 +620,17 @@ Reproduce the hardware gate with:
 ./deploy.sh 32-gu-alpha-blend
 VERIFY=./verify-alpha-blend-frame.sh \
   ./capture-frame.sh ge-gu-alpha-blend.ppm
+```
+
+`33-gu-alpha-mask` isolates a non-contiguous mask. `GU_EQUAL` uses reference
+`0xff` and mask `0xa5`: alpha `0x5a` disappears while alpha `0xa5` passes,
+proving that both fragment alpha and reference are masked across both nibbles.
+The Vita run reports a `208`-byte list, `52` words (`46` consumed), three
+primitives and `sync=0`. Its framebuffer SHA-256 is
+`3b5b2ef1d625adb94b99a456ce8bf6ae98cb1ac4454c7e7299419128b9a2d50f`.
+
+```sh
+./deploy.sh 33-gu-alpha-mask
+VERIFY=./verify-alpha-mask-frame.sh \
+  ./capture-frame.sh ge-gu-alpha-mask.ppm
 ```

@@ -266,6 +266,8 @@ typedef int (*VitaMipsGeDrawCallback)(void *context,
 
 void vitamips_ge_state_init(VitaMipsGeState *state);
 void vitamips_ge_state_begin_list(VitaMipsGeState *state);
+void vitamips_ge_alpha_mask_weights(uint8_t mask, float weights[8]);
+uint8_t vitamips_ge_alpha_mask_reference(uint8_t reference, uint8_t mask);
 int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
                        uint32_t word_count, VitaMipsGeDrawCallback draw,
                        void *draw_context);
