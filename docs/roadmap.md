@@ -649,6 +649,30 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
 - [ ] Fase 8.5 — alpha/stencil/blend, fog, iluminación y shaders por estado.
 - [ ] Fase 8.6 — scheduler fiel: listas múltiples, `CALL/RET`, `SIGNAL`,
       callbacks, break/continue y actualización incremental del stall.
+- [ ] Fase 8.7 — MMU mínima, aliases PSPSDK y base de fastmem.
+  - [ ] Inventariar en solo lectura CP0 Status/Config, Wired, PageMask y todas
+        las entradas TLB heredadas de SceCompat; nunca asumir que están libres.
+  - [ ] Separar el vector de IRQ actual de excepciones generales y registrar
+        Cause, EPC, BadVAddr y EntryHi antes de permitir fallos/refills TLB.
+  - [ ] Definir y probar offline un mapa estático versionado, sin procesos,
+        swapping ni paginación bajo demanda.
+  - [ ] Mantener CRT, pila, heap y MMIO de bootstrap en sus aliases directos
+        KSEG0/KSEG1 hasta que el mapa nuevo haya superado hardware.
+  - [ ] Reservar una ventana de aplicación con dos direcciones virtuales hacia
+        el mismo CDRAM: vista cached normal y vista uncached compatible con el
+        `pointer | 0x40000000` usado por PSPSDK/GU.
+  - [ ] Instalar sólo entradas no heredadas, a partir de `Wired`, con rollback
+        completo y activación opt-in durante bring-up.
+  - [ ] Añadir guard pages reales para pila, arenas compartidas y code cache;
+        un acceso inválido debe producir telemetría y parada, no volver al ISR.
+  - [ ] Validar en Vita coherencia cached→uncached→ARM y límites de cada alias
+        antes de cambiar GE.
+  - [ ] Eliminar `publish_list()` sólo cuando una lista GU escrita por PSPSDK
+        llegue sin copia, pase los píxeles y SHA-256 de `22-gu-texture-formats`
+        y conserve las regresiones Kermit, display, audio y filesystem.
+  - [ ] Reservar para PSX fastmem ventanas separadas de RAM/mirrors, BIOS RO,
+        MMIO no mapeado y code cache RW/RX; dirty tracking/SMC vendrá después
+        de medir el DRC, no dentro de la primera MMU estática.
 - [ ] Mantener una caché RAM de GXP y programas GXM por clave normalizada de
       estado GE; añadir caché persistente sólo después de medir compilación.
 - [ ] Mantener 480x272 como semántica PSP y ofrecer 960x544 como extensión
@@ -656,6 +680,8 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
 
 ## Fase 9 — Camino al emulador arcade PSX
 
+- [ ] Usar el mapa estático de 8.7 como cimiento de fastmem; no hacer depender
+      el primer intérprete/DRC de un sistema de memoria virtual completo.
 - [ ] Ejecutar tests CPU de SuperPSX headless en Allegrex.
 - [ ] Ejecutar tests GTE/VFPU.
 - [ ] Integrar DRC R3000A→Allegrex.
