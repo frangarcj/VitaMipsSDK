@@ -4,6 +4,39 @@
 #include <stdint.h>
 #include <string.h>
 
+uint64_t vitamips_ge_texture_content_hash(const void *data, uint32_t size)
+{
+  const uint8_t *bytes = data;
+  uint64_t hash = UINT64_C(14695981039346656037);
+  uint32_t index;
+
+  if (!bytes && size != 0u)
+    return 0u;
+  for (index = 0u; index < size; index++) {
+    hash ^= bytes[index];
+    hash *= UINT64_C(1099511628211);
+  }
+  return hash;
+}
+
+int vitamips_ge_texture_descriptor_matches(
+    const VitaMipsGeTextureState *cached,
+    const VitaMipsGeTextureState *candidate)
+{
+  VitaMipsGeTextureState left;
+  VitaMipsGeTextureState right;
+
+  if (!cached || !candidate)
+    return 0;
+  left = *cached;
+  right = *candidate;
+  /* TFLUSH is a cache-coherency event, not part of the texture descriptor.
+   * Content fingerprints below decide whether transformed bytes stay valid. */
+  left.flush_sequence = 0u;
+  right.flush_sequence = 0u;
+  return memcmp(&left, &right, sizeof(left)) == 0;
+}
+
 uint32_t vitamips_ge_texture_row_bytes(uint32_t pixels, uint32_t format)
 {
   if (format <= 2u || format == 6u)

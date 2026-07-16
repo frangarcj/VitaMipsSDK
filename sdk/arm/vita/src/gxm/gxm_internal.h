@@ -17,6 +17,7 @@
 #define VITAMIPS_GXM_MAX_VERTICES 96u
 #define VITAMIPS_GXM_GE_VERTEX_CAPACITY 4096u
 #define VITAMIPS_GXM_GE_TEXTURE_CAPACITY (2u * 1024u * 1024u)
+#define VITAMIPS_GXM_GE_TEXTURE_CACHE_ENTRIES 16u
 #define VITAMIPS_GXM_INDEX_CAPACITY VITAMIPS_GE_MAX_LOWERED_VERTICES
 #define VITAMIPS_GXM_TOTAL_LEGACY_VERTICES \
   (3u + VITAMIPS_GXM_MAX_VERTICES)
@@ -25,6 +26,14 @@ typedef struct VitaMipsGxmLegacyVertex {
   float x;
   float y;
 } VitaMipsGxmLegacyVertex;
+
+typedef struct VitaMipsGxmTextureCacheEntry {
+  VitaMipsGeTextureState state;
+  SceGxmTexture texture;
+  uint64_t pixels_hash;
+  uint64_t clut_hash;
+  int valid;
+} VitaMipsGxmTextureCacheEntry;
 
 struct VitaMipsVitaGxm {
   int initialized;
@@ -96,6 +105,13 @@ struct VitaMipsVitaGxm {
   int shared_cdram_mapped;
   uint32_t ge_vertex_cursor;
   uint32_t ge_texture_cursor;
+  VitaMipsGxmTextureCacheEntry
+      ge_texture_cache[VITAMIPS_GXM_GE_TEXTURE_CACHE_ENTRIES];
+  uint32_t ge_texture_cache_count;
+  uint32_t ge_texture_cache_hits;
+  uint32_t ge_texture_cache_misses;
+  uint32_t ge_texture_cache_resets;
+  int ge_texture_cache_reset_safe;
 };
 
 int vitamips_vita_gxm_lock(VitaMipsVitaGxm *gxm);

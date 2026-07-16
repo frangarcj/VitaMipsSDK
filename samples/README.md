@@ -112,13 +112,17 @@ stages are disabled.
 
 `21-gu-texture` is the first complete texture path. Real PSPSDK GU emits an
 unswizzled 8x8 RGBA8888 image plus U16 UVs for a sprite. ARM reconstructs its
-PSP address and state, stages it in a per-list GXM arena and selects a
-vitaShaRK texture shader. Its hardware regression checks all four exact color
-quadrants and both outside edges of the sprite.
+PSP address and state, maps compatible shared CDRAM directly (with a persistent
+staging fallback) and selects a vitaShaRK texture shader. Its hardware
+regression checks all four exact color quadrants and both outside edges of the
+sprite.
 
 `22-gu-texture-formats` extends that regression to direct PSP 5650, 5551 and
 4444 plus T4/T8 CLUT textures. `24-gu-texture-extended` covers the remaining
-PSP storage formats: wide T16/T32 indices and compressed DXT1/DXT3/DXT5.
+PSP storage formats: wide T16/T32 indices and compressed DXT1/DXT3/DXT5. Two
+consecutive GU lists prove initial misses, unchanged-content hits and
+invalidation after changing one published T16 padding texel outside the visible
+width. The captured framebuffer must remain unchanged.
 `23-gu-lena` is the visual real-asset test: at
 build time it validates and extracts the 128x128 direct-16 TIM from the
 adjacent SuperPSX checkout, then passes its pixel block to unmodified PSPSDK

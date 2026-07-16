@@ -203,6 +203,58 @@ static int shared_texture_usable(const VitaMipsVitaGxm *gxm,
       address - base <= gxm->shared_cdram_size - bytes;
 }
 
+static uint32_t align_texture_offset(uint32_t offset)
+{
+  return (offset + 63u) & ~63u;
+}
+
+static int texture_cache_lookup(VitaMipsVitaGxm *gxm,
+                                const VitaMipsGeTextureState *state,
+                                uint64_t pixels_hash, uint64_t clut_hash,
+                                SceGxmTexture *texture)
+{
+  uint32_t index;
+  for (index = 0u; index < gxm->ge_texture_cache_count; index++) {
+    VitaMipsGxmTextureCacheEntry *entry = &gxm->ge_texture_cache[index];
+    if (entry->valid && entry->pixels_hash == pixels_hash &&
+        entry->clut_hash == clut_hash &&
+        vitamips_ge_texture_descriptor_matches(&entry->state, state)) {
+      *texture = entry->texture;
+      gxm->ge_texture_cache_hits++;
+      sceClibPrintf("[VitaMips] GE texture cache hit format=%u seq=%u\n",
+                    state->pixel_format, state->flush_sequence);
+      return 1;
+    }
+  }
+  gxm->ge_texture_cache_misses++;
+  return 0;
+}
+
+static void texture_cache_reset(VitaMipsVitaGxm *gxm)
+{
+  memset(gxm->ge_texture_cache, 0, sizeof(gxm->ge_texture_cache));
+  gxm->ge_texture_cache_count = 0u;
+  gxm->ge_texture_cursor = 0u;
+  gxm->ge_texture_cache_resets++;
+}
+
+static void texture_cache_store(VitaMipsVitaGxm *gxm,
+                                const VitaMipsGeTextureState *state,
+                                uint64_t pixels_hash, uint64_t clut_hash,
+                                const SceGxmTexture *texture)
+{
+  VitaMipsGxmTextureCacheEntry *entry;
+  if (gxm->ge_texture_cache_count >=
+      VITAMIPS_GXM_GE_TEXTURE_CACHE_ENTRIES)
+    return;
+  entry = &gxm->ge_texture_cache[gxm->ge_texture_cache_count++];
+  entry->state = *state;
+  entry->texture = *texture;
+  entry->pixels_hash = pixels_hash;
+  entry->clut_hash = clut_hash;
+  entry->valid = 1;
+}
+
 int vitamips_vita_gxm_ge_stage_texture(
     VitaMipsVitaGxm *gxm, const VitaMipsGeTextureState *state,
     const void *pixels, const void *clut_pixels, SceGxmTexture *texture)
@@ -211,13 +263,21 @@ int vitamips_vita_gxm_ge_stage_texture(
   uint32_t height = state->height[0];
   uint32_t source_width = state->buffer_width[0];
   uint32_t bytes;
+  uint32_t source_bytes;
+  uint32_t source_row_bytes;
+  uint32_t source_rows;
   uint32_t offset;
   uint32_t palette_entries;
+  uint32_t palette_bytes;
   uint32_t palette_offset;
+  uint32_t next_cursor;
   uint8_t *destination;
   uint32_t *palette;
   SceGxmTextureFormat gxm_format;
+  uint64_t pixels_hash;
+  uint64_t clut_hash;
   int direct;
+  int cacheable;
   int result;
 
   if (!pixels || !texture || width == 0u || height == 0u ||
@@ -235,14 +295,81 @@ int vitamips_vita_gxm_ge_stage_texture(
   else
     bytes = vitamips_ge_texture_row_bytes(width, state->pixel_format) *
         vitamips_ge_texture_rows(height, state->pixel_format);
+  source_row_bytes = vitamips_ge_texture_row_bytes(
+      source_width, state->pixel_format);
+  source_rows = vitamips_ge_texture_rows(height, state->pixel_format);
+  if (source_row_bytes == 0u || source_rows == 0u ||
+      source_row_bytes > UINT32_MAX / source_rows)
+    return -1;
+  source_bytes = source_row_bytes * source_rows;
   direct = shared_texture_usable(gxm, state, pixels, bytes);
+  palette_entries = state->pixel_format == 4u ? 16u :
+      (state->pixel_format >= 5u && state->pixel_format <= 7u ? 256u : 0u);
+  palette_bytes = palette_entries * 4u;
+  cacheable = !direct || palette_entries != 0u;
+  pixels_hash = 0u;
+  clut_hash = 0u;
+  if (cacheable) {
+    pixels_hash = vitamips_ge_texture_content_hash(pixels, source_bytes);
+    if (palette_entries != 0u)
+      clut_hash = vitamips_ge_texture_content_hash(
+          clut_pixels, state->clut_blocks * 32u);
+    if (texture_cache_lookup(
+            gxm, state, pixels_hash, clut_hash, texture)) {
+      gxm->ge_texture_cache_reset_safe = 0;
+      return 0;
+    }
+  }
+
+  /* Cache entries own monotonically allocated slices. A completed previous
+   * list is a safe eviction boundary because presentation calls sceGxmFinish.
+   * Never reset while the current scene can still reference an earlier slice. */
+  if (cacheable &&
+      gxm->ge_texture_cache_count >=
+          VITAMIPS_GXM_GE_TEXTURE_CACHE_ENTRIES &&
+      gxm->ge_texture_cache_reset_safe)
+    texture_cache_reset(gxm);
+  next_cursor = gxm->ge_texture_cursor;
+  offset = 0u;
+  if (!direct) {
+    offset = align_texture_offset(next_cursor);
+    if (offset > VITAMIPS_GXM_GE_TEXTURE_CAPACITY ||
+        bytes > VITAMIPS_GXM_GE_TEXTURE_CAPACITY - offset)
+      next_cursor = UINT32_MAX;
+    else
+      next_cursor = offset + bytes;
+  }
+  palette_offset = 0u;
+  if (next_cursor != UINT32_MAX && palette_bytes != 0u) {
+    palette_offset = align_texture_offset(next_cursor);
+    if (palette_offset > VITAMIPS_GXM_GE_TEXTURE_CAPACITY ||
+        palette_bytes > VITAMIPS_GXM_GE_TEXTURE_CAPACITY - palette_offset)
+      next_cursor = UINT32_MAX;
+    else
+      next_cursor = palette_offset + palette_bytes;
+  }
+  if (next_cursor == UINT32_MAX && gxm->ge_texture_cache_reset_safe) {
+    texture_cache_reset(gxm);
+    next_cursor = 0u;
+    if (!direct) {
+      offset = 0u;
+      if (bytes > VITAMIPS_GXM_GE_TEXTURE_CAPACITY)
+        return -1;
+      next_cursor = bytes;
+    }
+    if (palette_bytes != 0u) {
+      palette_offset = align_texture_offset(next_cursor);
+      if (palette_offset > VITAMIPS_GXM_GE_TEXTURE_CAPACITY ||
+          palette_bytes > VITAMIPS_GXM_GE_TEXTURE_CAPACITY - palette_offset)
+        return -1;
+      next_cursor = palette_offset + palette_bytes;
+    }
+  }
+  if (next_cursor == UINT32_MAX)
+    return -1;
   if (direct) {
     destination = (uint8_t *)pixels;
   } else {
-    offset = (gxm->ge_texture_cursor + 63u) & ~63u;
-    if (offset > VITAMIPS_GXM_GE_TEXTURE_CAPACITY ||
-        bytes > VITAMIPS_GXM_GE_TEXTURE_CAPACITY - offset)
-      return -1;
     destination = gxm->ge_texture_memory + offset;
   }
   if (!direct && state->pixel_format <= 5u)
@@ -252,16 +379,8 @@ int vitamips_vita_gxm_ge_stage_texture(
                state->pixel_format, pixels, source_width, width, height,
                destination, bytes) < 0)
     return -1;
-  if (!direct)
-    gxm->ge_texture_cursor = offset + bytes;
   palette = NULL;
-  if (state->pixel_format >= 4u && state->pixel_format <= 7u) {
-    palette_entries = state->pixel_format == 4u ? 16u : 256u;
-    palette_offset = (gxm->ge_texture_cursor + 63u) & ~63u;
-    if (palette_offset > VITAMIPS_GXM_GE_TEXTURE_CAPACITY ||
-        palette_entries * 4u >
-            VITAMIPS_GXM_GE_TEXTURE_CAPACITY - palette_offset)
-      return -1;
+  if (palette_entries != 0u) {
     palette = (uint32_t *)(gxm->ge_texture_memory + palette_offset);
     if (state->pixel_format <= 5u) {
       if (build_native_palette(state, clut_pixels, palette,
@@ -270,8 +389,8 @@ int vitamips_vita_gxm_ge_stage_texture(
     } else if (stage_wide_indexed(
                    state, pixels, clut_pixels, destination, palette) < 0)
       return -1;
-    gxm->ge_texture_cursor = palette_offset + palette_entries * 4u;
   }
+  gxm->ge_texture_cursor = next_cursor;
   gxm_format = native_texture_format(state->pixel_format);
   result = init_linear_texture(
       texture, destination, gxm_format, width, height, state->pixel_format);
@@ -290,6 +409,10 @@ int vitamips_vita_gxm_ge_stage_texture(
            texture, state->wrap_v ? SCE_GXM_TEXTURE_ADDR_CLAMP :
                                    SCE_GXM_TEXTURE_ADDR_REPEAT)) < 0)
     return result;
+  if (cacheable)
+    texture_cache_store(gxm, state, pixels_hash, clut_hash, texture);
+  if (cacheable)
+    gxm->ge_texture_cache_reset_safe = 0;
   if (direct)
     sceClibPrintf("[VitaMips] GE texture format=%u path=shared-cdram\n",
                   state->pixel_format);

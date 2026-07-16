@@ -2,6 +2,7 @@
 #include <pspgu.h>
 #include <psploadexec.h>
 #include <pspuser.h>
+#include <psputils.h>
 
 #include <stdint.h>
 #include <stdio.h>
@@ -17,6 +18,7 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 #define YELLOW 0xff00ffffu
 
 #define ROW16(r, g) r, r, r, r, g, g, g, g
+#define ROW16_PAD(r, g) ROW16(r, g), 0, 0, 0, 0, 0, 0, 0, 0
 #define ROW32(r, g) r, r, r, r, g, g, g, g
 #define LE16(value) ((value) & 0xffu), (((value) >> 8) & 0xffu)
 #define DXT1_SOLID(color) \
@@ -38,11 +40,11 @@ typedef struct TextureVertex {
 
 _Static_assert(sizeof(TextureVertex) == 16, "PSP textured vertex stride");
 
-static const uint16_t texture_t16[64] __attribute__((aligned(16))) = {
-  ROW16(0x10, 0x20), ROW16(0x10, 0x20),
-  ROW16(0x10, 0x20), ROW16(0x10, 0x20),
-  ROW16(0x30, 0x40), ROW16(0x30, 0x40),
-  ROW16(0x30, 0x40), ROW16(0x30, 0x40)
+static uint16_t texture_t16[128] __attribute__((aligned(16))) = {
+  ROW16_PAD(0x10, 0x20), ROW16_PAD(0x10, 0x20),
+  ROW16_PAD(0x10, 0x20), ROW16_PAD(0x10, 0x20),
+  ROW16_PAD(0x30, 0x40), ROW16_PAD(0x30, 0x40),
+  ROW16_PAD(0x30, 0x40), ROW16_PAD(0x30, 0x40)
 };
 
 static const uint32_t texture_t32[64] __attribute__((aligned(16))) = {
@@ -80,25 +82,17 @@ static void draw_texture(const void *pixels, int format, int x0, int x1)
   vertices[1] = (TextureVertex){8, 8, 0xffffffffu,
                                 (int16_t)x1, 200, 32767, 0};
   sceGuTexMode(format, 0, 0, 0);
-  sceGuTexImage(0, 8, 8, 8, pixels);
+  sceGuTexImage(0, 8, 8, format == GU_PSM_T16 ? 16 : 8, pixels);
   sceGuDrawArray(GU_SPRITES,
                  GU_TEXTURE_16BIT | GU_COLOR_8888 | GU_VERTEX_16BIT |
                      GU_TRANSFORM_2D,
                  2, NULL, vertices);
 }
 
-int main(void)
+static int draw_frame(void *list, int *finish_bytes)
 {
-  void *list = (void *)(uintptr_t)VITAMIPS_GE_LIST_ARENA_ADDR;
-  int finish_bytes;
   int sync_result;
 
-  printf("VitaMips GU T16/T32 and DXT textures\n");
-  if (sceGuInit() < 0) {
-    printf("sceGuInit failed\n");
-    sceKernelExitGame();
-    return 1;
-  }
   sceGuStart(GU_DIRECT, list);
   sceGuDisable(GU_LIGHTING);
   sceGuDisable(GU_CULL_FACE);
@@ -124,11 +118,33 @@ int main(void)
   draw_texture(texture_dxt3, GU_PSM_DXT3, 292, 376);
   draw_texture(texture_dxt5, GU_PSM_DXT5, 386, 470);
 
-  finish_bytes = sceGuFinish();
+  *finish_bytes = sceGuFinish();
   sync_result = sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
-  printf("GU extended texture formats bytes=%d sync=%d %s\n",
-         finish_bytes, sync_result,
-         sync_result == PSP_GE_LIST_DONE ? "PASS" : "FAIL");
+  return sync_result;
+}
+
+int main(void)
+{
+  void *list = (void *)(uintptr_t)VITAMIPS_GE_LIST_ARENA_ADDR;
+  int finish_bytes[2];
+  int sync_result[2];
+
+  printf("VitaMips GU T16/T32 and DXT textures\n");
+  if (sceGuInit() < 0) {
+    printf("sceGuInit failed\n");
+    sceKernelExitGame();
+    return 1;
+  }
+  sync_result[0] = draw_frame(list, &finish_bytes[0]);
+  /* Change source bytes outside the visible 8x8 image. The second list must
+   * miss T16 by content while producing the exact same framebuffer. */
+  texture_t16[8] = 0x1234u;
+  sceKernelDcacheWritebackRange(texture_t16, sizeof(texture_t16));
+  sync_result[1] = draw_frame(list, &finish_bytes[1]);
+  printf("GU extended texture formats bytes=%d/%d sync=%d/%d %s\n",
+         finish_bytes[0], finish_bytes[1], sync_result[0], sync_result[1],
+         sync_result[0] == PSP_GE_LIST_DONE &&
+             sync_result[1] == PSP_GE_LIST_DONE ? "PASS" : "FAIL");
   for (;;)
     sceDisplayWaitVblankStart();
   return 0;

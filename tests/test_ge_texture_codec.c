@@ -107,6 +107,45 @@ static void test_dxt5_and_stride(void)
             10u, source, 8u, 4u, 4u, output, sizeof(output) - 1u) < 0);
 }
 
+static void test_texture_cache_key(void)
+{
+  VitaMipsGeTextureState cached;
+  VitaMipsGeTextureState candidate;
+  uint8_t pixels[4] = {1u, 2u, 3u, 4u};
+  uint64_t original_hash;
+
+  memset(&cached, 0, sizeof(cached));
+  cached.address[0] = 0x08700000u;
+  cached.buffer_width[0] = 8u;
+  cached.width[0] = 8u;
+  cached.height[0] = 8u;
+  cached.pixel_format = 8u;
+  cached.flush_sequence = 3u;
+  candidate = cached;
+  CHECK(vitamips_ge_texture_descriptor_matches(&cached, &candidate));
+  candidate.flush_sequence++;
+  CHECK(vitamips_ge_texture_descriptor_matches(&cached, &candidate));
+  candidate = cached;
+  candidate.address[0] += 64u;
+  CHECK(!vitamips_ge_texture_descriptor_matches(&cached, &candidate));
+  candidate = cached;
+  candidate.min_filter = 1u;
+  CHECK(!vitamips_ge_texture_descriptor_matches(&cached, &candidate));
+  candidate = cached;
+  candidate.clut_mask = 0x7fu;
+  CHECK(!vitamips_ge_texture_descriptor_matches(&cached, &candidate));
+  CHECK(!vitamips_ge_texture_descriptor_matches(NULL, &candidate));
+
+  original_hash = vitamips_ge_texture_content_hash(pixels, sizeof(pixels));
+  CHECK(original_hash != 0u);
+  CHECK(original_hash ==
+        vitamips_ge_texture_content_hash(pixels, sizeof(pixels)));
+  pixels[2] ^= 1u;
+  CHECK(original_hash !=
+        vitamips_ge_texture_content_hash(pixels, sizeof(pixels)));
+  CHECK(vitamips_ge_texture_content_hash(NULL, 1u) == 0u);
+}
+
 int main(void)
 {
   test_layout();
@@ -115,6 +154,7 @@ int main(void)
   test_dxt1_swizzled_blocks();
   test_dxt3();
   test_dxt5_and_stride();
+  test_texture_cache_key();
   if (failures != 0)
     return 1;
   puts("GE texture codec tests passed");

@@ -273,8 +273,26 @@ int vitamips_vita_gxm_ge_begin_list(VitaMipsVitaGxm *gxm)
   gxm->ge_list_active = 1;
   gxm->ge_scene_active = 0;
   gxm->ge_vertex_cursor = 0;
-  gxm->ge_texture_cursor = 0;
+  gxm->ge_texture_cache_reset_safe = 1;
   return 0;
+}
+
+uint32_t vitamips_vita_gxm_ge_texture_cache_hits(
+    const VitaMipsVitaGxm *gxm)
+{
+  return gxm ? gxm->ge_texture_cache_hits : 0u;
+}
+
+uint32_t vitamips_vita_gxm_ge_texture_cache_misses(
+    const VitaMipsVitaGxm *gxm)
+{
+  return gxm ? gxm->ge_texture_cache_misses : 0u;
+}
+
+uint32_t vitamips_vita_gxm_ge_texture_cache_resets(
+    const VitaMipsVitaGxm *gxm)
+{
+  return gxm ? gxm->ge_texture_cache_resets : 0u;
 }
 
 static VitaMipsGeVertex *ge_reserve_vertices(VitaMipsVitaGxm *gxm,

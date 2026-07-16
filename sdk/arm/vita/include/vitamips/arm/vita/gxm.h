@@ -35,6 +35,12 @@ int vitamips_vita_gxm_ge_clear(VitaMipsVitaGxm *gxm,
                                const VitaMipsGeVertexClear2D *vertices,
                                uint32_t vertex_count,
                                const VitaMipsGeRasterState *raster);
+uint32_t vitamips_vita_gxm_ge_texture_cache_hits(
+    const VitaMipsVitaGxm *gxm);
+uint32_t vitamips_vita_gxm_ge_texture_cache_misses(
+    const VitaMipsVitaGxm *gxm);
+uint32_t vitamips_vita_gxm_ge_texture_cache_resets(
+    const VitaMipsVitaGxm *gxm);
 
 /* Historical transport regression. Not part of the public GE design. */
 int vitamips_vita_gxm_draw_legacy(VitaMipsVitaGxm *gxm,

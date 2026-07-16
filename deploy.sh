@@ -234,3 +234,9 @@ if [ -n "$EXPECTED" ] && ! rg -a "$EXPECTED" "$LOG" >/dev/null; then
   echo "Hardware regression failed for sample $SAMPLE." >&2
   exit 3
 fi
+if [ "$SAMPLE" = 24-gu-texture-extended ] &&
+   ! rg -a '\[VitaMips\] GE texture cache: hits=4 misses=6 resets=0' \
+      "$LOG" >/dev/null; then
+  echo "Hardware texture-cache regression failed for sample $SAMPLE." >&2
+  exit 3
+fi

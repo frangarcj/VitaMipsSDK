@@ -467,6 +467,10 @@ int main(void)
                   ge.last_result, ge.last_word_count,
                   ge.last_words_consumed, ge.last_primitive_count,
                   vitamips_vita_gxm_last_stage(gxm));
+    sceClibPrintf("[VitaMips] GE texture cache: hits=%u misses=%u resets=%u\n",
+                  vitamips_vita_gxm_ge_texture_cache_hits(gxm),
+                  vitamips_vita_gxm_ge_texture_cache_misses(gxm),
+                  vitamips_vita_gxm_ge_texture_cache_resets(gxm));
 #endif
     if (kermit_trace &&
         kermit_trace->magic == VITAMIPS_KERMIT_TRACE_MAGIC) {

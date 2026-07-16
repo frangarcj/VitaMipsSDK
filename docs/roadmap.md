@@ -648,8 +648,18 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
     - [x] Sondear los huecos GXM `0x96/0x97`: el inicializador público devuelve
           `SCE_GXM_ERROR_INVALID_VALUE`; no son P16/P32 disponibles. Mantener
           el remapeo fiel shift/mask/CSA de T16/T32 a P8.
-    - [ ] Cachear los resultados transformados de T16/T32 y DXT entre listas,
-          invalidándolos con `sceGuTexFlush` y cambios de descriptor.
+    - [x] Cachear los resultados transformados de T16/T32 y DXT entre listas.
+          Como PSPSDK `sceGuTexMode/Image` emite `TFLUSH`, cada lookup vuelve a
+          fingerprintar fuente y CLUT: sólo reutiliza si contenido y descriptor
+          siguen idénticos. El sample cambia entre dos listas un texel de
+          padding T16 fuera del ancho visible: exige un miss de contenido y
+          conserva las 21 aserciones y el SHA-256 del framebuffer.
+    - [ ] Medir en texturas grandes el coste del fingerprint frente a repetir
+          remapeo/transformación y sustituir FNV-1a si otro dirty tracker ofrece
+          mejor rendimiento sin debilitar la semántica de `TFLUSH`.
+    - [ ] Ejecutar en Vita el gate endurecido `hits=4 misses=6 resets=0` y su
+          SHA exacto; el build y tests pasan, pero VitaCompanion quedó offline
+          antes del upload de esta variante con padding T16 mutable.
   - [ ] Añadir texturas 3D con matriz UV.
   - [ ] Añadir swizzle de texeles PSP y mipmaps.
 - [ ] Fase 8.5 — alpha/stencil/blend, fog, iluminación y shaders por estado.

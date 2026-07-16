@@ -71,6 +71,10 @@ GE application display lists also use a managed KU0/KU1 CDRAM arena without a
 per-list copy. A bounded publication fallback remains for libpspgu's internal
 K0 initialization list and for lists outside that arena.
 
+T16/T32, DXT and transformed palettes are cached across GE lists. Because real
+PSPSDK emits `TFLUSH` from texture setup, reuse requires both an unchanged PSP
+descriptor and an unchanged source/CLUT content fingerprint.
+
 MSFS is confined to `ux0:data/VitaMips/ms0` by default. A trusted application
 may deliberately expose native Vita paths to MIPS code:
 

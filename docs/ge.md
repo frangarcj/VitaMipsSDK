@@ -279,11 +279,13 @@ are decoded into a backend-only canonical vertex; the public 16-byte
 constructs the missing two UV corners as well as X/Y corners.
 
 The backend can point GXM directly at compatible shared-CDRAM textures. A
-distinct 2 MiB GXM-mapped per-list arena remains as the safe fallback for
-incompatible stride/alignment and for formats that require transformation.
-This preserves in-flight draw ownership. A future cache keyed by PSP address,
-dimensions, format and texture-cache invalidation should retain transformed
-T16/T32 and DXT data across lists.
+distinct 2 MiB persistent GXM-mapped staging/cache arena remains as the safe
+fallback for incompatible stride/alignment and for formats that require
+transformation.
+This preserves in-flight draw ownership. Transformed textures and palettes are
+retained across completed lists in that arena and keyed by the complete PSP
+descriptor plus fingerprints of source and CLUT bytes. Eviction only happens
+at a list boundary before any cached texture is referenced by the new scene.
 
 `21-gu-texture` uses the unmodified PSPSDK GU functions to draw an 8x8
 RGBA8888 four-quadrant image as a two-vertex sprite. The 2026-07-16 Vita run
@@ -359,8 +361,11 @@ The same dynamically generated texture was then run with
 `VITAMIPS_GE_ZERO_COPY=0`; the staged fallback also retained the full hash.
 
 T16/T32 necessarily emit compact P8 indices; DXT necessarily rewrites and
-swizzles blocks. A future generation cache can avoid repeating those
-transformations when source data has not changed.
+swizzles blocks. Their persistent generation cache avoids repeating those
+transformations when source data has not changed. PSPSDK's `sceGuTexMode` and
+`sceGuTexImage` both emit `TFLUSH`, so ignoring the flush counter would be
+incorrect: VitaMips re-fingerprints the source and CLUT after every event and
+only accepts a hit when the descriptor and content remain equal.
 
 `23-gu-lena` consumes the original 128x128 type-2 TIM in SuperPSX rather than
 a duplicate asset. `tools/extract_lena_tim.py` validates the TIM at build time
@@ -420,6 +425,15 @@ exact framebuffer assertions pass and the complete capture SHA-256 is
 VERIFY=./verify-extended-texture-frame.sh \
   ./capture-frame.sh ge-gu-texture-extended.ppm
 ```
+
+The cache regression submits two consecutive real GU lists. The first
+generates all five transformed resources. Before the second, MIPS changes and
+publishes one T16 padding texel outside the visible 8x8 width. T16 must miss by
+content while T32 and the three DXT resources hit despite new `TFLUSH` sequence
+numbers. Hardware must therefore report exactly `hits=4 misses=6 resets=0`.
+Both lists synchronize with zero, and the unchanged visible capture keeps all
+21 assertions plus SHA-256
+`6ff5e4daabaa05e2bf7655f77f4044421e6c6259dc0f461dd050df7604d08312`.
 
 ## Primitive topology hardware regression
 
