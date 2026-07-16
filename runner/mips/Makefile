@@ -9,7 +9,7 @@ PSP_NM ?= psp-nm
 PSP_READELF ?= psp-readelf
 
 .PHONY: check-payload check-runtime-codegen check-threadman-codegen \
-	check-kermit-codegen
+	check-cache-codegen check-kermit-codegen
 
 ifeq ($(SAMPLE),01-hello-libc)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/01-hello-libc/main.c
@@ -124,7 +124,8 @@ endif
 main.o: $(SAMPLE_SOURCE) $(SAMPLE_GENERATED)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-check-payload: payload.elf check-runtime-codegen check-threadman-codegen
+check-payload: payload.elf check-runtime-codegen check-threadman-codegen \
+	check-cache-codegen
 	@if $(PSP_NM) -u $< | grep -q .; then \
 		$(PSP_NM) -u $< >&2; exit 1; \
 	fi
@@ -156,6 +157,17 @@ check-threadman-codegen: payload.elf
 			sed -n '/<vitamips_thread_context_switch>:/,/^$$/p' | \
 			grep -q 'ctc1' || exit 1; \
 		echo "ok: ThreadMan context saves Allegrex callee-saved FPU state"; \
+	fi
+
+check-cache-codegen: payload.elf
+	@if $(PSP_NM) $< | grep -q 'vitamips_cache_writeback_range'; then \
+		$(PSP_OBJDUMP) -dr $< | \
+			sed -n '/<vitamips_cache_writeback_range>:/,/^$$/p' | \
+			grep -q 'cache.*0x1a' || exit 1; \
+		$(PSP_OBJDUMP) -dr $< | \
+			sed -n '/<vitamips_cache_writeback_invalidate_range>:/,/^$$/p' | \
+			grep -q 'cache.*0x1b' || exit 1; \
+		echo "ok: Sony D-cache range operations retained"; \
 	fi
 
 # The hardware accepts the Sony-shaped out-of-line BC300050 edge and rejected

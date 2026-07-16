@@ -264,13 +264,12 @@ are decoded into a backend-only canonical vertex; the public 16-byte
 `VitaMipsGeVertexBasic2D` source layout remains ABI-stable. Sprite expansion
 constructs the missing two UV corners as well as X/Y corners.
 
-Texture bytes are copied from shared CDRAM into distinct slices of a 2 MiB
-GXM-mapped arena for the lifetime of a list. This is coherent and permits
-multiple image changes without overwriting in-flight draws, but it is a
-bring-up path, not the final performance design. A measured cache keyed by
-PSP address, dimensions, format and texture-cache invalidation must replace
-the copy-per-draw path. Swizzle, mipmaps, T16/T32, DXT and 3D texture matrices
-remain rejected.
+The backend can point GXM directly at compatible shared-CDRAM textures. A
+distinct 2 MiB GXM-mapped per-list arena remains as the safe fallback for
+incompatible stride/alignment and for formats that require transformation.
+This preserves in-flight draw ownership. A future cache keyed by PSP address,
+dimensions, format and texture-cache invalidation should retain transformed
+T16/T32 and DXT data across lists.
 
 `21-gu-texture` uses the unmodified PSPSDK GU functions to draw an 8x8
 RGBA8888 four-quadrant image as a two-vertex sprite. The 2026-07-16 Vita run
@@ -322,21 +321,28 @@ VERIFY=./verify-texture-formats-frame.sh \
 
 The copy is avoidable for direct 5650/5551/4444/8888 and T4/T8 when the
 SceCompat CDRAM mapping is also admitted by GXM, the PSP buffer width matches
-the texture width and the source obeys GXM alignment. An opt-in path maps the
+the texture width and the source obeys GXM alignment. The direct path maps the
 shared 8 MiB once, points the GXM descriptor at the original MIPS allocation
-and retains staged palettes plus an automatic fallback:
+and retains staged palettes plus an automatic fallback. It is enabled by
+default and can be disabled for diagnostics:
 
 ```sh
-VITAMIPS_SAMPLE=22-gu-texture-formats VITAMIPS_GE_ZERO_COPY=1 ./build.sh
+VITAMIPS_SAMPLE=22-gu-texture-formats VITAMIPS_GE_ZERO_COPY=0 ./build.sh
 ```
 
 This path was validated on Vita on 2026-07-16. All five images in sample 22
 reported `path=shared-cdram`, the list completed six primitives with `sync=0`,
 all 21 framebuffer assertions passed and the complete SHA-256 remained
 `6ff5e4daabaa05e2bf7655f77f4044421e6c6259dc0f461dd050df7604d08312`.
-It remains opt-in because this run covers immutable payload data: dynamic MIPS
-writes still need an explicit producer-side D-cache writeback contract before
-GXM consumes the shared bytes.
+The first run covered immutable payload data. A second hardware run builds the
+5650 texture dynamically in MIPS `.bss`, calls the PSPSDK-compatible
+`sceKernelDcacheWritebackRange`, then samples those same bytes directly from
+GXM. It retains all 21 assertions and the same complete hash. This follows
+Sony's `sysmem/start.S`: 64-byte lines, Allegrex `cache 0x1a` for writeback and
+`0x1b` for writeback/invalidate. As on PSP, the application owns synchronization
+and must publish mutable CPU-written textures before GE consumes them.
+The same dynamically generated texture was then run with
+`VITAMIPS_GE_ZERO_COPY=0`; the staged fallback also retained the full hash.
 
 T16/T32 necessarily emit compact P8 indices; DXT necessarily rewrites and
 swizzles blocks. A future generation cache can avoid repeating those

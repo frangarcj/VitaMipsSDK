@@ -2,6 +2,7 @@
 #include <pspgu.h>
 #include <psploadexec.h>
 #include <pspuser.h>
+#include <psputils.h>
 
 #include <stdint.h>
 #include <stdio.h>
@@ -35,12 +36,7 @@ typedef struct TextureVertex {
 
 _Static_assert(sizeof(TextureVertex) == 16, "PSP textured vertex stride");
 
-static const uint16_t texture565[64] __attribute__((aligned(16))) = {
-  ROW16(0x001f, 0x07e0), ROW16(0x001f, 0x07e0),
-  ROW16(0x001f, 0x07e0), ROW16(0x001f, 0x07e0),
-  ROW16(0xf800, 0x07ff), ROW16(0xf800, 0x07ff),
-  ROW16(0xf800, 0x07ff), ROW16(0xf800, 0x07ff)
-};
+static uint16_t texture565[64] __attribute__((aligned(64)));
 
 static const uint16_t texture5551[64] __attribute__((aligned(16))) = {
   ROW16(0x801f, 0x83e0), ROW16(0x801f, 0x83e0),
@@ -74,6 +70,22 @@ static const uint32_t clut256[256] __attribute__((aligned(16))) = {
   [1] = RED, [2] = GREEN, [3] = BLUE, [4] = YELLOW
 };
 
+static void build_dynamic_texture(void)
+{
+  uint32_t y;
+  uint32_t x;
+  for (y = 0u; y < 8u; y++) {
+    for (x = 0u; x < 8u; x++) {
+      if (y < 4u)
+        texture565[y * 8u + x] = x < 4u ? 0x001f : 0x07e0;
+      else
+        texture565[y * 8u + x] = x < 4u ? 0xf800 : 0x07ff;
+    }
+  }
+  /* As on PSP, the CPU publishes mutable texture data before GE reads it. */
+  sceKernelDcacheWritebackRange(texture565, sizeof(texture565));
+}
+
 static void draw_texture(const void *pixels, int format,
                          int x0, int x1)
 {
@@ -97,6 +109,7 @@ int main(void)
   int sync_result;
 
   printf("VitaMips GU direct and CLUT textures\n");
+  build_dynamic_texture();
   if (sceGuInit() < 0) {
     printf("sceGuInit failed\n");
     sceKernelExitGame();

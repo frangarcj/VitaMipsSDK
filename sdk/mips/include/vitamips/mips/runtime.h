@@ -29,6 +29,9 @@ int vitamips_mips_init(const VitaMipsMipsConfig *config);
 void vitamips_mips_exit(int status) __attribute__((noreturn));
 volatile VitaMipsShared *vitamips_mips_shared(void);
 void vitamips_cache_writeback_all(void);
+void vitamips_cache_writeback_range(const void *address, uint32_t size);
+void vitamips_cache_writeback_invalidate_range(const void *address,
+                                               uint32_t size);
 void vitamips_cache_invalidate_instruction_all(void);
 int vitamips_register_virtual_interrupt(
     uint32_t code, VitaMipsVirtualInterruptHandler handler);

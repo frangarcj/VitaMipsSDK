@@ -63,6 +63,10 @@ VITAMIPS_SAMPLE=23-gu-lena ./build.sh         # uses adjacent SuperPSX Lena TIM
 VITAMIPS_SAMPLE=24-gu-texture-extended ./build.sh # T16/T32 and DXT1/3/5
 ```
 
+Compatible GE textures use shared CDRAM without a per-draw copy by default.
+Set `VITAMIPS_GE_ZERO_COPY=0` only to force the staging fallback while
+diagnosing texture or cache-coherency problems.
+
 MSFS is confined to `ux0:data/VitaMips/ms0` by default. A trusted application
 may deliberately expose native Vita paths to MIPS code:
 

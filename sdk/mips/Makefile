@@ -15,6 +15,7 @@ PSPCOMPAT_OBJS := $(BUILD_DIR)/pspcompat_debug.o \
                   $(BUILD_DIR)/pspcompat_threadman.o \
                   $(BUILD_DIR)/thread_context.o \
                   $(BUILD_DIR)/pspcompat_intr.o \
+                  $(BUILD_DIR)/pspcompat_utils.o \
                   $(BUILD_DIR)/pspcompat_ge.o \
                   $(BUILD_DIR)/pspcompat_display.o \
                   $(BUILD_DIR)/pspcompat_ctrl.o \
@@ -102,6 +103,11 @@ $(BUILD_DIR)/thread_context.o: src/thread_context.S
 	$(MIPS_CC) $(ASFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/pspcompat_intr.o: src/pspcompat_intr.c
+	@mkdir -p $(BUILD_DIR)
+	$(MIPS_CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/pspcompat_utils.o: src/pspcompat_utils.c \
+                                include/vitamips/mips/runtime.h
 	@mkdir -p $(BUILD_DIR)
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
 

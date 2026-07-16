@@ -25,6 +25,7 @@ when compatibility requires it.
 | `sceDisplayIsVblank/GetVblankRest/IsVsync` | adapted | Uses Sony's 14-line VBlank interval |
 | `vitamipsDisplaySetFrameBuf` | native extension | Opt-in 960x544 surface without the 2x scaling pass |
 | `sceKernelExitGame` | adapted | Runs fini/module stop and exits the payload |
+| `sceKernelDcacheWriteback*` | compatible range/adapted all | Sony 64-byte range operations (`cache 0x1a/0x1b`); large/full operations conservatively flush the complete L1 |
 | ThreadMan create/start/exit/delete/wait | compatible cooperative subset | Separate MIPS stacks and priority scheduling |
 | ThreadMan delay/sleep/wakeup/yield | compatible cooperative subset | Blocking waits schedule another ready context |
 | `sceKernelDelayThreadCB` and other CB aliases | adapted | Same wait semantics; PSP callback objects are not implemented |
