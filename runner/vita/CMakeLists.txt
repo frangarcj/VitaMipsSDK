@@ -68,6 +68,7 @@ add_executable(VitaMipsRunner
   ${SDK_ROOT}/sdk/arm/src/services/ge.c
   ${SDK_ROOT}/sdk/common/src/ge.c
   ${SDK_ROOT}/sdk/common/src/ge_primitive.c
+  ${SDK_ROOT}/sdk/common/src/ge_transform.c
   ${SDK_ROOT}/sdk/common/src/ge_vertex.c
   ${SDK_ROOT}/sdk/arm/vita/src/platform.c
   ${SDK_ROOT}/sdk/arm/vita/src/controller.c
@@ -97,7 +98,8 @@ endif()
 if(VITAMIPS_SAMPLE STREQUAL "15-gu-triangle" OR
    VITAMIPS_SAMPLE STREQUAL "16-gum-indexed" OR
    VITAMIPS_SAMPLE STREQUAL "17-gum-perspective" OR
-   VITAMIPS_SAMPLE STREQUAL "18-gu-primitives")
+   VITAMIPS_SAMPLE STREQUAL "18-gu-primitives" OR
+   VITAMIPS_SAMPLE STREQUAL "19-gum-screen-primitives")
   target_compile_definitions(VitaMipsRunner PRIVATE
     VITAMIPS_GE_SAMPLE=1)
   target_sources(VitaMipsRunner PRIVATE
@@ -117,7 +119,8 @@ target_link_libraries(VitaMipsRunner
 if(VITAMIPS_SAMPLE STREQUAL "15-gu-triangle" OR
    VITAMIPS_SAMPLE STREQUAL "16-gum-indexed" OR
    VITAMIPS_SAMPLE STREQUAL "17-gum-perspective" OR
-   VITAMIPS_SAMPLE STREQUAL "18-gu-primitives")
+   VITAMIPS_SAMPLE STREQUAL "18-gu-primitives" OR
+   VITAMIPS_SAMPLE STREQUAL "19-gum-screen-primitives")
   target_link_libraries(VitaMipsRunner
     vitashark
     SceShaccCgExt

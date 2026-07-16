@@ -147,19 +147,25 @@ int vitamips_ge_primitive_lower(
       return -1;
     for (index = 0u; index < complete_count; index += 2u) {
       const VitaMipsGeVertexBasic2D *top_left = &input[index];
-      const VitaMipsGeVertexBasic2D *bottom_right = &input[index + 1u];
-      VitaMipsGeVertexBasic2D bottom_left = *bottom_right;
-      VitaMipsGeVertexBasic2D top_right = *bottom_right;
+      VitaMipsGeVertexBasic2D bottom_right = input[index + 1u];
+      VitaMipsGeVertexBasic2D bottom_left;
+      VitaMipsGeVertexBasic2D top_right;
       uint32_t destination = index * 3u;
 
+      if (bottom_right.z < 0.0f)
+        bottom_right.z = 0.0f;
+      else if (bottom_right.z > 65535.0f)
+        bottom_right.z = 65535.0f;
+      bottom_left = bottom_right;
+      top_right = bottom_right;
       top_right.y = top_left->y;
       bottom_left.x = top_left->x;
-      output[destination] = *bottom_right;
+      output[destination] = bottom_right;
       output[destination + 1u] = top_right;
       output[destination + 2u] = (VitaMipsGeVertexBasic2D){
-          bottom_right->color, top_left->x, top_left->y, bottom_right->z};
+          bottom_right.color, top_left->x, top_left->y, bottom_right.z};
       output[destination + 3u] = bottom_left;
-      output[destination + 4u] = *bottom_right;
+      output[destination + 4u] = bottom_right;
       output[destination + 5u] = output[destination + 2u];
     }
     *output_type = VITAMIPS_GE_PRIMITIVE_TRIANGLES;

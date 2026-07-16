@@ -238,11 +238,14 @@ corners but copies color and Z from the second vertex into all four generated
 corners. Incomplete line/triangle/sprite groups discard their trailing vertex,
 matching GE behavior.
 
-This lowering is deliberately limited to `GU_TRANSFORM_2D` for points, lines
-and sprites. Sony expands those primitives after projection; mixing object X/Y
-before a perspective matrix would look plausible but be wrong. Their 3D forms
-remain rejected until the backend has a shared screen-space projection stage.
-Triangle lists, strips and fans work in both transformed and 3D paths.
+Sony expands points, lines and sprites after projection; mixing object X/Y
+before a perspective matrix would look plausible but be wrong. VitaMips now
+has a portable model/view/projection and viewport stage for these 3D forms,
+then feeds its output into the same verified through-mode lowering. Generated
+screen quads disable culling because PSP culling does not apply to points,
+lines or rectangles. Triangle lists, strips and fans remain on the shader 3D
+path. Homogeneous clipping for primitives crossing near/far or W=0 is still a
+separate fidelity step; an exact W=0 is rejected rather than divided.
 
 `18-gu-primitives` emits clear plus all six previously missing forms through
 the real PSPSDK `libpspgu.a`. The 2026-07-16 Vita run reports a `272`-byte list,
@@ -256,4 +259,18 @@ second-vertex color with:
 ```sh
 VERIFY=./verify-primitives-frame.sh \
   ./capture-frame.sh ge-gu-primitives.ppm
+```
+
+`19-gum-screen-primitives` exercises the post-projection path with real GUM
+perspective and view matrices. It enables culling deliberately, emits three
+points, a line, a line strip and a sprite whose diagonal vertices have
+different object-space Z values. The resulting rectangle therefore proves
+that corner mixing happens after the perspective divide. The Vita run reports
+a `416`-byte list, `104` words (`98` consumed), five primitives, four draws
+with `project=1`, `sync=0` and no Kermit timeout. Its capture SHA-256 is
+`148a9f5a0f1d0bb91db1696b86c41bc91e48b2d598b58493f72e25357030ff8e`.
+
+```sh
+VERIFY=./verify-screen-primitives-frame.sh \
+  ./capture-frame.sh ge-gum-screen-primitives.ppm
 ```

@@ -99,6 +99,16 @@ static void test_sprite_uses_second_vertex_attributes(void)
     assert(output[index].y == expected_y[index]);
     assert(output[index].z == input[1].z);
   }
+  input[1].z = 70000.0f;
+  assert(vitamips_ge_primitive_lower(VITAMIPS_GE_PRIMITIVE_SPRITES, 1,
+                                     input, 2u, output, 6u,
+                                     &type, &count) == 0);
+  assert(output[0].z == 65535.0f && output[5].z == 65535.0f);
+  input[1].z = -1.0f;
+  assert(vitamips_ge_primitive_lower(VITAMIPS_GE_PRIMITIVE_SPRITES, 1,
+                                     input, 2u, output, 6u,
+                                     &type, &count) == 0);
+  assert(output[0].z == 0.0f && output[5].z == 0.0f);
 }
 
 static void test_rejections(void)

@@ -8,7 +8,7 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 SAMPLE=${VITAMIPS_SAMPLE:-triangle}
 MSFS_TRUSTED=${VITAMIPS_MSFS_TRUSTED:-0}
 case "$SAMPLE" in
-  triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller|06-display-vblank|07-vita-native-display|08-msfs|09-kermit-basic|10-upstream-interrupt|11-wavegen|12-threadman|13-audiolib|14-audio-audible|15-gu-triangle|16-gum-indexed|17-gum-perspective|18-gu-primitives) ;;
+  triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller|06-display-vblank|07-vita-native-display|08-msfs|09-kermit-basic|10-upstream-interrupt|11-wavegen|12-threadman|13-audiolib|14-audio-audible|15-gu-triangle|16-gum-indexed|17-gum-perspective|18-gu-primitives|19-gum-screen-primitives) ;;
   *) echo "Unknown VITAMIPS_SAMPLE=$SAMPLE" >&2; exit 2 ;;
 esac
 case "$MSFS_TRUSTED" in
@@ -61,6 +61,7 @@ case "$SAMPLE" in
   16-gum-indexed) NAME=VitaMips-gum-indexed ;;
   17-gum-perspective) NAME=VitaMips-gum-perspective ;;
   18-gu-primitives) NAME=VitaMips-gu-primitives ;;
+  19-gum-screen-primitives) NAME=VitaMips-gum-screen-primitives ;;
 esac
 cp "$ROOT/build/vita/VitaMips.vpk" "$ROOT/dist/$NAME.vpk"
 shasum -a 256 "$ROOT/dist/$NAME.vpk" > "$ROOT/dist/$NAME.vpk.sha256"

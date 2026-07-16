@@ -1,0 +1,71 @@
+#include <vitamips/ge_transform.h>
+
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+
+static int close_enough(float left, float right)
+{
+  return fabsf(left - right) < 0.0001f;
+}
+
+static void test_default_viewport(void)
+{
+  VitaMipsGeState state;
+  VitaMipsGeVertexBasic2D input[3] = {
+    {0xff010203u, 0.0f, 0.0f, 0.0f},
+    {0xff040506u, 1.0f, -1.0f, 1.0f},
+    {0xff070809u, -1.0f, 1.0f, -1.0f}
+  };
+  VitaMipsGeVertexBasic2D output[3];
+
+  vitamips_ge_state_init(&state);
+  assert(vitamips_ge_project_to_screen(&state, input, 3u, output) == 0);
+  assert(output[0].color == input[0].color);
+  assert(close_enough(output[0].x, 240.0f));
+  assert(close_enough(output[0].y, 136.0f));
+  assert(close_enough(output[0].z, 32767.5f));
+  assert(close_enough(output[1].x, 480.0f));
+  assert(close_enough(output[1].y, 272.0f));
+  assert(close_enough(output[1].z, 65535.0f));
+  assert(close_enough(output[2].x, 0.0f));
+  assert(close_enough(output[2].y, 0.0f));
+  assert(close_enough(output[2].z, 0.0f));
+}
+
+static void test_affine_and_perspective_divide(void)
+{
+  VitaMipsGeState state;
+  VitaMipsGeVertexBasic2D input = {0xffffffffu, 0.0f, 0.0f, 2.0f};
+  VitaMipsGeVertexBasic2D output;
+
+  vitamips_ge_state_init(&state);
+  state.model_matrix[9] = 1.0f;
+  state.projection_matrix[10] = 0.5f;
+  state.projection_matrix[11] = 1.0f;
+  state.projection_matrix[15] = 0.0f;
+  assert(vitamips_ge_project_to_screen(&state, &input, 1u, &output) == 0);
+  assert(close_enough(output.x, 360.0f));
+  assert(close_enough(output.y, 136.0f));
+  assert(close_enough(output.z, 49151.25f));
+}
+
+static void test_zero_w_rejected(void)
+{
+  VitaMipsGeState state;
+  VitaMipsGeVertexBasic2D input = {0xffffffffu, 0.0f, 0.0f, 0.0f};
+  VitaMipsGeVertexBasic2D output;
+
+  vitamips_ge_state_init(&state);
+  state.projection_matrix[15] = 0.0f;
+  assert(vitamips_ge_project_to_screen(&state, &input, 1u, &output) < 0);
+}
+
+int main(void)
+{
+  test_default_viewport();
+  test_affine_and_perspective_divide();
+  test_zero_w_rejected();
+  puts("ge transform tests: PASS");
+  return 0;
+}

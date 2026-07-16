@@ -1,5 +1,6 @@
 #include <vitamips/arm/vita/ge_gxm.h>
 #include <vitamips/ge_primitive.h>
+#include <vitamips/ge_transform.h>
 #include <vitamips/ge_vertex.h>
 
 #include <stdint.h>
@@ -50,7 +51,11 @@ int vitamips_vita_ge_gxm_draw(void *context,
 {
   VitaMipsVitaGeGxm *backend = context;
   VitaMipsGeVertexBasic2D expanded[VITAMIPS_GE_MAX_PRIMITIVE_VERTICES];
+  VitaMipsGeVertexBasic2D projected[VITAMIPS_GE_MAX_PRIMITIVE_VERTICES];
   VitaMipsGeVertexBasic2D lowered[VITAMIPS_GE_MAX_LOWERED_VERTICES];
+  VitaMipsGeState draw_state;
+  const VitaMipsGeVertexBasic2D *lower_input;
+  const VitaMipsGeState *render_state;
   VitaMipsGeVertexLayout layout;
   uint8_t *vertices;
   const void *indices;
@@ -60,6 +65,9 @@ int vitamips_vita_ge_gxm_draw(void *context,
   uint32_t lowered_count;
   uint32_t index;
   uint32_t size;
+  uint32_t render_vertex_type;
+  int screen_primitive;
+  int projected_to_screen;
   int result;
 
   if (!backend || !backend->platform || !backend->gxm || !state ||
@@ -125,17 +133,36 @@ int vitamips_vita_ge_gxm_draw(void *context,
             &expanded[index]) < 0)
       return -1;
   }
+  screen_primitive = primitive->type <= VITAMIPS_GE_PRIMITIVE_LINE_STRIP ||
+                     primitive->type == VITAMIPS_GE_PRIMITIVE_SPRITES;
+  projected_to_screen = screen_primitive && !layout.transformed_2d;
+  lower_input = expanded;
+  render_vertex_type = primitive->vertex_type;
+  render_state = state;
+  if (projected_to_screen) {
+    if (vitamips_ge_project_to_screen(state, expanded, primitive->count,
+                                      projected) < 0)
+      return -1;
+    lower_input = projected;
+    render_vertex_type |= VITAMIPS_GE_VTYPE_TRANSFORM_2D;
+  }
+  if (screen_primitive) {
+    draw_state = *state;
+    draw_state.raster.cull_enabled = 0u;
+    render_state = &draw_state;
+  }
   if (vitamips_ge_primitive_lower(
-          primitive->type, layout.transformed_2d, expanded,
+          primitive->type, screen_primitive ? 1 : layout.transformed_2d,
+          lower_input,
           primitive->count, lowered, VITAMIPS_GE_MAX_LOWERED_VERTICES,
           &lowered_type, &lowered_count) < 0)
     return -1;
   result = vitamips_vita_gxm_ge_draw(
-      backend->gxm, lowered, lowered_count, primitive->vertex_type,
-      lowered_type, state);
-  sceClibPrintf("[VitaMips] GE draw: count=%u/%u type=%u/%u result=%d "
-                "stage=%s\n", primitive->count, lowered_count,
-                primitive->type, lowered_type, result,
+      backend->gxm, lowered, lowered_count, render_vertex_type,
+      lowered_type, render_state);
+  sceClibPrintf("[VitaMips] GE draw: count=%u/%u type=%u/%u project=%d "
+                "result=%d stage=%s\n", primitive->count, lowered_count,
+                primitive->type, lowered_type, projected_to_screen, result,
                 vitamips_vita_gxm_last_stage(backend->gxm));
   return result;
 }
