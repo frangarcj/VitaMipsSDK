@@ -170,8 +170,7 @@ int vitamips_vita_ge_gxm_draw(void *context,
   }
   clut_pixels = NULL;
   if (state->raster.texture_enabled && state->texture.pixel_format >= 4u) {
-    uint32_t entry_size = state->texture.clut_format == 3u ? 4u : 2u;
-    uint32_t clut_size = state->texture.clut_blocks * 8u * entry_size;
+    uint32_t clut_size = state->texture.clut_blocks * 32u;
     if (state->texture.clut_address == 0u ||
         state->texture.clut_blocks == 0u ||
         state->texture.clut_format > 3u || clut_size == 0u)

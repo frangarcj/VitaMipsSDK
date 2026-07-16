@@ -292,7 +292,8 @@ int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
       state->texture.pixel_format = (uint8_t)(argument & 0x0fu);
       break;
     case VITAMIPS_GE_CMD_CLUT_LOAD:
-      state->texture.clut_blocks = (uint8_t)(argument & 0xffu);
+      /* GE CLOAD is a six-bit count of 32-byte transfer blocks. */
+      state->texture.clut_blocks = (uint8_t)(argument & 0x3fu);
       break;
     case VITAMIPS_GE_CMD_CLUT_MODE:
       state->texture.clut_format = (uint8_t)(argument & 3u);

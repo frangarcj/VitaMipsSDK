@@ -295,14 +295,24 @@ Reverse of PSPSDK `sceGuClutLoad` identifies `CBP 0xb0`, `CBPH 0xb1` and
 CSA. The resulting index is `((texel >> shift) & mask) | (csa << 4)`, with
 the low nibble first for T4. The portable decoder persists this contract and
 the Vita backend accepts direct 5650/5551/4444 plus T4/T8 palettes in all four
-PSP CLUT color formats.
+PSP CLUT color formats. `CLOAD` is a six-bit count of 32-byte blocks, not a
+format-independent entry count: one block contains 16 16-bit entries or eight
+32-bit entries.
 
-Correctness currently wins over a speculative native-format fast path. Both
-direct 16-bit pixels and indexed results are expanded into canonical RGBA8888
-inside the per-list staging arena. The first direct GXM mapping swapped 5650
-red/blue and interpreted the 5551/4444 channel order differently; the hardware
-regression caught it. `22-gu-texture-formats` now checks 20 exact quadrant
-colors. Its accepted capture SHA-256 is
+VitaSDK exposes exact native GXM storage for the direct PSP formats:
+`U5U6U5_BGR`, `U1U5U5U5_ABGR`, `U4U4U4U4_ABGR` and
+`U8U8U8U8_ABGR`. T4/T8 use native `P4_ABGR`/`P8_ABGR` indices and a 64-byte
+aligned 32-bit GXM palette. Each raw index is transformed through PSP
+shift/mask/CSA while building that small palette; only 16-bit CLUT entries are
+expanded, never the indexed image. Texture rows still enter the per-list
+staging arena until measured dirty tracking replaces the copy.
+
+The first attempted native mapping used the tempting `RGB/RGBA` variants and
+swapped or repartitioned PSP channels; the framebuffer regression caught it.
+The corrected native path produces the same complete capture SHA-256 as the
+canonical RGBA reference. `22-gu-texture-formats` checks 20 exact quadrant
+colors, with T4 deliberately using a one-block 5650 CLUT and T8 an 8888 CLUT.
+Its accepted capture SHA-256 is
 `6ff5e4daabaa05e2bf7655f77f4044421e6c6259dc0f461dd050df7604d08312`.
 
 ```sh
@@ -317,6 +327,8 @@ and emits a private header under `build/generated`; MIPS then points
 bytes, `65` words (`51` consumed), clear plus one sprite, `sync=0` and no
 Kermit timeout. Capture SHA-256:
 `8495795c1fcc1af4af7c4c8e3d3d8865a9e99605d169e11595ca6882b1542bcf`.
+The hash remains identical after moving Lena from CPU-expanded RGBA to native
+GXM 5551, covering 16,384 real texels under linear filtering.
 
 ```sh
 VERIFY=./verify-lena-frame.sh ./capture-frame.sh ge-gu-lena.ppm

@@ -66,8 +66,8 @@ static const uint8_t texture_t8[64] __attribute__((aligned(16))) = {
   ROW8(3, 4), ROW8(3, 4), ROW8(3, 4), ROW8(3, 4)
 };
 
-static const uint32_t clut16[16] __attribute__((aligned(16))) = {
-  [1] = RED, [2] = GREEN, [3] = BLUE, [4] = YELLOW
+static const uint16_t clut16_5650[16] __attribute__((aligned(16))) = {
+  [1] = 0x001f, [2] = 0x07e0, [3] = 0xf800, [4] = 0x07ff
 };
 
 static const uint32_t clut256[256] __attribute__((aligned(16))) = {
@@ -121,8 +121,8 @@ int main(void)
   draw_texture(texture565, GU_PSM_5650, 10, 94);
   draw_texture(texture5551, GU_PSM_5551, 104, 188);
   draw_texture(texture4444, GU_PSM_4444, 198, 282);
-  sceGuClutMode(GU_PSM_8888, 0, 0x0f, 0);
-  sceGuClutLoad(2, clut16);
+  sceGuClutMode(GU_PSM_5650, 0, 0x0f, 0);
+  sceGuClutLoad(1, clut16_5650);
   draw_texture(texture_t4, GU_PSM_T4, 292, 376);
   sceGuClutMode(GU_PSM_8888, 0, 0xff, 0);
   sceGuClutLoad(32, clut256);

@@ -616,9 +616,11 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         words, `sync=0`, captura exacta y sin timeout Kermit).
   - [x] Revertir `sceGuClutMode/Load`, persistir CBP/CBPH/CLOAD/CMODE y
         reproducir shift, mask, CSA y orden de nibbles de PSPSDK.
-  - [x] Añadir formatos directos 5650/5551/4444 y CLUT T4/T8, normalizados a
-        RGBA8888 canónico; validar 20 colores exactos en Vita (`628` bytes,
-        `157/111` words, `sync=0`, sin timeout).
+  - [x] Añadir formatos directos 5650/5551/4444 y CLUT T4/T8 mediante los
+        formatos GXM nativos `BGR/ABGR` y `P4/P8`; convertir sólo paletas PSP
+        de 16 bits. Validar 20 colores exactos y una CLUT 5650 de un bloque en
+        Vita (`628` bytes, `157/111` words, `sync=0`, sin timeout), conservando
+        el SHA-256 completo de la referencia RGBA.
   - [x] Renderizar el TIM 5551 de Lena procedente de SuperPSX mediante GU real
         (`260` bytes, `65/51` words, `sync=0`) y fijar captura por píxeles.
   - [ ] Evitar la copia por draw con caché de texturas/dirty tracking medido.

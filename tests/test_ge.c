@@ -149,7 +149,7 @@ int main(void)
     0xc7000101u,             /* clamp U/V */
     0xc9000103u,             /* GU_TFX_REPLACE + GU_TCC_RGBA */
     0xb0700000u, 0xb1080000u, /* CLUT address -> 0x08700000 */
-    0xc4000020u,             /* 32 blocks = 256 entries */
+    0xc4000120u,             /* low 6 bits: 32 blocks = 1024 bytes */
     0xc500ff03u,             /* 8888, shift 0, mask 255, start 0 */
     0xcb000000u,             /* sceGuTexFlush */
     0x483f8000u, 0x493f8000u, /* scale 1,1 */
