@@ -27,6 +27,11 @@ int main(int argc, char **argv)
          (unsigned int)PROBE_PHYSICAL_ADDRESS);
   wait_log_drain(shared);
   result = vitamips_memory_probe_user_aliases(PROBE_PHYSICAL_ADDRESS, &probe);
+  if (result == 0 &&
+      (probe.protection_before != 0xccccccccu ||
+       probe.protection_open != 0xccccccfcu ||
+       probe.protection_after != probe.protection_before))
+    result = -2;
   printf("protect before=%08x open=%08x after=%08x\n",
          (unsigned int)probe.protection_before,
          (unsigned int)probe.protection_open,
