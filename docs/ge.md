@@ -218,8 +218,9 @@ their matrices and blend state are implemented.
 
 Reverse of PSPSDK `sceGuEnable`/`sceGuDisable` maps `GU_LIGHTING` to command
 `0x17` and `GU_TEXTURE_2D` to `0x1e`. The decoder persists both enable bits.
-The current backend rejects every draw requesting either active stage instead
-of silently producing an untextured or unlit approximation.
+The backend rejects lighting until that shader stage exists. Texturing is
+accepted only by the explicit subset described below; unsupported texture
+state still fails the draw instead of silently producing an approximation.
 
 `17-gum-perspective` draws a rotated cube from eight RGB565/S16 vertices and
 thirty-six U8 indices under `sceGumPerspective`. On Vita its `380`-byte list
@@ -244,6 +245,48 @@ SHA-256: `48f9d7faf0e04aad5b829086a666af9e4abf2c42ecae7cb93910c305d1aa7c60`.
 VERIFY=./verify-composite-frame.sh \
   ./capture-frame.sh ge-gu-composite-layout.ppm
 ```
+
+## First direct-texture path
+
+Disassembly of the installed PSPSDK `libpspgu.a` fixes the phase-8.4 command
+contract: `sceGuTexImage` emits address `0xa0..0xa7`, buffer width/high address
+`0xa8..0xaf` and log2 dimensions `0xb8..0xbf`; `sceGuTexMode` emits `0xc2`
+and `0xc3`; filter, wrap and function are `0xc6`, `0xc7` and `0xc9`.
+Texture scale/offset use float24 commands `0x48..0x4b`. VitaMips persists all
+eight image levels even though the first backend path deliberately consumes
+only level zero. `sceGuTexFlush` emits `0xcb`; its generation is already
+tracked so a later persistent texture cache has an explicit dirty boundary.
+
+The implemented subset is transformed 2D, unswizzled RGBA8888, one mip,
+nearest or linear min/mag filtering, repeat or clamp addressing and PSP
+`MODULATE`/`REPLACE` with RGB/RGBA component semantics. U8/U16/F32 source UVs
+are decoded into a backend-only canonical vertex; the public 16-byte
+`VitaMipsGeVertexBasic2D` source layout remains ABI-stable. Sprite expansion
+constructs the missing two UV corners as well as X/Y corners.
+
+Texture bytes are copied from shared CDRAM into distinct slices of a 2 MiB
+GXM-mapped arena for the lifetime of a list. This is coherent and permits
+multiple image changes without overwriting in-flight draws, but it is a
+bring-up path, not the final performance design. A measured cache keyed by
+PSP address, dimensions, format and texture-cache invalidation must replace
+the copy-per-draw path. Swizzle, mipmaps, CLUT/indexed formats, direct 16-bit
+formats, DXT and 3D texture matrices remain rejected.
+
+`21-gu-texture` uses the unmodified PSPSDK GU functions to draw an 8x8
+RGBA8888 four-quadrant image as a two-vertex sprite. The 2026-07-16 Vita run
+reports `220` bytes, `55` words (`49` consumed), clear plus one draw lowered
+from `2` to `6` vertices, `sync=0` and no Kermit timeout. Framebuffer SHA-256:
+`cba0e4af9e2079d744cd76b1c70d2a5231ac119522e590cd04344f261c0cae09`.
+
+```sh
+VERIFY=./verify-texture-frame.sh \
+  ./capture-frame.sh ge-gu-texture.ppm
+```
+
+The verifier checks the untouched background, both sprite boundaries and
+exact red, green, blue and yellow texels. It therefore catches missing UV
+propagation, channel swaps, wrong address reconstruction and a shader that
+merely returns vertex color.
 
 ## Primitive topology hardware regression
 

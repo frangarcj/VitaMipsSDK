@@ -19,6 +19,7 @@ typedef struct DrawCapture {
   uint32_t invalidated;
   VitaMipsGeRasterState raster;
   VitaMipsGeRasterState raster_history[8];
+  VitaMipsGeTextureState texture_history[8];
 } DrawCapture;
 
 static int capture_begin(void *context)
@@ -41,7 +42,9 @@ static int capture_draw(void *context, const VitaMipsGeState *state,
   DrawCapture *capture = context;
   if (state->vertex_type != primitive->vertex_type || capture->calls >= 8u)
     return -1;
-  capture->raster_history[capture->calls++] = state->raster;
+  capture->raster_history[capture->calls] = state->raster;
+  capture->texture_history[capture->calls] = state->texture;
+  capture->calls++;
   capture->primitive = *primitive;
   capture->raster = state->raster;
   return 0;
@@ -134,6 +137,21 @@ int main(void)
     0x3f000000u, 0x3f000000u, 0x3f3f8000u, 0x3f000000u,
     0x3f000000u, 0x3f000000u, 0x3f000000u, 0x3f3f8000u,
     0x0f000000u, 0x0c000000u
+  };
+  static const uint32_t texture_list[] = {
+    0x1e000001u,             /* GU_TEXTURE_2D */
+    0xa0600000u,             /* mip 0 low address -> 0x08600000 */
+    0xa8080040u,             /* high address + buffer width 64 */
+    0xb8000606u,             /* 64 x 64 */
+    0xc2000000u,             /* one linear mip, private CLUT */
+    0xc3000003u,             /* GU_PSM_8888 */
+    0xc6000101u,             /* linear min/mag */
+    0xc7000101u,             /* clamp U/V */
+    0xc9000103u,             /* GU_TFX_REPLACE + GU_TCC_RGBA */
+    0xcb000000u,             /* sceGuTexFlush */
+    0x483f8000u, 0x493f8000u, /* scale 1,1 */
+    0x4a3e8000u, 0x4bbf0000u, /* offset .25,-.5 */
+    0x04030003u, 0x0f000000u, 0x0c000000u
   };
   VitaMipsGeState state;
   VitaMipsArmGeService service;
@@ -228,6 +246,32 @@ int main(void)
         capture.raster_history[0].lighting_enabled &&
         !capture.raster_history[1].texture_enabled &&
         !capture.raster_history[1].lighting_enabled);
+
+  memset(&capture, 0, sizeof(capture));
+  vitamips_ge_state_init(&state);
+  CHECK(vitamips_ge_decode(
+            &state, texture_list,
+            (uint32_t)(sizeof(texture_list) / sizeof(texture_list[0])),
+            capture_draw, &capture) == VITAMIPS_GE_DECODE_OK);
+  CHECK(capture.calls == 1u && capture.raster_history[0].texture_enabled);
+  CHECK(capture.texture_history[0].address[0] == 0x08600000u &&
+        capture.texture_history[0].buffer_width[0] == 64u &&
+        capture.texture_history[0].width[0] == 64u &&
+        capture.texture_history[0].height[0] == 64u);
+  CHECK(capture.texture_history[0].pixel_format == 3u &&
+        capture.texture_history[0].max_mip_level == 0u &&
+        !capture.texture_history[0].swizzled &&
+        capture.texture_history[0].min_filter == 1u &&
+        capture.texture_history[0].mag_filter == 1u &&
+        capture.texture_history[0].wrap_u == 1u &&
+        capture.texture_history[0].wrap_v == 1u &&
+        capture.texture_history[0].function == 3u &&
+        capture.texture_history[0].component == 1u &&
+        capture.texture_history[0].flush_sequence == 1u);
+  CHECK(capture.texture_history[0].scale_u == 1.0f &&
+        capture.texture_history[0].scale_v == 1.0f &&
+        capture.texture_history[0].offset_u == 0.25f &&
+        capture.texture_history[0].offset_v == -0.5f);
 
   vitamips_ge_state_init(&state);
   CHECK(vitamips_ge_decode(

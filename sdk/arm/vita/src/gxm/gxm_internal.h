@@ -16,6 +16,7 @@
   (VITAMIPS_GXM_STRIDE * VITAMIPS_GXM_HEIGHT * 4u)
 #define VITAMIPS_GXM_MAX_VERTICES 96u
 #define VITAMIPS_GXM_GE_VERTEX_CAPACITY 4096u
+#define VITAMIPS_GXM_GE_TEXTURE_CAPACITY (2u * 1024u * 1024u)
 #define VITAMIPS_GXM_INDEX_CAPACITY VITAMIPS_GE_MAX_LOWERED_VERTICES
 #define VITAMIPS_GXM_TOTAL_LEGACY_VERTICES \
   (3u + VITAMIPS_GXM_MAX_VERTICES)
@@ -47,17 +48,26 @@ struct VitaMipsVitaGxm {
   SceGxmShaderPatcherId ge_vertex_id;
   SceGxmShaderPatcherId ge_vertex_3d_id;
   SceGxmShaderPatcherId ge_fragment_id;
+  SceGxmShaderPatcherId ge_texture_vertex_id;
+  SceGxmShaderPatcherId ge_texture_fragment_id;
   SceGxmVertexProgram *ge_vertex_program;
   SceGxmVertexProgram *ge_vertex_3d_program;
   SceGxmFragmentProgram *ge_fragment_program;
   SceGxmFragmentProgram *ge_fragment_3d_program;
   SceGxmFragmentProgram *ge_fragment_no_color_program;
+  SceGxmVertexProgram *ge_texture_vertex_program;
+  SceGxmFragmentProgram *ge_texture_fragment_program;
   SceGxmProgram *ge_vertex_gxp;
   SceGxmProgram *ge_vertex_3d_gxp;
   SceGxmProgram *ge_fragment_gxp;
+  SceGxmProgram *ge_texture_vertex_gxp;
+  SceGxmProgram *ge_texture_fragment_gxp;
   const SceGxmProgramParameter *ge_model_parameter;
   const SceGxmProgramParameter *ge_view_parameter;
   const SceGxmProgramParameter *ge_projection_parameter;
+  const SceGxmProgramParameter *ge_texture_modulate_parameter;
+  const SceGxmProgramParameter *ge_texture_alpha_parameter;
+  uint32_t ge_texture_sampler;
   const SceGxmProgramParameter *color_parameter;
   SceUID vdm_uid;
   SceUID vertex_ring_uid;
@@ -72,14 +82,17 @@ struct VitaMipsVitaGxm {
   SceUID vertex_uid;
   SceUID index_uid;
   SceUID ge_vertex_uid;
+  SceUID ge_texture_uid;
   void *fragment_usse;
   void *patcher_vertex_usse;
   void *patcher_fragment_usse;
   uint32_t *framebuffer;
   VitaMipsGxmLegacyVertex *vertices;
   uint16_t *indices;
-  VitaMipsGeVertexBasic2D *ge_vertices;
+  VitaMipsGeVertex *ge_vertices;
+  uint8_t *ge_texture_memory;
   uint32_t ge_vertex_cursor;
+  uint32_t ge_texture_cursor;
 };
 
 int vitamips_vita_gxm_lock(VitaMipsVitaGxm *gxm);
@@ -88,5 +101,8 @@ void *vitamips_vita_gxm_alloc(uint32_t size, uint32_t attributes,
                               SceUID *uid);
 int vitamips_vita_gxm_present_surface(VitaMipsVitaGxm *gxm,
                                       const char *complete_stage);
+int vitamips_vita_gxm_ge_stage_texture(
+    VitaMipsVitaGxm *gxm, const VitaMipsGeTextureState *state,
+    const void *pixels, SceGxmTexture *texture);
 
 #endif

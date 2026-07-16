@@ -3,9 +3,9 @@
 #include <math.h>
 #include <string.h>
 
-static int copy_vertices(const VitaMipsGeVertexBasic2D *input,
+static int copy_vertices(const VitaMipsGeVertex *input,
                          uint32_t count,
-                         VitaMipsGeVertexBasic2D *output,
+                         VitaMipsGeVertex *output,
                          uint32_t output_capacity,
                          uint32_t primitive_type,
                          uint32_t *output_type,
@@ -19,12 +19,12 @@ static int copy_vertices(const VitaMipsGeVertexBasic2D *input,
   return 0;
 }
 
-static void emit_point(const VitaMipsGeVertexBasic2D *input,
-                       VitaMipsGeVertexBasic2D *output)
+static void emit_point(const VitaMipsGeVertex *input,
+                       VitaMipsGeVertex *output)
 {
-  VitaMipsGeVertexBasic2D bottom_right = *input;
-  VitaMipsGeVertexBasic2D top_right = *input;
-  VitaMipsGeVertexBasic2D bottom_left = *input;
+  VitaMipsGeVertex bottom_right = *input;
+  VitaMipsGeVertex top_right = *input;
+  VitaMipsGeVertex bottom_left = *input;
 
   bottom_right.x += 1.0f;
   bottom_right.y += 1.0f;
@@ -38,16 +38,16 @@ static void emit_point(const VitaMipsGeVertexBasic2D *input,
   output[5] = *input;
 }
 
-static void emit_line(const VitaMipsGeVertexBasic2D *first,
-                      const VitaMipsGeVertexBasic2D *second,
-                      VitaMipsGeVertexBasic2D *output)
+static void emit_line(const VitaMipsGeVertex *first,
+                      const VitaMipsGeVertex *second,
+                      VitaMipsGeVertex *output)
 {
-  const VitaMipsGeVertexBasic2D *top;
-  const VitaMipsGeVertexBasic2D *bottom;
-  const VitaMipsGeVertexBasic2D *top_left;
-  const VitaMipsGeVertexBasic2D *bottom_left;
-  VitaMipsGeVertexBasic2D offset_top;
-  VitaMipsGeVertexBasic2D offset_bottom;
+  const VitaMipsGeVertex *top;
+  const VitaMipsGeVertex *bottom;
+  const VitaMipsGeVertex *top_left;
+  const VitaMipsGeVertex *bottom_left;
+  VitaMipsGeVertex offset_top;
+  VitaMipsGeVertex offset_bottom;
   float horizontal;
   float vertical;
   float length;
@@ -83,8 +83,8 @@ static void emit_line(const VitaMipsGeVertexBasic2D *first,
 
 int vitamips_ge_primitive_lower(
     uint32_t primitive_type, int transformed_2d,
-    const VitaMipsGeVertexBasic2D *input, uint32_t input_count,
-    VitaMipsGeVertexBasic2D *output, uint32_t output_capacity,
+    const VitaMipsGeVertex *input, uint32_t input_count,
+    VitaMipsGeVertex *output, uint32_t output_capacity,
     uint32_t *output_type, uint32_t *output_count)
 {
   uint32_t complete_count;
@@ -146,10 +146,10 @@ int vitamips_ge_primitive_lower(
         complete_count / 2u > output_capacity / 6u)
       return -1;
     for (index = 0u; index < complete_count; index += 2u) {
-      const VitaMipsGeVertexBasic2D *top_left = &input[index];
-      VitaMipsGeVertexBasic2D bottom_right = input[index + 1u];
-      VitaMipsGeVertexBasic2D bottom_left;
-      VitaMipsGeVertexBasic2D top_right;
+      const VitaMipsGeVertex *top_left = &input[index];
+      VitaMipsGeVertex bottom_right = input[index + 1u];
+      VitaMipsGeVertex bottom_left;
+      VitaMipsGeVertex top_right;
       uint32_t destination = index * 3u;
 
       if (bottom_right.z < 0.0f)
@@ -159,11 +159,14 @@ int vitamips_ge_primitive_lower(
       bottom_left = bottom_right;
       top_right = bottom_right;
       top_right.y = top_left->y;
+      top_right.v = top_left->v;
       bottom_left.x = top_left->x;
+      bottom_left.u = top_left->u;
       output[destination] = bottom_right;
       output[destination + 1u] = top_right;
-      output[destination + 2u] = (VitaMipsGeVertexBasic2D){
-          bottom_right.color, top_left->x, top_left->y, bottom_right.z};
+      output[destination + 2u] = *top_left;
+      output[destination + 2u].color = bottom_right.color;
+      output[destination + 2u].z = bottom_right.z;
       output[destination + 3u] = bottom_left;
       output[destination + 4u] = bottom_right;
       output[destination + 5u] = output[destination + 2u];

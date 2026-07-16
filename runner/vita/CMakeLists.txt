@@ -100,11 +100,13 @@ if(VITAMIPS_SAMPLE STREQUAL "15-gu-triangle" OR
    VITAMIPS_SAMPLE STREQUAL "17-gum-perspective" OR
    VITAMIPS_SAMPLE STREQUAL "18-gu-primitives" OR
    VITAMIPS_SAMPLE STREQUAL "19-gum-screen-primitives" OR
-   VITAMIPS_SAMPLE STREQUAL "20-gu-composite-layout")
+   VITAMIPS_SAMPLE STREQUAL "20-gu-composite-layout" OR
+   VITAMIPS_SAMPLE STREQUAL "21-gu-texture")
   target_compile_definitions(VitaMipsRunner PRIVATE
     VITAMIPS_GE_SAMPLE=1)
   target_sources(VitaMipsRunner PRIVATE
     ${SDK_ROOT}/sdk/arm/vita/src/gxm/ge.c
+    ${SDK_ROOT}/sdk/arm/vita/src/gxm/ge_texture.c
     ${SDK_ROOT}/sdk/arm/vita/src/gxm/ge_backend.c)
 endif()
 
@@ -122,7 +124,8 @@ if(VITAMIPS_SAMPLE STREQUAL "15-gu-triangle" OR
    VITAMIPS_SAMPLE STREQUAL "17-gum-perspective" OR
    VITAMIPS_SAMPLE STREQUAL "18-gu-primitives" OR
    VITAMIPS_SAMPLE STREQUAL "19-gum-screen-primitives" OR
-   VITAMIPS_SAMPLE STREQUAL "20-gu-composite-layout")
+   VITAMIPS_SAMPLE STREQUAL "20-gu-composite-layout" OR
+   VITAMIPS_SAMPLE STREQUAL "21-gu-texture")
   target_link_libraries(VitaMipsRunner
     vitashark
     SceShaccCgExt

@@ -138,7 +138,7 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
   gxm->patcher_vertex_usse_uid = gxm->patcher_fragment_usse_uid = -1;
   gxm->framebuffer_uid = gxm->depth_uid = gxm->stencil_uid = -1;
   gxm->vertex_uid = gxm->index_uid = -1;
-  gxm->ge_vertex_uid = -1;
+  gxm->ge_vertex_uid = gxm->ge_texture_uid = -1;
 
   memset(&init, 0, sizeof(init));
   init.displayQueueMaxPendingCount = 1;
@@ -309,6 +309,12 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
     return;
   sceGxmFinish(gxm->context);
 #ifdef VITAMIPS_GE_SAMPLE
+  if (gxm->ge_texture_fragment_program)
+    sceGxmShaderPatcherReleaseFragmentProgram(
+        gxm->patcher, gxm->ge_texture_fragment_program);
+  if (gxm->ge_texture_vertex_program)
+    sceGxmShaderPatcherReleaseVertexProgram(
+        gxm->patcher, gxm->ge_texture_vertex_program);
   if (gxm->ge_fragment_program)
     sceGxmShaderPatcherReleaseFragmentProgram(gxm->patcher,
                                               gxm->ge_fragment_program);
@@ -323,6 +329,12 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
   if (gxm->ge_vertex_3d_program)
     sceGxmShaderPatcherReleaseVertexProgram(gxm->patcher,
                                             gxm->ge_vertex_3d_program);
+  if (gxm->ge_texture_fragment_gxp)
+    sceGxmShaderPatcherUnregisterProgram(
+        gxm->patcher, gxm->ge_texture_fragment_id);
+  if (gxm->ge_texture_vertex_gxp)
+    sceGxmShaderPatcherUnregisterProgram(
+        gxm->patcher, gxm->ge_texture_vertex_id);
   if (gxm->ge_fragment_gxp)
     sceGxmShaderPatcherUnregisterProgram(gxm->patcher, gxm->ge_fragment_id);
   if (gxm->ge_vertex_gxp)
@@ -349,6 +361,7 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
   mapped_free(gxm->index_uid);
   mapped_free(gxm->vertex_uid);
   mapped_free(gxm->ge_vertex_uid);
+  mapped_free(gxm->ge_texture_uid);
   mapped_free(gxm->framebuffer_uid);
   mapped_free(gxm->stencil_uid);
   mapped_free(gxm->depth_uid);
@@ -367,6 +380,8 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
   free(gxm->ge_fragment_gxp);
   free(gxm->ge_vertex_gxp);
   free(gxm->ge_vertex_3d_gxp);
+  free(gxm->ge_texture_vertex_gxp);
+  free(gxm->ge_texture_fragment_gxp);
   if (gxm->shark_initialized)
     shark_end();
 #endif

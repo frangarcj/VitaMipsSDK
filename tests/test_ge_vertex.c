@@ -15,7 +15,7 @@ int main(void)
     0x0f, 0xf0, 0x00, 0x80, 0x00, 0x00, 0xff, 0x7f
   };
   VitaMipsGeVertexLayout layout;
-  VitaMipsGeVertexBasic2D vertex;
+  VitaMipsGeVertex vertex;
   uint8_t packed8888_f32[16];
   uint32_t color = 0x44332211u;
   float position[3] = {1.25f, -2.5f, 4.0f};
@@ -67,7 +67,9 @@ int main(void)
 
   color = 0xffccbbaau;
   {
+    uint16_t texture[2] = {64u, 128u};
     int16_t compact_position[3] = {-32768, 0, 32767};
+    memcpy(composite, texture, sizeof(texture));
     memcpy(composite + 4u, &color, sizeof(color));
     composite[8] = 0x7f;
     composite[9] = 0;
@@ -83,7 +85,7 @@ int main(void)
         layout.stride == 20u);
   CHECK(vitamips_ge_vertex_decode(&layout, composite, &vertex) == 0);
   CHECK(vertex.color == color && vertex.x == -1.0f && vertex.y == 0.0f &&
-        vertex.z == 1.0f);
+        vertex.z == 1.0f && vertex.u == 64.0f && vertex.v == 128.0f);
   CHECK(vitamips_ge_vertex_layout(
             VITAMIPS_GE_VTYPE_COLOR_8888 |
             VITAMIPS_GE_VTYPE_VERTEX_F32 | (1u << 9), &layout) < 0);

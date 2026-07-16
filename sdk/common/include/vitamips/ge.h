@@ -71,8 +71,21 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_VIEWPORT_X_CENTER = 0x45,
   VITAMIPS_GE_CMD_VIEWPORT_Y_CENTER = 0x46,
   VITAMIPS_GE_CMD_VIEWPORT_Z_CENTER = 0x47,
+  VITAMIPS_GE_CMD_TEXTURE_U_SCALE = 0x48,
+  VITAMIPS_GE_CMD_TEXTURE_V_SCALE = 0x49,
+  VITAMIPS_GE_CMD_TEXTURE_U_OFFSET = 0x4A,
+  VITAMIPS_GE_CMD_TEXTURE_V_OFFSET = 0x4B,
   VITAMIPS_GE_CMD_OFFSET_X = 0x4C,
   VITAMIPS_GE_CMD_OFFSET_Y = 0x4D,
+  VITAMIPS_GE_CMD_TEXTURE_ADDRESS_0 = 0xA0,
+  VITAMIPS_GE_CMD_TEXTURE_BUFFER_WIDTH_0 = 0xA8,
+  VITAMIPS_GE_CMD_TEXTURE_SIZE_0 = 0xB8,
+  VITAMIPS_GE_CMD_TEXTURE_MODE = 0xC2,
+  VITAMIPS_GE_CMD_TEXTURE_FORMAT = 0xC3,
+  VITAMIPS_GE_CMD_TEXTURE_FILTER = 0xC6,
+  VITAMIPS_GE_CMD_TEXTURE_WRAP = 0xC7,
+  VITAMIPS_GE_CMD_TEXTURE_FUNCTION = 0xC9,
+  VITAMIPS_GE_CMD_TEXTURE_FLUSH = 0xCB,
   VITAMIPS_GE_CMD_CULL_DIRECTION = 0x9B,
   VITAMIPS_GE_CMD_CLEAR_MODE = 0xD3,
   VITAMIPS_GE_CMD_SCISSOR1 = 0xD4,
@@ -130,6 +143,29 @@ typedef struct VitaMipsGeRasterState {
   uint8_t reserved[3];
 } VitaMipsGeRasterState;
 
+typedef struct VitaMipsGeTextureState {
+  uint32_t address[8];
+  uint16_t buffer_width[8];
+  uint16_t width[8];
+  uint16_t height[8];
+  float scale_u;
+  float scale_v;
+  float offset_u;
+  float offset_v;
+  uint32_t flush_sequence;
+  uint8_t pixel_format;
+  uint8_t max_mip_level;
+  uint8_t shared_clut;
+  uint8_t swizzled;
+  uint8_t min_filter;
+  uint8_t mag_filter;
+  uint8_t wrap_u;
+  uint8_t wrap_v;
+  uint8_t function;
+  uint8_t component;
+  uint8_t reserved[2];
+} VitaMipsGeTextureState;
+
 typedef struct VitaMipsGeState {
   uint32_t command[256];
   /* PSP GE affine matrices contain four float3 columns; projection is 4x4. */
@@ -147,6 +183,7 @@ typedef struct VitaMipsGeState {
   uint32_t words_consumed;
   uint32_t primitive_count;
   VitaMipsGeRasterState raster;
+  VitaMipsGeTextureState texture;
   uint8_t matrix_cursor[4];
   uint8_t saw_finish;
   uint8_t saw_end;
@@ -167,6 +204,16 @@ typedef struct VitaMipsGeVertexBasic2D {
   float y;
   float z;
 } VitaMipsGeVertexBasic2D;
+
+/* Backend-only normalized vertex. It must never be used as a PSP VTYPE. */
+typedef struct VitaMipsGeVertex {
+  uint32_t color;
+  float x;
+  float y;
+  float z;
+  float u;
+  float v;
+} VitaMipsGeVertex;
 
 typedef struct VitaMipsGeVertexClear2D {
   uint32_t color;
@@ -210,6 +257,8 @@ static inline uint32_t vitamips_ge_mips_producer_alias(uint32_t address)
 
 _Static_assert(sizeof(VitaMipsGeVertexBasic2D) == 16,
                "basic GE vertex layout");
+_Static_assert(sizeof(VitaMipsGeVertex) == 24,
+               "canonical GE vertex layout");
 _Static_assert(sizeof(VitaMipsGeVertexClear2D) == 12,
                "PSPSDK GU clear vertex layout");
 

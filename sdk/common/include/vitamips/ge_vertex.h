@@ -24,6 +24,6 @@ int vitamips_ge_vertex_layout(uint32_t vertex_type,
                               VitaMipsGeVertexLayout *layout);
 int vitamips_ge_vertex_decode(const VitaMipsGeVertexLayout *layout,
                               const void *source,
-                              VitaMipsGeVertexBasic2D *vertex);
+                              VitaMipsGeVertex *vertex);
 
 #endif

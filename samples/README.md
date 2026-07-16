@@ -75,3 +75,14 @@ layout: a perspective GUM cube uses RGB565 colors, signed 16-bit positions and
 8-bit indices. The host normalizer follows PSPSDK's member alignment and
 converts the source layout to the canonical GXM stream while preserving the
 original GE matrices and depth state.
+
+`18-gu-primitives` and `19-gum-screen-primitives` cover the remaining PSP
+topologies in through mode and after 3D projection. `20-gu-composite-layout`
+proves PSPSDK alignment for UV + color + normal + position while the optional
+stages are disabled.
+
+`21-gu-texture` is the first complete texture path. Real PSPSDK GU emits an
+unswizzled 8x8 RGBA8888 image plus U16 UVs for a sprite. ARM reconstructs its
+PSP address and state, stages it in a per-list GXM arena and selects a
+vitaShaRK texture shader. Its hardware regression checks all four exact color
+quadrants and both outside edges of the sprite.

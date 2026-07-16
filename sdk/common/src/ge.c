@@ -87,6 +87,8 @@ void vitamips_ge_state_init(VitaMipsGeState *state)
     state->raster.max_depth = 65535u;
     state->raster.depth_func = 1u;
     state->raster.depth_write_enabled = 1u;
+    state->texture.scale_u = 1.0f;
+    state->texture.scale_v = 1.0f;
   }
 }
 
@@ -121,6 +123,34 @@ int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
 
     state->command[command] = word;
     state->words_consumed = steps + 1u;
+    if (command >= VITAMIPS_GE_CMD_TEXTURE_ADDRESS_0 &&
+        command < VITAMIPS_GE_CMD_TEXTURE_ADDRESS_0 + 8u) {
+      uint32_t level = command - VITAMIPS_GE_CMD_TEXTURE_ADDRESS_0;
+      state->texture.address[level] =
+          (state->texture.address[level] & 0x0f000000u) | argument;
+      cursor++;
+      continue;
+    }
+    if (command >= VITAMIPS_GE_CMD_TEXTURE_BUFFER_WIDTH_0 &&
+        command < VITAMIPS_GE_CMD_TEXTURE_BUFFER_WIDTH_0 + 8u) {
+      uint32_t level = command - VITAMIPS_GE_CMD_TEXTURE_BUFFER_WIDTH_0;
+      state->texture.address[level] =
+          (state->texture.address[level] & 0x00ffffffu) |
+          ((argument & 0x000f0000u) << 8);
+      state->texture.buffer_width[level] = (uint16_t)(argument & 0xffffu);
+      cursor++;
+      continue;
+    }
+    if (command >= VITAMIPS_GE_CMD_TEXTURE_SIZE_0 &&
+        command < VITAMIPS_GE_CMD_TEXTURE_SIZE_0 + 8u) {
+      uint32_t level = command - VITAMIPS_GE_CMD_TEXTURE_SIZE_0;
+      uint32_t width_log2 = (argument >> 8) & 0x0fu;
+      uint32_t height_log2 = argument & 0x0fu;
+      state->texture.width[level] = (uint16_t)(1u << width_log2);
+      state->texture.height[level] = (uint16_t)(1u << height_log2);
+      cursor++;
+      continue;
+    }
     switch (command) {
     case VITAMIPS_GE_CMD_BASE:
       state->base = argument;
@@ -174,6 +204,18 @@ int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
       break;
     case VITAMIPS_GE_CMD_VIEWPORT_Z_CENTER:
       state->raster.viewport_z_center = decode_float24(argument);
+      break;
+    case VITAMIPS_GE_CMD_TEXTURE_U_SCALE:
+      state->texture.scale_u = decode_float24(argument);
+      break;
+    case VITAMIPS_GE_CMD_TEXTURE_V_SCALE:
+      state->texture.scale_v = decode_float24(argument);
+      break;
+    case VITAMIPS_GE_CMD_TEXTURE_U_OFFSET:
+      state->texture.offset_u = decode_float24(argument);
+      break;
+    case VITAMIPS_GE_CMD_TEXTURE_V_OFFSET:
+      state->texture.offset_v = decode_float24(argument);
       break;
     case VITAMIPS_GE_CMD_OFFSET_X:
       state->raster.offset_x = (uint16_t)argument;
@@ -231,6 +273,29 @@ int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
       break;
     case VITAMIPS_GE_CMD_MAX_DEPTH:
       state->raster.max_depth = (uint16_t)argument;
+      break;
+    case VITAMIPS_GE_CMD_TEXTURE_MODE:
+      state->texture.max_mip_level = (uint8_t)((argument >> 16) & 7u);
+      state->texture.shared_clut = (uint8_t)((argument >> 8) & 1u);
+      state->texture.swizzled = (uint8_t)(argument & 1u);
+      break;
+    case VITAMIPS_GE_CMD_TEXTURE_FORMAT:
+      state->texture.pixel_format = (uint8_t)(argument & 0x0fu);
+      break;
+    case VITAMIPS_GE_CMD_TEXTURE_FILTER:
+      state->texture.min_filter = (uint8_t)(argument & 7u);
+      state->texture.mag_filter = (uint8_t)((argument >> 8) & 1u);
+      break;
+    case VITAMIPS_GE_CMD_TEXTURE_WRAP:
+      state->texture.wrap_u = (uint8_t)(argument & 1u);
+      state->texture.wrap_v = (uint8_t)((argument >> 8) & 1u);
+      break;
+    case VITAMIPS_GE_CMD_TEXTURE_FUNCTION:
+      state->texture.function = (uint8_t)(argument & 7u);
+      state->texture.component = (uint8_t)((argument >> 8) & 1u);
+      break;
+    case VITAMIPS_GE_CMD_TEXTURE_FLUSH:
+      state->texture.flush_sequence++;
       break;
     case VITAMIPS_GE_CMD_CLEAR_MODE:
       state->raster.clear_enabled = (uint8_t)(argument & 1u);

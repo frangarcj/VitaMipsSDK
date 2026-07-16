@@ -27,8 +27,8 @@ enum VitaMipsGePrimitiveType {
  */
 int vitamips_ge_primitive_lower(
     uint32_t primitive_type, int transformed_2d,
-    const VitaMipsGeVertexBasic2D *input, uint32_t input_count,
-    VitaMipsGeVertexBasic2D *output, uint32_t output_capacity,
+    const VitaMipsGeVertex *input, uint32_t input_count,
+    VitaMipsGeVertex *output, uint32_t output_capacity,
     uint32_t *output_type, uint32_t *output_count);
 
 #endif

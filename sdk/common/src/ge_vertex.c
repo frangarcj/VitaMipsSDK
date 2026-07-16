@@ -120,10 +120,11 @@ static float decode_s16(int16_t value, int transformed_2d)
 
 int vitamips_ge_vertex_decode(const VitaMipsGeVertexLayout *layout,
                               const void *source,
-                              VitaMipsGeVertexBasic2D *vertex)
+                              VitaMipsGeVertex *vertex)
 {
   const uint8_t *bytes = source;
   const uint8_t *position;
+  const uint8_t *texture;
   uint32_t format;
   uint32_t component;
 
@@ -131,6 +132,26 @@ int vitamips_ge_vertex_decode(const VitaMipsGeVertexLayout *layout,
     return -1;
   format = layout->vertex_type & VITAMIPS_GE_VTYPE_VERTEX_MASK;
   position = bytes + layout->position_offset;
+  texture = bytes + layout->texture_offset;
+  vertex->u = 0.0f;
+  vertex->v = 0.0f;
+  if (layout->texture_size != 0u) {
+    for (component = 0; component < 2u; component++) {
+      float value;
+      if (layout->texture_size == 1u) {
+        uint8_t packed;
+        memcpy(&packed, texture + component, sizeof(packed));
+        value = (float)packed;
+      } else if (layout->texture_size == 2u) {
+        uint16_t packed;
+        memcpy(&packed, texture + component * 2u, sizeof(packed));
+        value = (float)packed;
+      } else {
+        memcpy(&value, texture + component * 4u, sizeof(value));
+      }
+      (&vertex->u)[component] = value;
+    }
+  }
   vertex->color = decode_color(
       layout->vertex_type & VITAMIPS_GE_VTYPE_COLOR_MASK,
       bytes + layout->color_offset);

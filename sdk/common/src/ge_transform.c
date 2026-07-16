@@ -28,8 +28,8 @@ static void multiply(float output[4], const float input[4],
 
 int vitamips_ge_project_to_screen(
     const VitaMipsGeState *state,
-    const VitaMipsGeVertexBasic2D *input, uint32_t count,
-    VitaMipsGeVertexBasic2D *output)
+    const VitaMipsGeVertex *input, uint32_t count,
+    VitaMipsGeVertex *output)
 {
   float model[16];
   float view[16];
@@ -55,7 +55,7 @@ int vitamips_ge_project_to_screen(
         fabsf(clip[3]) < 1.0e-8f)
       return -1;
     reciprocal_w = 1.0f / clip[3];
-    output[index].color = input[index].color;
+    output[index] = input[index];
     output[index].x = state->raster.viewport_x_center -
         (float)state->raster.offset_x / 16.0f +
         state->raster.viewport_x_scale * clip[0] * reciprocal_w;

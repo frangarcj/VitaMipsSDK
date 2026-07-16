@@ -78,6 +78,10 @@ else ifeq ($(SAMPLE),20-gu-composite-layout)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/20-gu-composite-layout/main.c
 PSPCOMPAT_LIBS = -lvitamips_pspcompat
 SAMPLE_LIBS = -lpspgu
+else ifeq ($(SAMPLE),21-gu-texture)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/21-gu-texture/main.c
+PSPCOMPAT_LIBS = -lvitamips_pspcompat
+SAMPLE_LIBS = -lpspgu
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else

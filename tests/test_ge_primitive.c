@@ -4,26 +4,28 @@
 #include <stdint.h>
 #include <stdio.h>
 
-static VitaMipsGeVertexBasic2D vertex(uint32_t value)
+static VitaMipsGeVertex vertex(uint32_t value)
 {
-  return (VitaMipsGeVertexBasic2D){
+  return (VitaMipsGeVertex){
       0xff000000u | value, (float)value, (float)(value + 10u),
-      (float)(value + 20u)};
+      (float)(value + 20u), (float)(value + 30u), (float)(value + 40u)};
 }
 
-static void expect_vertex(const VitaMipsGeVertexBasic2D *actual,
+static void expect_vertex(const VitaMipsGeVertex *actual,
                           uint32_t value)
 {
   assert(actual->color == (0xff000000u | value));
   assert(actual->x == (float)value);
   assert(actual->y == (float)(value + 10u));
   assert(actual->z == (float)(value + 20u));
+  assert(actual->u == (float)(value + 30u));
+  assert(actual->v == (float)(value + 40u));
 }
 
 static void test_native_topologies(void)
 {
-  VitaMipsGeVertexBasic2D input[5];
-  VitaMipsGeVertexBasic2D output[30];
+  VitaMipsGeVertex input[5];
+  VitaMipsGeVertex output[30];
   uint32_t type;
   uint32_t count;
   uint32_t index;
@@ -59,10 +61,10 @@ static void test_native_topologies(void)
 
 static void test_line_strip(void)
 {
-  VitaMipsGeVertexBasic2D input[4] = {
+  VitaMipsGeVertex input[4] = {
     vertex(1u), vertex(2u), vertex(3u), vertex(4u)
   };
-  VitaMipsGeVertexBasic2D output[18];
+  VitaMipsGeVertex output[18];
   uint32_t type;
   uint32_t count;
 
@@ -77,14 +79,16 @@ static void test_line_strip(void)
 
 static void test_sprite_uses_second_vertex_attributes(void)
 {
-  VitaMipsGeVertexBasic2D input[3] = {
-    {0x01020304u, 10.0f, 20.0f, 30.0f},
-    {0xaabbccddu, 40.0f, 60.0f, 70.0f},
+  VitaMipsGeVertex input[3] = {
+    {0x01020304u, 10.0f, 20.0f, 30.0f, 2.0f, 3.0f},
+    {0xaabbccddu, 40.0f, 60.0f, 70.0f, 6.0f, 7.0f},
     vertex(99u)
   };
-  VitaMipsGeVertexBasic2D output[6];
+  VitaMipsGeVertex output[6];
   static const float expected_x[6] = {40, 40, 10, 10, 40, 10};
   static const float expected_y[6] = {60, 20, 20, 60, 60, 20};
+  static const float expected_u[6] = {6, 6, 2, 2, 6, 2};
+  static const float expected_v[6] = {7, 3, 3, 7, 7, 3};
   uint32_t type;
   uint32_t count;
   uint32_t index;
@@ -98,6 +102,8 @@ static void test_sprite_uses_second_vertex_attributes(void)
     assert(output[index].x == expected_x[index]);
     assert(output[index].y == expected_y[index]);
     assert(output[index].z == input[1].z);
+    assert(output[index].u == expected_u[index]);
+    assert(output[index].v == expected_v[index]);
   }
   input[1].z = 70000.0f;
   assert(vitamips_ge_primitive_lower(VITAMIPS_GE_PRIMITIVE_SPRITES, 1,
@@ -113,10 +119,10 @@ static void test_sprite_uses_second_vertex_attributes(void)
 
 static void test_rejections(void)
 {
-  VitaMipsGeVertexBasic2D input[3] = {
+  VitaMipsGeVertex input[3] = {
     vertex(1u), vertex(2u), vertex(3u)
   };
-  VitaMipsGeVertexBasic2D output[6];
+  VitaMipsGeVertex output[6];
   uint32_t type;
   uint32_t count;
 

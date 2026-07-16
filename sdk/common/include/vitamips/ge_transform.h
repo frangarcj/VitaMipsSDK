@@ -8,7 +8,7 @@
 /* Project decoded 3D vertices into PSP through-mode screen coordinates. */
 int vitamips_ge_project_to_screen(
     const VitaMipsGeState *state,
-    const VitaMipsGeVertexBasic2D *input, uint32_t count,
-    VitaMipsGeVertexBasic2D *output);
+    const VitaMipsGeVertex *input, uint32_t count,
+    VitaMipsGeVertex *output);
 
 #endif

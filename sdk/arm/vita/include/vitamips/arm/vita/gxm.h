@@ -20,10 +20,11 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm);
 int vitamips_vita_gxm_ge_begin_list(VitaMipsVitaGxm *gxm);
 int vitamips_vita_gxm_ge_end_list(VitaMipsVitaGxm *gxm);
 int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
-                              const VitaMipsGeVertexBasic2D *vertices,
+                              const VitaMipsGeVertex *vertices,
                               uint32_t vertex_count, uint32_t vertex_type,
                               uint32_t primitive_type,
-                              const VitaMipsGeState *state);
+                              const VitaMipsGeState *state,
+                              const void *texture_pixels);
 int vitamips_vita_gxm_ge_clear(VitaMipsVitaGxm *gxm,
                                const VitaMipsGeVertexClear2D *vertices,
                                uint32_t vertex_count,

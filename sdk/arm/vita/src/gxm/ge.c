@@ -25,6 +25,25 @@ static const char ge_vertex_3d_cg[] =
 static const char ge_fragment_cg[] =
     "float4 main(float4 vColor : COLOR) : COLOR { return vColor; }";
 
+static const char ge_texture_vertex_cg[] =
+    "void main(float3 aPosition, float4 aColor, float2 aTexCoord, "
+    "float4 out vPosition : POSITION, float4 out vColor : COLOR, "
+    "float2 out vTexCoord : TEXCOORD0) { "
+    "vPosition = float4(aPosition.x * (1.0f / 240.0f) - 1.0f, "
+    "1.0f - aPosition.y * (1.0f / 136.0f), "
+    "aPosition.z * (2.0f / 65535.0f) - 1.0f, 1.0f); "
+    "vColor = aColor; vTexCoord = aTexCoord; }";
+
+static const char ge_texture_fragment_cg[] =
+    "float4 main(float4 vColor : COLOR, float2 vTexCoord : TEXCOORD0, "
+    "uniform sampler2D uTexture, uniform float uModulate, "
+    "uniform float uTextureAlpha) : COLOR { "
+    "float4 t = tex2D(uTexture, vTexCoord); "
+    "float3 rgb = t.rgb * (uModulate * vColor.rgb + (1.0f-uModulate)); "
+    "float alpha = (1.0f-uTextureAlpha) * vColor.a + uTextureAlpha * "
+    "t.a * (uModulate * vColor.a + (1.0f-uModulate)); "
+    "return float4(rgb, alpha); }";
+
 static SceGxmProgram *compile_ge_shader(const char *source, shark_type type)
 {
   SceGxmProgram *compiled;
@@ -50,12 +69,17 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
 {
   SceGxmVertexAttribute attributes[2];
   SceGxmVertexAttribute attributes_3d[2];
+  SceGxmVertexAttribute texture_attributes[3];
   SceGxmVertexStream stream;
   SceGxmBlendInfo no_color_blend;
   const SceGxmProgramParameter *position;
   const SceGxmProgramParameter *color;
   const SceGxmProgramParameter *position_3d;
   const SceGxmProgramParameter *color_3d;
+  const SceGxmProgramParameter *texture_position;
+  const SceGxmProgramParameter *texture_color;
+  const SceGxmProgramParameter *texture_coordinates;
+  const SceGxmProgramParameter *texture_sampler;
   int result;
 
   if (!gxm->initialized || !gxm->patcher)
@@ -78,8 +102,15 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
   gxm->last_stage = "compile GE fragment Cg";
   gxm->ge_fragment_gxp = compile_ge_shader(ge_fragment_cg,
                                         SHARK_FRAGMENT_SHADER);
+  gxm->last_stage = "compile GE texture vertex Cg";
+  gxm->ge_texture_vertex_gxp = compile_ge_shader(
+      ge_texture_vertex_cg, SHARK_VERTEX_SHADER);
+  gxm->last_stage = "compile GE texture fragment Cg";
+  gxm->ge_texture_fragment_gxp = compile_ge_shader(
+      ge_texture_fragment_cg, SHARK_FRAGMENT_SHADER);
   if (!gxm->ge_vertex_gxp || !gxm->ge_vertex_3d_gxp ||
-      !gxm->ge_fragment_gxp)
+      !gxm->ge_fragment_gxp || !gxm->ge_texture_vertex_gxp ||
+      !gxm->ge_texture_fragment_gxp)
     return -1;
   gxm->last_stage = "register GE vertex GXP";
   if ((result = sceGxmShaderPatcherRegisterProgram(
@@ -94,6 +125,16 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
   if ((result = sceGxmShaderPatcherRegisterProgram(
            gxm->patcher, gxm->ge_fragment_gxp, &gxm->ge_fragment_id)) < 0)
     return result;
+  gxm->last_stage = "register GE texture vertex GXP";
+  if ((result = sceGxmShaderPatcherRegisterProgram(
+           gxm->patcher, gxm->ge_texture_vertex_gxp,
+           &gxm->ge_texture_vertex_id)) < 0)
+    return result;
+  gxm->last_stage = "register GE texture fragment GXP";
+  if ((result = sceGxmShaderPatcherRegisterProgram(
+           gxm->patcher, gxm->ge_texture_fragment_gxp,
+           &gxm->ge_texture_fragment_id)) < 0)
+    return result;
 
   position = sceGxmProgramFindParameterByName(gxm->ge_vertex_gxp, "aPosition");
   color = sceGxmProgramFindParameterByName(gxm->ge_vertex_gxp, "aColor");
@@ -101,6 +142,18 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
                                                  "aPosition");
   color_3d = sceGxmProgramFindParameterByName(gxm->ge_vertex_3d_gxp,
                                               "aColor");
+  texture_position = sceGxmProgramFindParameterByName(
+      gxm->ge_texture_vertex_gxp, "aPosition");
+  texture_color = sceGxmProgramFindParameterByName(
+      gxm->ge_texture_vertex_gxp, "aColor");
+  texture_coordinates = sceGxmProgramFindParameterByName(
+      gxm->ge_texture_vertex_gxp, "aTexCoord");
+  texture_sampler = sceGxmProgramFindParameterByName(
+      gxm->ge_texture_fragment_gxp, "uTexture");
+  gxm->ge_texture_modulate_parameter = sceGxmProgramFindParameterByName(
+      gxm->ge_texture_fragment_gxp, "uModulate");
+  gxm->ge_texture_alpha_parameter = sceGxmProgramFindParameterByName(
+      gxm->ge_texture_fragment_gxp, "uTextureAlpha");
   gxm->ge_model_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_vertex_3d_gxp, "uModel");
   gxm->ge_view_parameter = sceGxmProgramFindParameterByName(
@@ -108,17 +161,20 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
   gxm->ge_projection_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_vertex_3d_gxp, "uProjection");
   if (!position || !color || !position_3d || !color_3d ||
+      !texture_position || !texture_color || !texture_coordinates ||
+      !texture_sampler || !gxm->ge_texture_modulate_parameter ||
+      !gxm->ge_texture_alpha_parameter ||
       !gxm->ge_model_parameter ||
       !gxm->ge_view_parameter || !gxm->ge_projection_parameter)
     return -1;
   memset(attributes, 0, sizeof(attributes));
   attributes[0].streamIndex = 0;
-  attributes[0].offset = offsetof(VitaMipsGeVertexBasic2D, x);
+  attributes[0].offset = offsetof(VitaMipsGeVertex, x);
   attributes[0].format = SCE_GXM_ATTRIBUTE_FORMAT_F32;
   attributes[0].componentCount = 3;
   attributes[0].regIndex = sceGxmProgramParameterGetResourceIndex(position);
   attributes[1].streamIndex = 0;
-  attributes[1].offset = offsetof(VitaMipsGeVertexBasic2D, color);
+  attributes[1].offset = offsetof(VitaMipsGeVertex, color);
   attributes[1].format = SCE_GXM_ATTRIBUTE_FORMAT_U8N;
   attributes[1].componentCount = 4;
   attributes[1].regIndex = sceGxmProgramParameterGetResourceIndex(color);
@@ -127,14 +183,33 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
       sceGxmProgramParameterGetResourceIndex(position_3d);
   attributes_3d[1].regIndex =
       sceGxmProgramParameterGetResourceIndex(color_3d);
+  memcpy(texture_attributes, attributes, sizeof(attributes));
+  texture_attributes[0].regIndex =
+      sceGxmProgramParameterGetResourceIndex(texture_position);
+  texture_attributes[1].regIndex =
+      sceGxmProgramParameterGetResourceIndex(texture_color);
+  memset(&texture_attributes[2], 0, sizeof(texture_attributes[2]));
+  texture_attributes[2].streamIndex = 0;
+  texture_attributes[2].offset = offsetof(VitaMipsGeVertex, u);
+  texture_attributes[2].format = SCE_GXM_ATTRIBUTE_FORMAT_F32;
+  texture_attributes[2].componentCount = 2;
+  texture_attributes[2].regIndex =
+      sceGxmProgramParameterGetResourceIndex(texture_coordinates);
+  gxm->ge_texture_sampler =
+      sceGxmProgramParameterGetResourceIndex(texture_sampler);
   memset(&stream, 0, sizeof(stream));
-  stream.stride = sizeof(VitaMipsGeVertexBasic2D);
+  stream.stride = sizeof(VitaMipsGeVertex);
   stream.indexSource = SCE_GXM_INDEX_SOURCE_INDEX_16BIT;
 
   gxm->last_stage = "create GE vertex program";
   if ((result = sceGxmShaderPatcherCreateVertexProgram(
            gxm->patcher, gxm->ge_vertex_id, attributes, 2, &stream, 1,
            &gxm->ge_vertex_program)) < 0)
+    return result;
+  gxm->last_stage = "create GE texture vertex program";
+  if ((result = sceGxmShaderPatcherCreateVertexProgram(
+           gxm->patcher, gxm->ge_texture_vertex_id, texture_attributes, 3,
+           &stream, 1, &gxm->ge_texture_vertex_program)) < 0)
     return result;
   gxm->last_stage = "create GE 3D vertex program";
   if ((result = sceGxmShaderPatcherCreateVertexProgram(
@@ -146,6 +221,13 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
            gxm->patcher, gxm->ge_fragment_id, SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
            SCE_GXM_MULTISAMPLE_NONE, NULL, gxm->ge_vertex_gxp,
            &gxm->ge_fragment_program)) < 0)
+    return result;
+  gxm->last_stage = "create GE texture fragment program";
+  if ((result = sceGxmShaderPatcherCreateFragmentProgram(
+           gxm->patcher, gxm->ge_texture_fragment_id,
+           SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
+           SCE_GXM_MULTISAMPLE_NONE, NULL, gxm->ge_texture_vertex_gxp,
+           &gxm->ge_texture_fragment_program)) < 0)
     return result;
   gxm->last_stage = "create GE 3D fragment program";
   if ((result = sceGxmShaderPatcherCreateFragmentProgram(
@@ -167,9 +249,12 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
            &gxm->ge_fragment_no_color_program)) < 0)
     return result;
   gxm->ge_vertices = vitamips_vita_gxm_alloc(
-      VITAMIPS_GXM_GE_VERTEX_CAPACITY * sizeof(VitaMipsGeVertexBasic2D),
+      VITAMIPS_GXM_GE_VERTEX_CAPACITY * sizeof(VitaMipsGeVertex),
       SCE_GXM_MEMORY_ATTRIB_READ, &gxm->ge_vertex_uid);
-  if (!gxm->ge_vertices)
+  gxm->ge_texture_memory = vitamips_vita_gxm_alloc(
+      VITAMIPS_GXM_GE_TEXTURE_CAPACITY, SCE_GXM_MEMORY_ATTRIB_READ,
+      &gxm->ge_texture_uid);
+  if (!gxm->ge_vertices || !gxm->ge_texture_memory)
     return -1;
   gxm->ge_initialized = 1;
   gxm->last_stage = "GE dynamic shader ready";
@@ -188,13 +273,14 @@ int vitamips_vita_gxm_ge_begin_list(VitaMipsVitaGxm *gxm)
   gxm->ge_list_active = 1;
   gxm->ge_scene_active = 0;
   gxm->ge_vertex_cursor = 0;
+  gxm->ge_texture_cursor = 0;
   return 0;
 }
 
-static VitaMipsGeVertexBasic2D *ge_reserve_vertices(VitaMipsVitaGxm *gxm,
-                                                    uint32_t count)
+static VitaMipsGeVertex *ge_reserve_vertices(VitaMipsVitaGxm *gxm,
+                                             uint32_t count)
 {
-  VitaMipsGeVertexBasic2D *vertices;
+  VitaMipsGeVertex *vertices;
   if (count > VITAMIPS_GXM_GE_VERTEX_CAPACITY - gxm->ge_vertex_cursor)
     return NULL;
   vertices = gxm->ge_vertices + gxm->ge_vertex_cursor;
@@ -402,20 +488,26 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
 }
 
 int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
-                              const VitaMipsGeVertexBasic2D *vertices,
+                              const VitaMipsGeVertex *vertices,
                               uint32_t vertex_count, uint32_t vertex_type,
                               uint32_t primitive_type,
-                              const VitaMipsGeState *state)
+                              const VitaMipsGeState *state,
+                              const void *texture_pixels)
 {
-  VitaMipsGeVertexBasic2D *destination;
+  VitaMipsGeVertex *destination;
+  SceGxmTexture texture;
   SceGxmPrimitiveType gxm_primitive;
+  void *uniforms;
+  float modulate;
+  float texture_alpha;
   int transformed_2d;
   uint32_t index;
   int result;
 
   transformed_2d = (vertex_type & VITAMIPS_GE_VTYPE_TRANSFORM_2D) != 0u;
   if (!gxm->ge_initialized || !vertices || !state || vertex_count == 0u ||
-      vertex_count > VITAMIPS_GE_MAX_LOWERED_VERTICES)
+      vertex_count > VITAMIPS_GE_MAX_LOWERED_VERTICES ||
+      (state->raster.texture_enabled && !transformed_2d))
     return -1;
   switch (primitive_type) {
   case VITAMIPS_GE_PRIMITIVE_POINTS:
@@ -448,18 +540,47 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
   if (!destination)
     return -1;
   memcpy(destination, vertices,
-         vertex_count * sizeof(VitaMipsGeVertexBasic2D));
+         vertex_count * sizeof(VitaMipsGeVertex));
+  if (state->raster.texture_enabled) {
+    if (vitamips_vita_gxm_ge_stage_texture(
+            gxm, &state->texture, texture_pixels, &texture) < 0)
+      return -1;
+    for (index = 0u; index < vertex_count; index++) {
+      destination[index].u /= (float)state->texture.width[0];
+      destination[index].v /= (float)state->texture.height[0];
+    }
+  }
   for (index = 0; index < vertex_count; index++)
     gxm->indices[index] = (uint16_t)index;
 
   if ((result = ge_begin_scene(gxm)) < 0)
     return result;
   ge_apply_raster(gxm, &state->raster, transformed_2d, 0, 0);
-  sceGxmSetVertexProgram(gxm->context, transformed_2d ?
-                         gxm->ge_vertex_program : gxm->ge_vertex_3d_program);
-  sceGxmSetFragmentProgram(gxm->context, transformed_2d ?
-                           gxm->ge_fragment_program :
-                           gxm->ge_fragment_3d_program);
+  sceGxmSetVertexProgram(
+      gxm->context, state->raster.texture_enabled ?
+          gxm->ge_texture_vertex_program :
+          (transformed_2d ? gxm->ge_vertex_program :
+                            gxm->ge_vertex_3d_program));
+  sceGxmSetFragmentProgram(
+      gxm->context, state->raster.texture_enabled ?
+          gxm->ge_texture_fragment_program :
+          (transformed_2d ? gxm->ge_fragment_program :
+                            gxm->ge_fragment_3d_program));
+  if (state->raster.texture_enabled) {
+    modulate = state->texture.function == 0u ? 1.0f : 0.0f;
+    texture_alpha = state->texture.component ? 1.0f : 0.0f;
+    if ((result = sceGxmReserveFragmentDefaultUniformBuffer(
+             gxm->context, &uniforms)) < 0 ||
+        (result = sceGxmSetUniformDataF(
+             uniforms, gxm->ge_texture_modulate_parameter,
+             0, 1, &modulate)) < 0 ||
+        (result = sceGxmSetUniformDataF(
+             uniforms, gxm->ge_texture_alpha_parameter,
+             0, 1, &texture_alpha)) < 0 ||
+        (result = sceGxmSetFragmentTexture(
+             gxm->context, gxm->ge_texture_sampler, &texture)) < 0)
+      return result;
+  }
   if (!transformed_2d && (result = ge_set_3d_matrices(gxm, state)) < 0)
     return result;
   sceGxmSetVertexStream(gxm->context, 0, destination);
@@ -476,7 +597,7 @@ int vitamips_vita_gxm_ge_clear(VitaMipsVitaGxm *gxm,
                                uint32_t vertex_count,
                                const VitaMipsGeRasterState *raster)
 {
-  VitaMipsGeVertexBasic2D *destination;
+  VitaMipsGeVertex *destination;
   uint32_t color;
   uint16_t x1;
   uint16_t y1;
@@ -506,11 +627,11 @@ int vitamips_vita_gxm_ge_clear(VitaMipsVitaGxm *gxm,
     if (vertices[index].y > y2)
       y2 = vertices[index].y;
   }
-  destination[0] = (VitaMipsGeVertexBasic2D){color, x1, y1, depth};
-  destination[1] = (VitaMipsGeVertexBasic2D){
-      color, (float)x1 + 2.0f * (float)(x2 - x1), y1, depth};
-  destination[2] = (VitaMipsGeVertexBasic2D){
-      color, x1, (float)y1 + 2.0f * (float)(y2 - y1), depth};
+  destination[0] = (VitaMipsGeVertex){color, x1, y1, depth, 0.0f, 0.0f};
+  destination[1] = (VitaMipsGeVertex){
+      color, (float)x1 + 2.0f * (float)(x2 - x1), y1, depth, 0.0f, 0.0f};
+  destination[2] = (VitaMipsGeVertex){
+      color, x1, (float)y1 + 2.0f * (float)(y2 - y1), depth, 0.0f, 0.0f};
   for (index = 0; index < 3u; index++)
     gxm->indices[index] = (uint16_t)index;
 

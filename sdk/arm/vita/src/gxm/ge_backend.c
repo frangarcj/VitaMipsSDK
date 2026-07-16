@@ -50,15 +50,16 @@ int vitamips_vita_ge_gxm_draw(void *context,
                               const VitaMipsGePrimitive *primitive)
 {
   VitaMipsVitaGeGxm *backend = context;
-  VitaMipsGeVertexBasic2D expanded[VITAMIPS_GE_MAX_PRIMITIVE_VERTICES];
-  VitaMipsGeVertexBasic2D projected[VITAMIPS_GE_MAX_PRIMITIVE_VERTICES];
-  VitaMipsGeVertexBasic2D lowered[VITAMIPS_GE_MAX_LOWERED_VERTICES];
+  VitaMipsGeVertex expanded[VITAMIPS_GE_MAX_PRIMITIVE_VERTICES];
+  VitaMipsGeVertex projected[VITAMIPS_GE_MAX_PRIMITIVE_VERTICES];
+  VitaMipsGeVertex lowered[VITAMIPS_GE_MAX_LOWERED_VERTICES];
   VitaMipsGeState draw_state;
-  const VitaMipsGeVertexBasic2D *lower_input;
+  const VitaMipsGeVertex *lower_input;
   const VitaMipsGeState *render_state;
   VitaMipsGeVertexLayout layout;
   uint8_t *vertices;
   const void *indices;
+  const void *texture_pixels;
   uint32_t index_format;
   uint32_t maximum_index;
   uint32_t lowered_type;
@@ -96,7 +97,18 @@ int vitamips_vita_ge_gxm_draw(void *context,
   }
   index_format = primitive->vertex_type & VITAMIPS_GE_VTYPE_INDEX_MASK;
   if (vitamips_ge_vertex_layout(primitive->vertex_type, &layout) < 0 ||
-      state->raster.texture_enabled || state->raster.lighting_enabled ||
+      state->raster.lighting_enabled ||
+      (state->raster.texture_enabled &&
+       (layout.texture_size == 0u || !layout.transformed_2d ||
+        state->texture.address[0] == 0u ||
+        state->texture.buffer_width[0] == 0u ||
+        state->texture.width[0] == 0u || state->texture.width[0] > 512u ||
+        state->texture.height[0] == 0u || state->texture.height[0] > 512u ||
+        state->texture.pixel_format != 3u ||
+        state->texture.max_mip_level != 0u || state->texture.swizzled ||
+        state->texture.min_filter > 1u || state->texture.mag_filter > 1u ||
+        state->texture.wrap_u > 1u || state->texture.wrap_v > 1u ||
+        (state->texture.function != 0u && state->texture.function != 3u))) ||
       (index_format != 0u && index_format != VITAMIPS_GE_VTYPE_INDEX_U8 &&
        index_format != VITAMIPS_GE_VTYPE_INDEX_U16) ||
       (index_format != 0u && primitive->index_address == 0u))
@@ -127,6 +139,20 @@ int vitamips_vita_ge_gxm_draw(void *context,
   if (!vertices)
     return -1;
   vitamips_vita_cache_invalidate(vertices, size);
+  texture_pixels = NULL;
+  if (state->raster.texture_enabled) {
+    uint32_t texture_size;
+    if (state->texture.buffer_width[0] >
+        UINT32_MAX / (4u * state->texture.height[0]))
+      return -1;
+    texture_size = state->texture.buffer_width[0] *
+                   state->texture.height[0] * 4u;
+    texture_pixels = vitamips_vita_map_mips(
+        backend->platform, state->texture.address[0], texture_size);
+    if (!texture_pixels)
+      return -1;
+    vitamips_vita_cache_invalidate((void *)texture_pixels, texture_size);
+  }
   for (index = 0; index < primitive->count; index++) {
     uint32_t value = indices ? read_index(indices, index_format, index) : index;
     if (vitamips_ge_vertex_decode(
@@ -160,7 +186,7 @@ int vitamips_vita_ge_gxm_draw(void *context,
     return -1;
   result = vitamips_vita_gxm_ge_draw(
       backend->gxm, lowered, lowered_count, render_vertex_type,
-      lowered_type, render_state);
+      lowered_type, render_state, texture_pixels);
   sceClibPrintf("[VitaMips] GE draw: count=%u/%u type=%u/%u project=%d "
                 "result=%d stage=%s\n", primitive->count, lowered_count,
                 primitive->type, lowered_type, projected_to_screen, result,

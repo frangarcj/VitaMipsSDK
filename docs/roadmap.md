@@ -604,6 +604,19 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
   - [ ] Añadir clipping homogéneo de points/lines/sprites que crucen los planos
         near/far o cambien el signo de W.
 - [ ] Fase 8.4 — texturas, swizzle, mipmaps y CLUT.
+  - [x] Revertir en `libpspgu.a` los registros emitidos por
+        `sceGuTexMode/Image/Filter/Wrap/Func/Scale/Offset`.
+  - [x] Persistir los ocho niveles de dirección/tamaño y el estado básico de
+        formato, función, filtro y wrap en el decoder portable.
+  - [x] Consumir UV U8/U16/F32 en el vértice canónico y conservarlas al bajar
+        sprites y primitivas de pantalla.
+  - [x] Implementar RGBA8888 lineal 2D, un mip, nearest/linear,
+        repeat/clamp y `MODULATE`/`REPLACE` mediante Cg/GXM.
+  - [x] Validar un sprite texturizado PSPSDK en Vita (`220` bytes, `55/49`
+        words, `sync=0`, captura exacta y sin timeout Kermit).
+  - [ ] Evitar la copia por draw con caché de texturas/dirty tracking medido.
+  - [ ] Añadir formatos directos 5650/5551/4444 y texturas 3D con matriz UV.
+  - [ ] Añadir swizzle, mipmaps, CLUT T4/T8/T16/T32 y formatos DXT.
 - [ ] Fase 8.5 — alpha/stencil/blend, fog, iluminación y shaders por estado.
 - [ ] Fase 8.6 — scheduler fiel: listas múltiples, `CALL/RET`, `SIGNAL`,
       callbacks, break/continue y actualización incremental del stall.
