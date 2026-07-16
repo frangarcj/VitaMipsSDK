@@ -13,11 +13,16 @@
 
 #define VITAMIPS_GE_VTYPE_COLOR_8888   (7u << 2)
 #define VITAMIPS_GE_VTYPE_VERTEX_F32   (3u << 7)
+#define VITAMIPS_GE_VTYPE_INDEX_U8     (1u << 11)
+#define VITAMIPS_GE_VTYPE_INDEX_U16    (2u << 11)
+#define VITAMIPS_GE_VTYPE_INDEX_MASK   (3u << 11)
 #define VITAMIPS_GE_VTYPE_TRANSFORM_2D (1u << 23)
 #define VITAMIPS_GE_VTYPE_CLEAR_2D     0x0080011cu
 #define VITAMIPS_GE_VTYPE_BASIC_2D \
   (VITAMIPS_GE_VTYPE_COLOR_8888 | VITAMIPS_GE_VTYPE_VERTEX_F32 | \
    VITAMIPS_GE_VTYPE_TRANSFORM_2D)
+#define VITAMIPS_GE_VTYPE_BASIC_3D \
+  (VITAMIPS_GE_VTYPE_COLOR_8888 | VITAMIPS_GE_VTYPE_VERTEX_F32)
 
 enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_NOP = 0x00,
@@ -38,6 +43,14 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_REGION2 = 0x16,
   VITAMIPS_GE_CMD_CULL_ENABLE = 0x1D,
   VITAMIPS_GE_CMD_DEPTH_TEST_ENABLE = 0x23,
+  VITAMIPS_GE_CMD_MODEL_MATRIX_NUMBER = 0x3A,
+  VITAMIPS_GE_CMD_MODEL_MATRIX_DATA = 0x3B,
+  VITAMIPS_GE_CMD_VIEW_MATRIX_NUMBER = 0x3C,
+  VITAMIPS_GE_CMD_VIEW_MATRIX_DATA = 0x3D,
+  VITAMIPS_GE_CMD_PROJECTION_MATRIX_NUMBER = 0x3E,
+  VITAMIPS_GE_CMD_PROJECTION_MATRIX_DATA = 0x3F,
+  VITAMIPS_GE_CMD_TEXTURE_MATRIX_NUMBER = 0x40,
+  VITAMIPS_GE_CMD_TEXTURE_MATRIX_DATA = 0x41,
   VITAMIPS_GE_CMD_VIEWPORT_X_SCALE = 0x42,
   VITAMIPS_GE_CMD_VIEWPORT_Y_SCALE = 0x43,
   VITAMIPS_GE_CMD_VIEWPORT_Z_SCALE = 0x44,
@@ -103,6 +116,11 @@ typedef struct VitaMipsGeRasterState {
 
 typedef struct VitaMipsGeState {
   uint32_t command[256];
+  /* PSP GE affine matrices contain four float3 columns; projection is 4x4. */
+  float model_matrix[12];
+  float view_matrix[12];
+  float projection_matrix[16];
+  float texture_matrix[12];
   uint32_t base;
   uint32_t offset;
   uint32_t vertex_address;
@@ -113,6 +131,7 @@ typedef struct VitaMipsGeState {
   uint32_t words_consumed;
   uint32_t primitive_count;
   VitaMipsGeRasterState raster;
+  uint8_t matrix_cursor[4];
   uint8_t saw_finish;
   uint8_t saw_end;
   uint8_t reserved[2];

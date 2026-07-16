@@ -27,10 +27,53 @@ static void decode_xy(uint32_t argument, uint16_t *x, uint16_t *y)
   *y = (uint16_t)((argument >> 10) & 0x3ffu);
 }
 
+static void affine_identity(float *matrix)
+{
+  memset(matrix, 0, 12u * sizeof(*matrix));
+  matrix[0] = matrix[4] = matrix[8] = 1.0f;
+}
+
+static void projection_identity(float *matrix)
+{
+  memset(matrix, 0, 16u * sizeof(*matrix));
+  matrix[0] = matrix[5] = matrix[10] = matrix[15] = 1.0f;
+}
+
+static void matrix_number(VitaMipsGeState *state, uint32_t mode,
+                          uint32_t argument)
+{
+  state->matrix_cursor[mode] = (uint8_t)(argument & 0x0fu);
+}
+
+static void matrix_data(VitaMipsGeState *state, uint32_t mode,
+                        uint32_t argument)
+{
+  float *matrix;
+  uint32_t limit;
+  uint32_t cursor = state->matrix_cursor[mode];
+
+  if (mode == 0u) {
+    matrix = state->projection_matrix;
+    limit = 16u;
+  } else {
+    matrix = mode == 1u ? state->view_matrix :
+             mode == 2u ? state->model_matrix : state->texture_matrix;
+    limit = 12u;
+  }
+  if (cursor < limit) {
+    matrix[cursor] = decode_float24(argument);
+    state->matrix_cursor[mode] = (uint8_t)(cursor + 1u);
+  }
+}
+
 void vitamips_ge_state_init(VitaMipsGeState *state)
 {
   if (state) {
     memset(state, 0, sizeof(*state));
+    affine_identity(state->model_matrix);
+    affine_identity(state->view_matrix);
+    projection_identity(state->projection_matrix);
+    affine_identity(state->texture_matrix);
     state->raster.viewport_x_scale = 240.0f;
     state->raster.viewport_y_scale = -136.0f;
     state->raster.viewport_z_scale = 32767.5f;
@@ -146,6 +189,30 @@ int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
       break;
     case VITAMIPS_GE_CMD_DEPTH_TEST_ENABLE:
       state->raster.depth_test_enabled = (uint8_t)(argument & 1u);
+      break;
+    case VITAMIPS_GE_CMD_MODEL_MATRIX_NUMBER:
+      matrix_number(state, 2u, argument);
+      break;
+    case VITAMIPS_GE_CMD_MODEL_MATRIX_DATA:
+      matrix_data(state, 2u, argument);
+      break;
+    case VITAMIPS_GE_CMD_VIEW_MATRIX_NUMBER:
+      matrix_number(state, 1u, argument);
+      break;
+    case VITAMIPS_GE_CMD_VIEW_MATRIX_DATA:
+      matrix_data(state, 1u, argument);
+      break;
+    case VITAMIPS_GE_CMD_PROJECTION_MATRIX_NUMBER:
+      matrix_number(state, 0u, argument);
+      break;
+    case VITAMIPS_GE_CMD_PROJECTION_MATRIX_DATA:
+      matrix_data(state, 0u, argument);
+      break;
+    case VITAMIPS_GE_CMD_TEXTURE_MATRIX_NUMBER:
+      matrix_number(state, 3u, argument);
+      break;
+    case VITAMIPS_GE_CMD_TEXTURE_MATRIX_DATA:
+      matrix_data(state, 3u, argument);
       break;
     case VITAMIPS_GE_CMD_DEPTH_FUNC:
       state->raster.depth_func = (uint8_t)(argument & 7u);

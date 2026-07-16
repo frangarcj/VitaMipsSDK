@@ -117,6 +117,19 @@ int main(void)
     0x1d000000u, 0x23000001u, 0xde000007u, 0xe7000000u,
     0x04030003u, 0x04030003u, 0x0f000000u, 0x0c000000u
   };
+  static const uint32_t matrix_list[] = {
+    0x3a000000u,
+    0x3b3f8000u, 0x3b000000u, 0x3b000000u,
+    0x3b000000u, 0x3b3f8000u, 0x3b000000u,
+    0x3b000000u, 0x3b000000u, 0x3b3f8000u,
+    0x3b400000u, 0x3bc00000u, 0x3b408000u,
+    0x3e000000u,
+    0x3f3f0000u, 0x3f000000u, 0x3f000000u, 0x3f000000u,
+    0x3f000000u, 0x3f3f0000u, 0x3f000000u, 0x3f000000u,
+    0x3f000000u, 0x3f000000u, 0x3f3f8000u, 0x3f000000u,
+    0x3f000000u, 0x3f000000u, 0x3f000000u, 0x3f3f8000u,
+    0x0f000000u, 0x0c000000u
+  };
   VitaMipsGeState state;
   VitaMipsArmGeService service;
   VitaMipsKermitRequest request;
@@ -198,6 +211,23 @@ int main(void)
         capture.raster_history[2].depth_test_enabled &&
         capture.raster_history[2].depth_func == 7u &&
         capture.raster_history[2].depth_write_enabled);
+
+  vitamips_ge_state_init(&state);
+  CHECK(vitamips_ge_decode(
+            &state, matrix_list,
+            (uint32_t)(sizeof(matrix_list) / sizeof(matrix_list[0])),
+            0, 0) == VITAMIPS_GE_DECODE_OK);
+  CHECK(state.model_matrix[0] == 1.0f &&
+        state.model_matrix[4] == 1.0f &&
+        state.model_matrix[8] == 1.0f);
+  CHECK(state.model_matrix[9] == 2.0f &&
+        state.model_matrix[10] == -2.0f &&
+        state.model_matrix[11] == 4.0f);
+  CHECK(state.projection_matrix[0] == 0.5f &&
+        state.projection_matrix[5] == 0.5f &&
+        state.projection_matrix[10] == 1.0f &&
+        state.projection_matrix[15] == 1.0f);
+  CHECK(state.matrix_cursor[2] == 12u && state.matrix_cursor[0] == 16u);
 
   state.raster.depth_func = 6u;
   state.saw_end = 1u;
