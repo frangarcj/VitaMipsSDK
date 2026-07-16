@@ -86,6 +86,12 @@ selección viven en `docs/scecompat-contracts.md`.
 - [ ] Interrupts: catalogar códigos de `Interrupt`/`WaitIntr` y ownership.
 - [ ] Shared32: catalogar locations conocidas y sus efectos laterales.
 - [ ] Power/peripherals y suspend: fijar semántica y lifecycle.
+- [ ] Implementar suspend/resume end-to-end antes de considerar estable el
+      runner: pausar producers y workers, drenar/cancelar Kermit, detener
+      audio y escenas GXM, liberar o reconstruir mappings/recursos Vita,
+      conservar o rehidratar estado MIPS/GE y reaplicar con ownership exacto
+      las regiones KU. Añadir ciclos repetidos de hardware y recovery ante
+      suspensión durante una request, una lista GE y un bloque de audio.
 - [ ] Audio, filesystem y cualquier servicio nuevo: completar su fila de
       auditoría antes de diseñar ABI propio.
 
