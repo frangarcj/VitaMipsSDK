@@ -654,7 +654,7 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         las entradas TLB heredadas de SceCompat; nunca asumir que están libres.
   - [ ] Separar el vector de IRQ actual de excepciones generales y registrar
         Cause, EPC, BadVAddr y EntryHi antes de permitir fallos/refills TLB.
-  - [ ] Definir y probar offline un mapa estático versionado, sin procesos,
+  - [x] Definir y probar offline un mapa estático versionado, sin procesos,
         swapping ni paginación bajo demanda.
   - [ ] Mantener CRT, pila, heap y MMIO de bootstrap en sus aliases directos
         KSEG0/KSEG1 hasta que el mapa nuevo haya superado hardware.
