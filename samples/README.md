@@ -24,8 +24,15 @@ state.
 `26-ku1-fault-probe` performs the single read that previously caused an
 exception storm. The fatal dispatcher now snapshots Cause/EPC/BadVAddr and
 halts MIPS, while ARM observes the commit word and tears SceCompat down early.
-The expected result is a diagnosed fault at `0x48040000`, not a successful
-read; no protection register or CDRAM byte is written.
+The expected result is one DBE (`ExcCode=7`, Cause `0x1c`) whose EPC is the
+load from `0x48040000`, not a successful read. Allegrex does not update
+BadVAddr for DBE; no protection register or CDRAM byte is written.
+
+`27-memory-alias-probe` reproduces Sony's `C -> F` transition for one 256 KiB
+CDRAM block, reads a seeded word through KU0 and KU1, then restores the word
+and the complete protection register. A one-load assembly guard gives the
+exception handler an explicit recovery EPC; even an unexpected DBE executes
+the same rollback before returning a failed probe instead of halting MIPS.
 
 
 `04-pspsdk-template` is the original PSPSDK `template/elf_template/main.c`.

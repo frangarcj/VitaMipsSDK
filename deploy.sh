@@ -29,7 +29,7 @@ if [ "$#" -gt 1 ]; then
   exit 2
 fi
 case "$SAMPLE" in
-  triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller|06-display-vblank|07-vita-native-display|08-msfs|09-kermit-basic|10-upstream-interrupt|11-wavegen|12-threadman|13-audiolib|14-audio-audible|15-gu-triangle|16-gum-indexed|17-gum-perspective|18-gu-primitives|19-gum-screen-primitives|20-gu-composite-layout|21-gu-texture|22-gu-texture-formats|23-gu-lena|24-gu-texture-extended|25-mmu-probe|26-ku1-fault-probe) ;;
+  triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller|06-display-vblank|07-vita-native-display|08-msfs|09-kermit-basic|10-upstream-interrupt|11-wavegen|12-threadman|13-audiolib|14-audio-audible|15-gu-triangle|16-gum-indexed|17-gum-perspective|18-gu-primitives|19-gum-screen-primitives|20-gu-composite-layout|21-gu-texture|22-gu-texture-formats|23-gu-lena|24-gu-texture-extended|25-mmu-probe|26-ku1-fault-probe|27-memory-alias-probe) ;;
   *)
     echo "Unknown sample '$SAMPLE'; pass a sample name, not a VPK path." >&2
     exit 2
@@ -218,7 +218,10 @@ case "$SAMPLE" in
     EXPECTED='\[MIPS\] no programmable TLB PASS'
     ;;
   26-ku1-fault-probe)
-    EXPECTED='\[VitaMips\] MIPS exception: count=1 code=[0-9]+ .*badvaddr=48040000'
+    EXPECTED='\[VitaMips\] MIPS exception: count=1 code=7 cause=0000001c epc=[0-9a-f]+ badvaddr=[0-9a-f]+'
+    ;;
+  27-memory-alias-probe)
+    EXPECTED='\[MIPS\] memory aliases and rollback PASS'
     ;;
   *)
     EXPECTED=

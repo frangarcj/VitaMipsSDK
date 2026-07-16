@@ -198,10 +198,18 @@ void mips_interrupt_dispatch(void)
   }
 }
 
-void mips_exception_dispatch(uint32_t cause, uint32_t epc,
-                             uint32_t bad_vaddr, uint32_t status)
+extern uint32_t vitamips_mmu_recover_exception(uint32_t cause, uint32_t epc,
+                                               uint32_t bad_vaddr,
+                                               uint32_t status);
+
+uint32_t mips_exception_dispatch(uint32_t cause, uint32_t epc,
+                                 uint32_t bad_vaddr, uint32_t status)
 {
   uint32_t count = g_shared->exception_count;
+  uint32_t resume_epc = vitamips_mmu_recover_exception(
+      cause, epc, bad_vaddr, status);
+  if (resume_epc != 0u)
+    return resume_epc;
   if (count == 0u) {
     g_shared->exception_cause = cause;
     g_shared->exception_epc = epc;
@@ -213,6 +221,7 @@ void mips_exception_dispatch(uint32_t cause, uint32_t epc,
   }
   g_shared->exception_count = count + 1u;
   __asm__ volatile ("sync" ::: "memory");
+  return 0u;
 }
 
 static void init_compat_interrupts(void)

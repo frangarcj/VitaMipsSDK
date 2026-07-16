@@ -41,9 +41,18 @@ Esto explica las pruebas anteriores:
   212 palabras antiguas y cero primitivas, por lo que la ventana CDRAM KU0/KU1
   no está habilitada con la configuración bare-metal heredada.
 
-La próxima investigación no es una TLB: es revertir la protección/apertura que
-Sony aplica a las ventanas KU de CDRAM y sondear sus aliases sin alterar los
-registros. `publish_list()` se conserva hasta demostrar esa ruta.
+La investigación no es una TLB: es la protección/apertura que Sony aplica a
+las ventanas KU de CDRAM. El PRX real ya permite fijar la transición correcta:
+`sysmem.elf` exporta el NID `0x83B5226D` en `0xABE0` y modifica exactamente un
+nibble por bloque de 256 KiB. `kermit_power.elf` usa `F` al completar
+`scePowerVolatileMemLock`, `0` en `scePowerVolatileMemUnlock`, y
+`loadexec_01g.elf` vuelve a poner `C` sobre `0x88400000..0x887fffff`.
+
+Por tanto, para VitaMips, `C` es el estado Sony ordinario que deja utilizables
+K0/K1 pero no KU0/KU1; `F` es el estado Sony que expone también la ventana de
+usuario. El sample transaccional usa esa transición, no valores descubiertos
+por fuerza bruta. `publish_list()` se conserva hasta demostrar en hardware
+que KU0 y KU1 ven el mismo dato y que el registro vuelve byte por byte a `C`.
 
 ## Consecuencias para un emulador PSX
 
@@ -68,10 +77,11 @@ sin medir primero el coste y la granularidad real bajo SceCompat.
 1. `25-mmu-probe` registra CP0 Config y los controles de protección en solo
    lectura, y el build rechaza cualquier instrucción TLB.
 2. Separar excepciones generales del ISR y capturar Cause/EPC/BadVAddr.
-3. Sólo entonces repetir una lectura KU controlada, sin tocar protección.
-4. Revertir el código Sony que configura `0xbc000000..48` y la apertura CDRAM.
-5. Sólo si se entiende cada bit, probar una modificación opt-in con snapshot y
-   rollback completo.
+3. Repetir una lectura KU controlada, sin tocar protección, y clasificar el
+   fallo real.
+4. Revertir el código Sony que configura `0xbc000000..48` y sus consumidores.
+5. Probar `C -> F -> C` sobre un único bloque con snapshot, restauración del
+   dato y un guard de excepción que también ejecuta el rollback.
 6. Mover el arena GU a KU0 y retirar `publish_list()` únicamente si la regresión
    de framebuffer conserva píxeles, SHA-256 y telemetría.
 
@@ -100,8 +110,35 @@ Los 32 nibbles de protección corresponden a 32 bloques de 256 KiB, exactamente
 los 8 MiB de la ventana CDRAM. Falta revertir qué permisos codifica `C` para
 KU0/KU1 bajo SceCompat; no se deducirá cambiándolo a prueba y error.
 
-Un segundo sample guardó correctamente la línea por K1, pero la primera lectura
-KU1 de `0x48040000` disparó una excepción que el vector actual confundió con
-IRQ (`stage=40`, contador superior a diez millones). No se escribió ningún
-registro de protección. El sample se retiró para impedir despliegues
-accidentales y no se repetirá hasta disponer de telemetría de excepción general.
+El nuevo dispatcher separó y diagnosticó la misma lectura KU1 sin tocar
+protección:
+
+```text
+MIPS exception: count=1 code=7 cause=0000001c
+epc=88610920 badvaddr=1a01e120 status=6010ff02
+```
+
+`ExcCode=7` es DBE (Data Bus Error), no una excepción de traducción. El EPC
+apunta exactamente al `lw 0x48040000`; `BadVAddr` conserva un valor antiguo y
+no es significativo para DBE. El contador quedó en uno, `irq=0`, y ARM detuvo
+SceCompat de inmediato: la tormenta anterior era exclusivamente el error del
+vector que trataba toda excepción como IRQ.
+
+### Evidencia de reversing Sony
+
+- `sysmem.elf` publica `sceKernelSetDdrMemoryProtection` (`0x83B5226D`) en
+  `0xABE0`; su bucle RMW de `0xAC4C..0xACA4` coincide con la forma de uOFW.
+- `loadexec_01g.elf:0x2DC8..0x2DD4` llama con
+  `(0x88400000, 0x00400000, 0xC)`.
+- `kermit_power.elf:0xD80` y `0xEA4`, dentro de Lock/TryLock, llaman con `F`;
+  `0xF84`, dentro de Unlock, llama con `0`; el cierre del módulo en `0x27B4`
+  vuelve a usar `F` cuando procede.
+- En todo el conjunto de 142 PRX/ELF extraídos sólo esos dos módulos importan
+  el NID. Esto acota la semántica a RAM volátil/apertura, no a una MMU oculta.
+
+`27-memory-alias-probe` implementa la siguiente validación. Guarda el word por
+K1, abre sólo el bloque físico `0x08040000` de `C` a `F`, lee por KU0 y KU1 y
+restaura primero el dato y después el registro completo. Una carga ensamblador
+de una sola instrucción tiene una dirección de recuperación explícita: si un
+alias aún genera DBE, el handler restaura ambos valores antes de `eret` y el
+sample informa del fallo sin convertirlo en excepción fatal.

@@ -79,6 +79,11 @@ mips_general_exception:
   mfc0 $a3, $12
   jal mips_exception_dispatch
   nop
+  beqz $v0, 1f
+  nop
+  sw $v0, 80($sp)
+  b mips_exception_restore
+  nop
 1:
   mtic $zero, $0
   sync
@@ -86,4 +91,55 @@ mips_general_exception:
   .word 0x70000000
   b 1b
   nop
+
+mips_exception_restore:
+  lw $t0,  80($sp)
+  mtc0 $t0, $14
+  lw $t0,  72($sp)
+  mthi $t0
+  lw $t0,  76($sp)
+  mtlo $t0
+  lw $at,   0($sp)
+  lw $v0,   4($sp)
+  lw $v1,   8($sp)
+  lw $a0,  12($sp)
+  lw $a1,  16($sp)
+  lw $a2,  20($sp)
+  lw $a3,  24($sp)
+  lw $t0,  28($sp)
+  lw $t1,  32($sp)
+  lw $t2,  36($sp)
+  lw $t3,  40($sp)
+  lw $t4,  44($sp)
+  lw $t5,  48($sp)
+  lw $t6,  52($sp)
+  lw $t7,  56($sp)
+  lw $t8,  60($sp)
+  lw $t9,  64($sp)
+  lw $ra,  68($sp)
+  lw $k0,  84($sp)
+  addiu $sp, $sp, 128
+  sync
+  mtic $k0, $0
+  nop
+  nop
+  eret
+  nop
   .end mips_interrupt_entry
+
+  # One-instruction guarded read used only by the transactional memory probe.
+  # The exception dispatcher restores the protection word and resumes at the
+  # exported fault label, which returns -1 to the unchanged C call frame.
+  .global vitamips_guarded_load_u32
+  .global vitamips_guarded_load_fault
+  .ent vitamips_guarded_load_u32
+vitamips_guarded_load_u32:
+  lw $v0, 0($a0)
+  nop
+  sw $v0, 0($a1)
+  jr $ra
+  move $v0, $zero
+vitamips_guarded_load_fault:
+  jr $ra
+  addiu $v0, $zero, -1
+  .end vitamips_guarded_load_u32

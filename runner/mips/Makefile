@@ -103,6 +103,8 @@ else ifeq ($(SAMPLE),25-mmu-probe)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/25-mmu-probe/main.c
 else ifeq ($(SAMPLE),26-ku1-fault-probe)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/26-ku1-fault-probe/main.c
+else ifeq ($(SAMPLE),27-memory-alias-probe)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/27-memory-alias-probe/main.c
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else
@@ -188,7 +190,20 @@ check-exception-codegen: payload.elf
 	@$(PSP_OBJDUMP) -dr $< | \
 		sed -n '/<mips_general_exception>:/,/^$$/p' | \
 		grep -q '70000000'
-	@echo "ok: IRQ and fatal Allegrex exception paths remain separated"
+	@$(PSP_OBJDUMP) -dr $< | \
+		sed -n '/<mips_general_exception>:/,/^$$/p' | \
+		grep -q 'b.*<mips_exception_restore>'
+	@$(PSP_OBJDUMP) -dr $< | \
+		sed -n '/<mips_exception_restore>:/,/^$$/p' | grep -q 'eret'
+	@if $(PSP_NM) $< | grep -q 'vitamips_guarded_load_u32'; then \
+		$(PSP_OBJDUMP) -dr $< | \
+			sed -n '/<vitamips_guarded_load_u32>:/,/^$$/p' | \
+			grep -q 'lw.*0(a0)' || exit 1; \
+		$(PSP_OBJDUMP) -dr $< | \
+			sed -n '/<vitamips_guarded_load_fault>:/,/^$$/p' | \
+			grep -q 'li.*v0,-1' || exit 1; \
+	fi
+	@echo "ok: IRQ, guarded recovery and fatal exception paths remain separated"
 
 # The hardware accepts the Sony-shaped out-of-line BC300050 edge and rejected
 # an otherwise equivalent generation after GCC inlined it.  Check the linked
