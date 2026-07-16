@@ -7,7 +7,8 @@ TARGET := $(BUILD_DIR)/libvitamips_mips.a
 PSPCOMPAT_TARGET := $(BUILD_DIR)/libvitamips_pspcompat.a
 OBJS := $(BUILD_DIR)/runtime.o $(BUILD_DIR)/interrupt.o \
         $(BUILD_DIR)/crt0.o $(BUILD_DIR)/libcglue.o $(BUILD_DIR)/time.o \
-        $(BUILD_DIR)/timer.o $(BUILD_DIR)/mmu.o $(BUILD_DIR)/module.o \
+        $(BUILD_DIR)/timer.o $(BUILD_DIR)/mmu.o $(BUILD_DIR)/cdram.o \
+        $(BUILD_DIR)/module.o \
         $(BUILD_DIR)/msfs.o
 OBJS += $(BUILD_DIR)/audio.o
 PSPCOMPAT_OBJS := $(BUILD_DIR)/pspcompat_debug.o \
@@ -49,7 +50,8 @@ $(BUILD_DIR)/interrupt.o: src/interrupt.S
 	@mkdir -p $(BUILD_DIR)
 	$(MIPS_CC) $(ASFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/crt0.o: crt/crt0.c include/vitamips/mips/runtime.h
+$(BUILD_DIR)/crt0.o: crt/crt0.c include/vitamips/mips/runtime.h \
+                     include/vitamips/mips/cdram.h
 	@mkdir -p $(BUILD_DIR)
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
 
@@ -67,6 +69,10 @@ $(BUILD_DIR)/timer.o: src/timer.c include/vitamips/mips/timer.h
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/mmu.o: src/mmu.c include/vitamips/mips/mmu.h
+	@mkdir -p $(BUILD_DIR)
+	$(MIPS_CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/cdram.o: src/cdram.c include/vitamips/mips/cdram.h
 	@mkdir -p $(BUILD_DIR)
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
 

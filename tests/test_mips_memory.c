@@ -28,6 +28,17 @@ int main(void)
   CHECK(vitamips_memory_protection_replace(0xffffffffu, 9u, 0xcu) ==
         0xffffffcfu);
   CHECK(vitamips_memory_protection_replace(0u, 31u, 0xfu) == 0xf0000000u);
+  CHECK(vitamips_cdram_physical_range_valid(0x08040000u, 0x00080000u));
+  CHECK(vitamips_cdram_physical_range_valid(0x087ffffcu, 4u));
+  CHECK(!vitamips_cdram_physical_range_valid(0x08000000u, 0u));
+  CHECK(!vitamips_cdram_physical_range_valid(0x087fffffu, 2u));
+  CHECK(!vitamips_cdram_physical_range_valid(0xffffffffu, 1u));
+  CHECK(vitamips_cdram_physical_range_block_mask(
+        0x08040000u, 0x00080000u) ==
+        0x00000006u);
+  CHECK(vitamips_cdram_physical_range_block_mask(
+        0x08000000u, 0x00800000u) ==
+        0xffffffffu);
 
   printf("mips memory: %u checks, %u failures\n", checks, failures);
   return failures != 0u;

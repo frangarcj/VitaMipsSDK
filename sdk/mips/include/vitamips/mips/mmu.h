@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+#include <vitamips/mips/cdram.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -17,12 +19,6 @@ typedef struct VitaMipsCp0Snapshot {
   uint32_t memory_size_control;
 } VitaMipsCp0Snapshot;
 
-#define VITAMIPS_CDRAM_PHYSICAL_BASE 0x08000000u
-#define VITAMIPS_CDRAM_SIZE 0x00800000u
-#define VITAMIPS_MEMORY_PROTECTION_BLOCK_SIZE 0x00040000u
-#define VITAMIPS_MEMORY_PROTECTION_KERNEL 0xcu
-#define VITAMIPS_MEMORY_PROTECTION_USER 0xfu
-
 typedef struct VitaMipsMemoryAliasProbe {
   uint32_t physical_address;
   uint32_t protection_before;
@@ -36,25 +32,6 @@ typedef struct VitaMipsMemoryAliasProbe {
   uint32_t fault_bad_vaddr;
   uint32_t fault_status;
 } VitaMipsMemoryAliasProbe;
-
-static inline int vitamips_memory_protection_address_valid(uint32_t address)
-{
-  return address >= VITAMIPS_CDRAM_PHYSICAL_BASE &&
-         address < VITAMIPS_CDRAM_PHYSICAL_BASE + VITAMIPS_CDRAM_SIZE;
-}
-
-static inline uint32_t vitamips_memory_protection_block(uint32_t address)
-{
-  return (address - VITAMIPS_CDRAM_PHYSICAL_BASE) /
-         VITAMIPS_MEMORY_PROTECTION_BLOCK_SIZE;
-}
-
-static inline uint32_t vitamips_memory_protection_replace(
-    uint32_t word, uint32_t block, uint32_t protection)
-{
-  uint32_t shift = (block & 7u) * 4u;
-  return (word & ~(0xfu << shift)) | ((protection & 0xfu) << shift);
-}
 
 /*
  * Read CP0 and the coarse Allegrex memory-protection registers. Allegrex

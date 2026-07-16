@@ -109,6 +109,10 @@ appear.
 
 The current libc surface and its IRQ restrictions are documented in
 [`docs/libc.md`](docs/libc.md).
+MIPS services that need PSPSDK-style KU0/KU1 pointers can acquire explicit
+CDRAM ranges with `vitamips_cdram_user_region_acquire()` from
+`<vitamips/mips/cdram.h>`. Protection is reference counted per 256 KiB block
+and restored on last release; cache ownership remains explicit.
 The implemented PSPSDK surface and adaptations are listed in
 [`docs/pspcompat.md`](docs/pspcompat.md).
 Architecture and ownership rules are in

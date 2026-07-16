@@ -10,7 +10,7 @@ PSP_READELF ?= psp-readelf
 
 .PHONY: check-payload check-runtime-codegen check-threadman-codegen \
 	check-cache-codegen check-kermit-codegen check-mmu-probe-codegen \
-	check-exception-codegen
+	check-exception-codegen check-cdram-codegen
 
 ifeq ($(SAMPLE),01-hello-libc)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/01-hello-libc/main.c
@@ -105,6 +105,8 @@ else ifeq ($(SAMPLE),26-ku1-fault-probe)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/26-ku1-fault-probe/main.c
 else ifeq ($(SAMPLE),27-memory-alias-probe)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/27-memory-alias-probe/main.c
+else ifeq ($(SAMPLE),28-cdram-region-lifecycle)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/28-cdram-region-lifecycle/main.c
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else
@@ -132,7 +134,7 @@ main.o: $(SAMPLE_SOURCE) $(SAMPLE_GENERATED)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 check-payload: payload.elf check-runtime-codegen check-threadman-codegen \
-	check-cache-codegen check-exception-codegen
+	check-cache-codegen check-exception-codegen check-cdram-codegen
 	@if $(PSP_NM) -u $< | grep -q .; then \
 		$(PSP_NM) -u $< >&2; exit 1; \
 	fi
@@ -204,6 +206,21 @@ check-exception-codegen: payload.elf
 			grep -q 'li.*v0,-1' || exit 1; \
 	fi
 	@echo "ok: IRQ, guarded recovery and fatal exception paths remain separated"
+
+check-cdram-codegen: payload.elf
+	@$(PSP_OBJDUMP) -dr $< | \
+		sed -n '/<vitamips_cdram_user_region_acquire>:/,/^$$/p' | \
+		grep -q 'mfic'
+	@$(PSP_OBJDUMP) -dr $< | \
+		sed -n '/<vitamips_cdram_user_region_acquire>:/,/^$$/p' | \
+		grep -q 'mtic.*zero'
+	@$(PSP_OBJDUMP) -dr $< | \
+		sed -n '/<vitamips_cdram_user_region_acquire>:/,/^$$/p' | \
+		grep -q 'li.*a1,15'
+	@$(PSP_OBJDUMP) -dr $< | \
+		sed -n '/<vitamips_mips_exit>:/,/^$$/p' | \
+		grep -q 'jal.*<vitamips_cdram_user_region_release_all>'
+	@echo "ok: reference-counted CDRAM protection and CRT rollback retained"
 
 # The hardware accepts the Sony-shaped out-of-line BC300050 edge and rejected
 # an otherwise equivalent generation after GCC inlined it.  Check the linked

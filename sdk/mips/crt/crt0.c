@@ -2,6 +2,7 @@
 
 #include <vitamips/mips/runtime.h>
 #include <vitamips/mips/module.h>
+#include <vitamips/mips/cdram.h>
 
 extern uint8_t __bss_start[];
 extern uint8_t __bss_end[];
@@ -34,6 +35,7 @@ void vitamips_mips_exit(int status)
     g_exiting = 1;
     run_reverse(__fini_array_start, __fini_array_end);
     vitamips_mips_stop_linked_modules();
+    vitamips_cdram_user_region_release_all();
   }
   _exit(status);
 }

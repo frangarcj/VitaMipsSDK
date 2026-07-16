@@ -132,6 +132,14 @@ obvious. General PSP compatibility must not extrapolate this result to memory
 outside the VitaMips linker range; such pointers require a proven ARM mapping
 or bounded staging.
 
+KU0/KU1 visibility is managed independently from allocation. MIPS services
+acquire explicit physical CDRAM ranges through the reference-counted region
+manager; protection ownership has 256 KiB granularity because that is the
+hardware contract. Overlapping services share block references, restore the
+inherited nibble on last release and retain an automatic CRT rollback. The
+manager does not publish caches: buffer ownership and coherence remain part of
+each service protocol.
+
 ## Lifecycle order
 
 MIPS bootstrap configures PCBC, completes the special request, then initializes

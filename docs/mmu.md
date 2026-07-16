@@ -107,8 +107,8 @@ no programmable TLB PASS
 ```
 
 Los 32 nibbles de protección corresponden a 32 bloques de 256 KiB, exactamente
-los 8 MiB de la ventana CDRAM. Falta revertir qué permisos codifica `C` para
-KU0/KU1 bajo SceCompat; no se deducirá cambiándolo a prueba y error.
+los 8 MiB de la ventana CDRAM. El reversing posterior de Power y loadexec fijó
+la transición Sony `C -> F -> C`, validada después en hardware.
 
 El nuevo dispatcher separó y diagnosticó la misma lectura KU1 sin tocar
 protección:
@@ -142,3 +142,44 @@ restaura primero el dato y después el registro completo. Una carga ensamblador
 de una sola instrucción tiene una dirección de recuperación explícita: si un
 alias aún genera DBE, el handler restaura ambos valores antes de `eret` y el
 sample informa del fallo sin convertirlo en excepción fatal.
+
+En Vita produjo exactamente:
+
+```text
+protect before=cccccccc open=ccccccfc after=cccccccc
+seed=5e494d55 ku0=5e494d55 ku1=5e494d55
+memory aliases and rollback PASS
+```
+
+## Política de regiones KU
+
+La API `vitamips_cdram_user_region_acquire()` abre exclusivamente los bloques
+de 256 KiB tocados por un rango físico y devuelve sus punteros KU0/KU1. Cada
+adquisición obtiene un token de un registro de ocho slots; las referencias se
+cuentan por bloque, de modo que servicios parcialmente solapados no se cierran
+la memoria entre sí.
+
+El primer propietario guarda el nibble heredado, los siguientes reutilizan el
+estado `F`, y el último `release` restaura exactamente el valor guardado. Los
+RMW se ejecutan con interrupciones suspendidas. El CRT llama además a
+`vitamips_cdram_user_region_release_all()` después de destructores y
+`module_stop` como red de seguridad; no sustituye el release normal del
+servicio.
+
+La apertura sólo cambia visibilidad de segmentos. No limpia ni publica caché:
+el productor sigue teniendo que usar KU1, o ejecutar el writeback/invalidate
+adecuado antes de ceder ownership. Tampoco se abren automáticamente el payload,
+la pila o todo el heap.
+
+### Evidencia Vita de ownership 2026-07-16
+
+`28-cdram-region-lifecycle` adquirió los bloques 1-2 y después otra región
+sobre el bloque 2. El registro evolucionó así:
+
+```text
+CCCCCCCC -> CCCCCFFC -> CCCCCFFC -> CCCCCFCC -> CCCCCCCC
+```
+
+El bloque solapado permaneció en `F` tras liberar al primer propietario y se
+restauró a `C` sólo con el segundo. Los aliases devueltos fueron `08040000` y
+`48040000`; el sample terminó `PASS` sin excepción ni tráfico Kermit.

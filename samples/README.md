@@ -34,6 +34,12 @@ and the complete protection register. A one-load assembly guard gives the
 exception handler an explicit recovery EPC; even an unexpected DBE executes
 the same rollback before returning a failed probe instead of halting MIPS.
 
+`28-cdram-region-lifecycle` validates the production ownership layer rather
+than another raw register probe. Two handles overlap on one protection block;
+releasing the outer region restores its private block while retaining `F` for
+the shared block, and the last release restores the complete initial word.
+The CRT also links a release-all fallback for leaked application ownership.
+
 
 `04-pspsdk-template` is the original PSPSDK `template/elf_template/main.c`.
 It uses the real PSPSDK headers unchanged and links its debug symbols from
