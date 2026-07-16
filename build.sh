@@ -8,7 +8,7 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 SAMPLE=${VITAMIPS_SAMPLE:-triangle}
 MSFS_TRUSTED=${VITAMIPS_MSFS_TRUSTED:-0}
 case "$SAMPLE" in
-  triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller|06-display-vblank|07-vita-native-display|08-msfs|09-kermit-basic|10-upstream-interrupt|11-wavegen|12-threadman|13-audiolib|14-audio-audible|15-gu-triangle|16-gum-indexed|17-gum-perspective|18-gu-primitives|19-gum-screen-primitives|20-gu-composite-layout|21-gu-texture|22-gu-texture-formats) ;;
+  triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller|06-display-vblank|07-vita-native-display|08-msfs|09-kermit-basic|10-upstream-interrupt|11-wavegen|12-threadman|13-audiolib|14-audio-audible|15-gu-triangle|16-gum-indexed|17-gum-perspective|18-gu-primitives|19-gum-screen-primitives|20-gu-composite-layout|21-gu-texture|22-gu-texture-formats|23-gu-lena) ;;
   *) echo "Unknown VITAMIPS_SAMPLE=$SAMPLE" >&2; exit 2 ;;
 esac
 case "$MSFS_TRUSTED" in
@@ -65,6 +65,7 @@ case "$SAMPLE" in
   20-gu-composite-layout) NAME=VitaMips-gu-composite-layout ;;
   21-gu-texture) NAME=VitaMips-gu-texture ;;
   22-gu-texture-formats) NAME=VitaMips-gu-texture-formats ;;
+  23-gu-lena) NAME=VitaMips-gu-lena ;;
 esac
 cp "$ROOT/build/vita/VitaMips.vpk" "$ROOT/dist/$NAME.vpk"
 shasum -a 256 "$ROOT/dist/$NAME.vpk" > "$ROOT/dist/$NAME.vpk.sha256"

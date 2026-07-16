@@ -269,8 +269,8 @@ GXM-mapped arena for the lifetime of a list. This is coherent and permits
 multiple image changes without overwriting in-flight draws, but it is a
 bring-up path, not the final performance design. A measured cache keyed by
 PSP address, dimensions, format and texture-cache invalidation must replace
-the copy-per-draw path. Swizzle, mipmaps, CLUT/indexed formats, direct 16-bit
-formats, DXT and 3D texture matrices remain rejected.
+the copy-per-draw path. Swizzle, mipmaps, T16/T32, DXT and 3D texture matrices
+remain rejected.
 
 `21-gu-texture` uses the unmodified PSPSDK GU functions to draw an 8x8
 RGBA8888 four-quadrant image as a two-vertex sprite. The 2026-07-16 Vita run
@@ -287,6 +287,44 @@ The verifier checks the untouched background, both sprite boundaries and
 exact red, green, blue and yellow texels. It therefore catches missing UV
 propagation, channel swaps, wrong address reconstruction and a shader that
 merely returns vertex color.
+
+## Direct 16-bit, CLUT and Lena
+
+Reverse of PSPSDK `sceGuClutLoad` identifies `CBP 0xb0`, `CBPH 0xb1` and
+`CLOAD 0xc4`; `sceGuClutMode` emits `CMODE 0xc5` as format, shift, mask and
+CSA. The resulting index is `((texel >> shift) & mask) | (csa << 4)`, with
+the low nibble first for T4. The portable decoder persists this contract and
+the Vita backend accepts direct 5650/5551/4444 plus T4/T8 palettes in all four
+PSP CLUT color formats.
+
+Correctness currently wins over a speculative native-format fast path. Both
+direct 16-bit pixels and indexed results are expanded into canonical RGBA8888
+inside the per-list staging arena. The first direct GXM mapping swapped 5650
+red/blue and interpreted the 5551/4444 channel order differently; the hardware
+regression caught it. `22-gu-texture-formats` now checks 20 exact quadrant
+colors. Its accepted capture SHA-256 is
+`6ff5e4daabaa05e2bf7655f77f4044421e6c6259dc0f461dd050df7604d08312`.
+
+```sh
+VERIFY=./verify-texture-formats-frame.sh \
+  ./capture-frame.sh ge-gu-texture-formats.ppm
+```
+
+`23-gu-lena` consumes the original 128x128 type-2 TIM in SuperPSX rather than
+a duplicate asset. `tools/extract_lena_tim.py` validates the TIM at build time
+and emits a private header under `build/generated`; MIPS then points
+`sceGuTexImage(GU_PSM_5551)` at the image block. On Vita the list is `260`
+bytes, `65` words (`51` consumed), clear plus one sprite, `sync=0` and no
+Kermit timeout. Capture SHA-256:
+`8495795c1fcc1af4af7c4c8e3d3d8865a9e99605d169e11595ca6882b1542bcf`.
+
+```sh
+VERIFY=./verify-lena-frame.sh ./capture-frame.sh ge-gu-lena.ppm
+```
+
+The verifier fixes both image boundaries and representative hat, face,
+feather, mirror and lower-image pixels, so it detects stride, orientation,
+format and filtering regressions.
 
 ## Primitive topology hardware regression
 

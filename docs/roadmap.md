@@ -614,9 +614,16 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         repeat/clamp y `MODULATE`/`REPLACE` mediante Cg/GXM.
   - [x] Validar un sprite texturizado PSPSDK en Vita (`220` bytes, `55/49`
         words, `sync=0`, captura exacta y sin timeout Kermit).
+  - [x] Revertir `sceGuClutMode/Load`, persistir CBP/CBPH/CLOAD/CMODE y
+        reproducir shift, mask, CSA y orden de nibbles de PSPSDK.
+  - [x] Añadir formatos directos 5650/5551/4444 y CLUT T4/T8, normalizados a
+        RGBA8888 canónico; validar 20 colores exactos en Vita (`628` bytes,
+        `157/111` words, `sync=0`, sin timeout).
+  - [x] Renderizar el TIM 5551 de Lena procedente de SuperPSX mediante GU real
+        (`260` bytes, `65/51` words, `sync=0`) y fijar captura por píxeles.
   - [ ] Evitar la copia por draw con caché de texturas/dirty tracking medido.
-  - [ ] Añadir formatos directos 5650/5551/4444 y texturas 3D con matriz UV.
-  - [ ] Añadir swizzle, mipmaps, CLUT T4/T8/T16/T32 y formatos DXT.
+  - [ ] Añadir texturas 3D con matriz UV.
+  - [ ] Añadir swizzle, mipmaps, CLUT T16/T32 y formatos DXT.
 - [ ] Fase 8.5 — alpha/stencil/blend, fog, iluminación y shaders por estado.
 - [ ] Fase 8.6 — scheduler fiel: listas múltiples, `CALL/RET`, `SIGNAL`,
       callbacks, break/continue y actualización incremental del stall.

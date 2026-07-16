@@ -86,6 +86,14 @@ else ifeq ($(SAMPLE),22-gu-texture-formats)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/22-gu-texture-formats/main.c
 PSPCOMPAT_LIBS = -lvitamips_pspcompat
 SAMPLE_LIBS = -lpspgu
+else ifeq ($(SAMPLE),23-gu-lena)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/23-gu-lena/main.c
+PSPCOMPAT_LIBS = -lvitamips_pspcompat
+SAMPLE_LIBS = -lpspgu
+LENA_SOURCE ?= $(SDK_ROOT)/../../ps2/superpsx/tests/gpu/benchmark/lena.h
+LENA_GENERATED = $(SDK_ROOT)/build/generated/23-gu-lena/vitamips_lena_tim.h
+SAMPLE_GENERATED = $(LENA_GENERATED)
+SAMPLE_DEFINES = -I$(dir $(LENA_GENERATED))
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else
@@ -104,7 +112,12 @@ LDFLAGS = -nostdlib -Wl,--gc-sections \
 start.o: $(SDK_ROOT)/sdk/mips/crt/start.S
 	$(CC) $(ASFLAGS) -c $< -o $@
 
-main.o: $(SAMPLE_SOURCE)
+ifeq ($(SAMPLE),23-gu-lena)
+$(LENA_GENERATED): $(LENA_SOURCE) $(SDK_ROOT)/tools/extract_lena_tim.py
+	python3 $(SDK_ROOT)/tools/extract_lena_tim.py $< $@
+endif
+
+main.o: $(SAMPLE_SOURCE) $(SAMPLE_GENERATED)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 check-payload: payload.elf check-runtime-codegen check-threadman-codegen
