@@ -117,6 +117,11 @@ int main(void)
     0x1d000000u, 0x23000001u, 0xde000007u, 0xe7000000u,
     0x04030003u, 0x04030003u, 0x0f000000u, 0x0c000000u
   };
+  static const uint32_t stage_sequence[] = {
+    0x1280019cu, 0x1e000001u, 0x17000001u, 0x04030003u,
+    0x1e000000u, 0x17000000u, 0x04030003u,
+    0x0f000000u, 0x0c000000u
+  };
   static const uint32_t matrix_list[] = {
     0x3a000000u,
     0x3b3f8000u, 0x3b000000u, 0x3b000000u,
@@ -211,6 +216,18 @@ int main(void)
         capture.raster_history[2].depth_test_enabled &&
         capture.raster_history[2].depth_func == 7u &&
         capture.raster_history[2].depth_write_enabled);
+
+  memset(&capture, 0, sizeof(capture));
+  vitamips_ge_state_init(&state);
+  CHECK(vitamips_ge_decode(
+            &state, stage_sequence,
+            (uint32_t)(sizeof(stage_sequence) / sizeof(stage_sequence[0])),
+            capture_draw, &capture) == VITAMIPS_GE_DECODE_OK);
+  CHECK(capture.calls == 2u &&
+        capture.raster_history[0].texture_enabled &&
+        capture.raster_history[0].lighting_enabled &&
+        !capture.raster_history[1].texture_enabled &&
+        !capture.raster_history[1].lighting_enabled);
 
   vitamips_ge_state_init(&state);
   CHECK(vitamips_ge_decode(

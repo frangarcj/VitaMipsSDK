@@ -10,13 +10,15 @@ static uint32_t align_up(uint32_t value, uint32_t alignment)
 int vitamips_ge_vertex_layout(uint32_t vertex_type,
                               VitaMipsGeVertexLayout *layout)
 {
-  const uint32_t unsupported = VITAMIPS_GE_VTYPE_TEXTURE_MASK |
-      VITAMIPS_GE_VTYPE_NORMAL_MASK | VITAMIPS_GE_VTYPE_WEIGHT_MASK |
+  const uint32_t unsupported = VITAMIPS_GE_VTYPE_WEIGHT_MASK |
       VITAMIPS_GE_VTYPE_WEIGHTS_MASK | VITAMIPS_GE_VTYPE_MORPH_MASK;
-  const uint32_t known = unsupported | VITAMIPS_GE_VTYPE_COLOR_MASK |
+  const uint32_t known = unsupported | VITAMIPS_GE_VTYPE_TEXTURE_MASK |
+      VITAMIPS_GE_VTYPE_NORMAL_MASK | VITAMIPS_GE_VTYPE_COLOR_MASK |
       VITAMIPS_GE_VTYPE_VERTEX_MASK | VITAMIPS_GE_VTYPE_INDEX_MASK |
       VITAMIPS_GE_VTYPE_TRANSFORM_2D;
+  uint32_t texture = vertex_type & VITAMIPS_GE_VTYPE_TEXTURE_MASK;
   uint32_t color = vertex_type & VITAMIPS_GE_VTYPE_COLOR_MASK;
+  uint32_t normal = vertex_type & VITAMIPS_GE_VTYPE_NORMAL_MASK;
   uint32_t position = vertex_type & VITAMIPS_GE_VTYPE_VERTEX_MASK;
   uint32_t offset = 0;
 
@@ -29,14 +31,29 @@ int vitamips_ge_vertex_layout(uint32_t vertex_type,
     return -1;
   memset(layout, 0, sizeof(*layout));
   layout->vertex_type = vertex_type;
+  layout->texture_size = texture == 1u ? 1u : texture == 2u ? 2u :
+                         texture == 3u ? 4u : 0u;
   layout->color_size = color == VITAMIPS_GE_VTYPE_COLOR_8888 ? 4u : 2u;
+  layout->normal_size = normal == (1u << 5) ? 1u :
+                        normal == (2u << 5) ? 2u :
+                        normal == (3u << 5) ? 4u : 0u;
   layout->position_size = position == VITAMIPS_GE_VTYPE_VERTEX_S8 ? 1u :
                           position == VITAMIPS_GE_VTYPE_VERTEX_S16 ? 2u : 4u;
   layout->transformed_2d =
       (vertex_type & VITAMIPS_GE_VTYPE_TRANSFORM_2D) != 0u;
+  if (layout->texture_size != 0u) {
+    offset = align_up(offset, layout->texture_size);
+    layout->texture_offset = (uint16_t)offset;
+    offset += 2u * layout->texture_size;
+  }
   offset = align_up(offset, layout->color_size);
   layout->color_offset = (uint16_t)offset;
   offset += layout->color_size;
+  if (layout->normal_size != 0u) {
+    offset = align_up(offset, layout->normal_size);
+    layout->normal_offset = (uint16_t)offset;
+    offset += 3u * layout->normal_size;
+  }
   offset = align_up(offset, layout->position_size);
   layout->position_offset = (uint16_t)offset;
   offset += 3u * layout->position_size;

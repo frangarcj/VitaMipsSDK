@@ -53,7 +53,9 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_OFFSET = 0x13,
   VITAMIPS_GE_CMD_REGION1 = 0x15,
   VITAMIPS_GE_CMD_REGION2 = 0x16,
+  VITAMIPS_GE_CMD_LIGHTING_ENABLE = 0x17,
   VITAMIPS_GE_CMD_CULL_ENABLE = 0x1D,
+  VITAMIPS_GE_CMD_TEXTURE_ENABLE = 0x1E,
   VITAMIPS_GE_CMD_DEPTH_TEST_ENABLE = 0x23,
   VITAMIPS_GE_CMD_MODEL_MATRIX_NUMBER = 0x3A,
   VITAMIPS_GE_CMD_MODEL_MATRIX_DATA = 0x3B,
@@ -121,9 +123,11 @@ typedef struct VitaMipsGeRasterState {
   uint8_t depth_test_enabled;
   uint8_t depth_func;
   uint8_t depth_write_enabled;
+  uint8_t texture_enabled;
+  uint8_t lighting_enabled;
   uint8_t clear_enabled;
   uint8_t clear_flags;
-  uint8_t reserved;
+  uint8_t reserved[3];
 } VitaMipsGeRasterState;
 
 typedef struct VitaMipsGeState {

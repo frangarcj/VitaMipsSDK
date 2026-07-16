@@ -594,7 +594,9 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         las reglas de alineación y stride de PSPSDK.
   - [x] Validar perspectiva, profundidad, RGB565/S16 e índices U8 con un cubo
         GUM (`380` bytes, `95/89` words, `2` primitives, `sync=0`).
-  - [ ] Añadir normales, pesos/morph y otros layouts PSP compuestos.
+  - [x] Decodificar strides compuestos con UV y normales cuando textura e
+        iluminación están desactivadas, sin perder offsets/alineación.
+  - [ ] Implementar consumo de normales, pesos/morph y sus matrices/estado.
   - [x] Añadir points, lines, line strip, triangle strip/fan y sprites para
         `GU_TRANSFORM_2D`, con galería y validación por framebuffer.
   - [x] Expandir points, lines y sprites 3D después de model/view/projection y

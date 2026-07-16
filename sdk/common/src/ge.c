@@ -184,6 +184,12 @@ int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
     case VITAMIPS_GE_CMD_CULL_ENABLE:
       state->raster.cull_enabled = (uint8_t)(argument & 1u);
       break;
+    case VITAMIPS_GE_CMD_TEXTURE_ENABLE:
+      state->raster.texture_enabled = (uint8_t)(argument & 1u);
+      break;
+    case VITAMIPS_GE_CMD_LIGHTING_ENABLE:
+      state->raster.lighting_enabled = (uint8_t)(argument & 1u);
+      break;
     case VITAMIPS_GE_CMD_CULL_DIRECTION:
       state->raster.cull_direction = (uint8_t)(argument & 1u);
       break;

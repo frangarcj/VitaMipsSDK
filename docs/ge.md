@@ -208,11 +208,18 @@ two indexed triangles and their shared seam.
 
 PSPSDK lays out vertex members as weights, texture coordinates, color, normal
 and position, aligning each present member to its scalar size and the final
-stride to four bytes. VitaMips now normalizes RGB565, RGBA5551, RGBA4444 and
-RGBA8888 plus signed 8/16-bit or float positions. Compact 3D integers use PSP's
-signed-normalized coordinate mapping; transformed 2D integers retain screen
-coordinates. Unsupported weights, morphs, normals and texture coordinates are
-rejected explicitly until their corresponding pipeline state exists.
+stride to four bytes. VitaMips now walks U8/U16/F32 texture coordinates and
+S8/S16/F32 normals to locate later members, and normalizes RGB565, RGBA5551,
+RGBA4444 and RGBA8888 plus signed 8/16-bit or float positions. Compact 3D
+integers use PSP's signed-normalized coordinate mapping; transformed 2D
+integers retain screen coordinates. UV and normal payloads may be skipped only
+while their stages are disabled. Weights and morphs remain rejected until
+their matrices and blend state are implemented.
+
+Reverse of PSPSDK `sceGuEnable`/`sceGuDisable` maps `GU_LIGHTING` to command
+`0x17` and `GU_TEXTURE_2D` to `0x1e`. The decoder persists both enable bits.
+The current backend rejects every draw requesting either active stage instead
+of silently producing an untextured or unlit approximation.
 
 `17-gum-perspective` draws a rotated cube from eight RGB565/S16 vertices and
 thirty-six U8 indices under `sceGumPerspective`. On Vita its `380`-byte list
@@ -224,6 +231,18 @@ The three visible faces and a depth-controlled center pixel are checked with:
 ```sh
 VERIFY=./verify-perspective-frame.sh \
   ./capture-frame.sh ge-gum-perspective.ppm
+```
+
+`20-gu-composite-layout` validates the non-active-stage case with a 20-byte
+PSPSDK vertex: texture S16 at offset 0, RGBA8888 at 4, normal S8 at 8 and
+position S16 at 12. With texture and lighting disabled, Vita renders the color
+triangle correctly. The hardware list is `180` bytes, `45` words (`39`
+consumed), clear plus one draw, `sync=0` and no Kermit timeout. Capture
+SHA-256: `48f9d7faf0e04aad5b829086a666af9e4abf2c42ecae7cb93910c305d1aa7c60`.
+
+```sh
+VERIFY=./verify-composite-frame.sh \
+  ./capture-frame.sh ge-gu-composite-layout.ppm
 ```
 
 ## Primitive topology hardware regression

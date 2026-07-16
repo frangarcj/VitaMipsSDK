@@ -96,6 +96,7 @@ int vitamips_vita_ge_gxm_draw(void *context,
   }
   index_format = primitive->vertex_type & VITAMIPS_GE_VTYPE_INDEX_MASK;
   if (vitamips_ge_vertex_layout(primitive->vertex_type, &layout) < 0 ||
+      state->raster.texture_enabled || state->raster.lighting_enabled ||
       (index_format != 0u && index_format != VITAMIPS_GE_VTYPE_INDEX_U8 &&
        index_format != VITAMIPS_GE_VTYPE_INDEX_U16) ||
       (index_format != 0u && primitive->index_address == 0u))

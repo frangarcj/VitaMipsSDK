@@ -19,6 +19,7 @@ int main(void)
   uint8_t packed8888_f32[16];
   uint32_t color = 0x44332211u;
   float position[3] = {1.25f, -2.5f, 4.0f};
+  uint8_t composite[20] = {0};
 
   CHECK(vitamips_ge_vertex_layout(
             VITAMIPS_GE_VTYPE_COLOR_8888 |
@@ -59,10 +60,33 @@ int main(void)
                                    &layout) < 0);
   CHECK(vitamips_ge_vertex_layout(
             VITAMIPS_GE_VTYPE_COLOR_8888 |
-            VITAMIPS_GE_VTYPE_VERTEX_F32 | 1u, &layout) < 0);
+            VITAMIPS_GE_VTYPE_VERTEX_F32 | (1u << 17), &layout) < 0);
   CHECK(vitamips_ge_vertex_layout(
             VITAMIPS_GE_VTYPE_COLOR_8888 |
             VITAMIPS_GE_VTYPE_VERTEX_F32 | (1u << 21), &layout) < 0);
+
+  color = 0xffccbbaau;
+  {
+    int16_t compact_position[3] = {-32768, 0, 32767};
+    memcpy(composite + 4u, &color, sizeof(color));
+    composite[8] = 0x7f;
+    composite[9] = 0;
+    composite[10] = 0x80;
+    memcpy(composite + 12u, compact_position, sizeof(compact_position));
+  }
+  CHECK(vitamips_ge_vertex_layout(
+            2u | VITAMIPS_GE_VTYPE_COLOR_8888 | (1u << 5) |
+            VITAMIPS_GE_VTYPE_VERTEX_S16, &layout) == 0);
+  CHECK(layout.texture_offset == 0u && layout.texture_size == 2u &&
+        layout.color_offset == 4u && layout.normal_offset == 8u &&
+        layout.normal_size == 1u && layout.position_offset == 12u &&
+        layout.stride == 20u);
+  CHECK(vitamips_ge_vertex_decode(&layout, composite, &vertex) == 0);
+  CHECK(vertex.color == color && vertex.x == -1.0f && vertex.y == 0.0f &&
+        vertex.z == 1.0f);
+  CHECK(vitamips_ge_vertex_layout(
+            VITAMIPS_GE_VTYPE_COLOR_8888 |
+            VITAMIPS_GE_VTYPE_VERTEX_F32 | (1u << 9), &layout) < 0);
 
   puts("ok: PSP GE compact vertex layout and canonical decode");
   return 0;
