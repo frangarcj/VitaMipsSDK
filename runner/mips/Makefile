@@ -100,8 +100,6 @@ PSPCOMPAT_LIBS = -lvitamips_pspcompat
 SAMPLE_LIBS = -lpspgu
 else ifeq ($(SAMPLE),25-mmu-probe)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/25-mmu-probe/main.c
-else ifeq ($(SAMPLE),26-segment-alias-probe)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/26-segment-alias-probe/main.c
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else

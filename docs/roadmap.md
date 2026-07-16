@@ -660,6 +660,11 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         256 KiB cubren exactamente los 8 MiB CDRAM (2026-07-16).
   - [ ] Sondear con escritura restaurada los aliases K0/K1/KU0/KU1 sobre una
         palabra reservada y registrar qué ventana CDRAM habilita SceCompat.
+    - [x] El control K1 funcionó, pero la primera lectura KU1 provocó una
+          excepción persistente antes de imprimir (`stage=40`, más de diez
+          millones de entradas al handler). El sample peligroso se retiró.
+    - [ ] Separar excepción de memoria de IRQ y añadir Cause/EPC/BadVAddr antes
+          de volver a tocar KU0/KU1.
   - [ ] Revertir la inicialización Sony de protección y apertura antes de
         modificar un solo bit; toda prueba será opt-in y con rollback completo.
   - [ ] Mantener CRT, pila, heap y MMIO en K0/K1 durante el bring-up.

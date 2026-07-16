@@ -67,12 +67,12 @@ sin medir primero el coste y la granularidad real bajo SceCompat.
 
 1. `25-mmu-probe` registra CP0 Config y los controles de protección en solo
    lectura, y el build rechaza cualquier instrucción TLB.
-2. Un probe separado escribirá y restaurará una palabra reservada para comparar
-   K0/K1 con KU0/KU1, sin tocar registros de protección.
-3. Revertir el código Sony que configura `0xbc000000..48` y la apertura CDRAM.
-4. Sólo si se entiende cada bit, probar una modificación opt-in con snapshot y
+2. Separar excepciones generales del ISR y capturar Cause/EPC/BadVAddr.
+3. Sólo entonces repetir una lectura KU controlada, sin tocar protección.
+4. Revertir el código Sony que configura `0xbc000000..48` y la apertura CDRAM.
+5. Sólo si se entiende cada bit, probar una modificación opt-in con snapshot y
    rollback completo.
-5. Mover el arena GU a KU0 y retirar `publish_list()` únicamente si la regresión
+6. Mover el arena GU a KU0 y retirar `publish_list()` únicamente si la regresión
    de framebuffer conserva píxeles, SHA-256 y telemetría.
 
 ## Gates de aceptación
@@ -99,3 +99,9 @@ no programmable TLB PASS
 Los 32 nibbles de protección corresponden a 32 bloques de 256 KiB, exactamente
 los 8 MiB de la ventana CDRAM. Falta revertir qué permisos codifica `C` para
 KU0/KU1 bajo SceCompat; no se deducirá cambiándolo a prueba y error.
+
+Un segundo sample guardó correctamente la línea por K1, pero la primera lectura
+KU1 de `0x48040000` disparó una excepción que el vector actual confundió con
+IRQ (`stage=40`, contador superior a diez millones). No se escribió ningún
+registro de protección. El sample se retiró para impedir despliegues
+accidentales y no se repetirá hasta disponer de telemetría de excepción general.
