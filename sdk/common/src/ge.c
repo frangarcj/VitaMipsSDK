@@ -279,8 +279,26 @@ int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
       state->texture.shared_clut = (uint8_t)((argument >> 8) & 1u);
       state->texture.swizzled = (uint8_t)(argument & 1u);
       break;
+    case VITAMIPS_GE_CMD_CLUT_ADDRESS:
+      state->texture.clut_address =
+          (state->texture.clut_address & 0x0f000000u) | argument;
+      break;
+    case VITAMIPS_GE_CMD_CLUT_ADDRESS_HIGH:
+      state->texture.clut_address =
+          (state->texture.clut_address & 0x00ffffffu) |
+          ((argument & 0x000f0000u) << 8);
+      break;
     case VITAMIPS_GE_CMD_TEXTURE_FORMAT:
       state->texture.pixel_format = (uint8_t)(argument & 0x0fu);
+      break;
+    case VITAMIPS_GE_CMD_CLUT_LOAD:
+      state->texture.clut_blocks = (uint8_t)(argument & 0xffu);
+      break;
+    case VITAMIPS_GE_CMD_CLUT_MODE:
+      state->texture.clut_format = (uint8_t)(argument & 3u);
+      state->texture.clut_shift = (uint8_t)((argument >> 2) & 0x1fu);
+      state->texture.clut_mask = (uint8_t)((argument >> 8) & 0xffu);
+      state->texture.clut_start = (uint8_t)((argument >> 16) & 0x1fu);
       break;
     case VITAMIPS_GE_CMD_TEXTURE_FILTER:
       state->texture.min_filter = (uint8_t)(argument & 7u);

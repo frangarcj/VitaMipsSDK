@@ -148,6 +148,9 @@ int main(void)
     0xc6000101u,             /* linear min/mag */
     0xc7000101u,             /* clamp U/V */
     0xc9000103u,             /* GU_TFX_REPLACE + GU_TCC_RGBA */
+    0xb0700000u, 0xb1080000u, /* CLUT address -> 0x08700000 */
+    0xc4000020u,             /* 32 blocks = 256 entries */
+    0xc500ff03u,             /* 8888, shift 0, mask 255, start 0 */
     0xcb000000u,             /* sceGuTexFlush */
     0x483f8000u, 0x493f8000u, /* scale 1,1 */
     0x4a3e8000u, 0x4bbf0000u, /* offset .25,-.5 */
@@ -268,6 +271,12 @@ int main(void)
         capture.texture_history[0].function == 3u &&
         capture.texture_history[0].component == 1u &&
         capture.texture_history[0].flush_sequence == 1u);
+  CHECK(capture.texture_history[0].clut_address == 0x08700000u &&
+        capture.texture_history[0].clut_blocks == 32u &&
+        capture.texture_history[0].clut_format == 3u &&
+        capture.texture_history[0].clut_shift == 0u &&
+        capture.texture_history[0].clut_mask == 255u &&
+        capture.texture_history[0].clut_start == 0u);
   CHECK(capture.texture_history[0].scale_u == 1.0f &&
         capture.texture_history[0].scale_v == 1.0f &&
         capture.texture_history[0].offset_u == 0.25f &&

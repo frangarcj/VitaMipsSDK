@@ -24,7 +24,8 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
                               uint32_t vertex_count, uint32_t vertex_type,
                               uint32_t primitive_type,
                               const VitaMipsGeState *state,
-                              const void *texture_pixels);
+                              const void *texture_pixels,
+                              const void *clut_pixels);
 int vitamips_vita_gxm_ge_clear(VitaMipsVitaGxm *gxm,
                                const VitaMipsGeVertexClear2D *vertices,
                                uint32_t vertex_count,

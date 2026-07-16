@@ -21,6 +21,19 @@ static uint32_t read_index(const void *indices, uint32_t format,
   }
 }
 
+static uint32_t texture_row_bytes(uint32_t pixels, uint32_t format)
+{
+  if (format <= 2u)
+    return pixels <= UINT32_MAX / 2u ? pixels * 2u : 0u;
+  if (format == 3u)
+    return pixels <= UINT32_MAX / 4u ? pixels * 4u : 0u;
+  if (format == 4u)
+    return pixels <= UINT32_MAX - 1u ? (pixels + 1u) / 2u : 0u;
+  if (format == 5u)
+    return pixels;
+  return 0u;
+}
+
 void vitamips_vita_ge_gxm_init(VitaMipsVitaGeGxm *backend,
                                 VitaMipsVitaPlatform *platform,
                                 VitaMipsVitaGxm *gxm)
@@ -60,6 +73,7 @@ int vitamips_vita_ge_gxm_draw(void *context,
   uint8_t *vertices;
   const void *indices;
   const void *texture_pixels;
+  const void *clut_pixels;
   uint32_t index_format;
   uint32_t maximum_index;
   uint32_t lowered_type;
@@ -104,7 +118,7 @@ int vitamips_vita_ge_gxm_draw(void *context,
         state->texture.buffer_width[0] == 0u ||
         state->texture.width[0] == 0u || state->texture.width[0] > 512u ||
         state->texture.height[0] == 0u || state->texture.height[0] > 512u ||
-        state->texture.pixel_format != 3u ||
+        state->texture.pixel_format > 5u ||
         state->texture.max_mip_level != 0u || state->texture.swizzled ||
         state->texture.min_filter > 1u || state->texture.mag_filter > 1u ||
         state->texture.wrap_u > 1u || state->texture.wrap_v > 1u ||
@@ -141,17 +155,32 @@ int vitamips_vita_ge_gxm_draw(void *context,
   vitamips_vita_cache_invalidate(vertices, size);
   texture_pixels = NULL;
   if (state->raster.texture_enabled) {
+    uint32_t row_bytes = texture_row_bytes(
+        state->texture.buffer_width[0], state->texture.pixel_format);
     uint32_t texture_size;
-    if (state->texture.buffer_width[0] >
-        UINT32_MAX / (4u * state->texture.height[0]))
+    if (row_bytes == 0u ||
+        row_bytes > UINT32_MAX / state->texture.height[0])
       return -1;
-    texture_size = state->texture.buffer_width[0] *
-                   state->texture.height[0] * 4u;
+    texture_size = row_bytes * state->texture.height[0];
     texture_pixels = vitamips_vita_map_mips(
         backend->platform, state->texture.address[0], texture_size);
     if (!texture_pixels)
       return -1;
     vitamips_vita_cache_invalidate((void *)texture_pixels, texture_size);
+  }
+  clut_pixels = NULL;
+  if (state->raster.texture_enabled && state->texture.pixel_format >= 4u) {
+    uint32_t entry_size = state->texture.clut_format == 3u ? 4u : 2u;
+    uint32_t clut_size = state->texture.clut_blocks * 8u * entry_size;
+    if (state->texture.clut_address == 0u ||
+        state->texture.clut_blocks == 0u ||
+        state->texture.clut_format > 3u || clut_size == 0u)
+      return -1;
+    clut_pixels = vitamips_vita_map_mips(
+        backend->platform, state->texture.clut_address, clut_size);
+    if (!clut_pixels)
+      return -1;
+    vitamips_vita_cache_invalidate((void *)clut_pixels, clut_size);
   }
   for (index = 0; index < primitive->count; index++) {
     uint32_t value = indices ? read_index(indices, index_format, index) : index;
@@ -186,7 +215,7 @@ int vitamips_vita_ge_gxm_draw(void *context,
     return -1;
   result = vitamips_vita_gxm_ge_draw(
       backend->gxm, lowered, lowered_count, render_vertex_type,
-      lowered_type, render_state, texture_pixels);
+      lowered_type, render_state, texture_pixels, clut_pixels);
   sceClibPrintf("[VitaMips] GE draw: count=%u/%u type=%u/%u project=%d "
                 "result=%d stage=%s\n", primitive->count, lowered_count,
                 primitive->type, lowered_type, projected_to_screen, result,

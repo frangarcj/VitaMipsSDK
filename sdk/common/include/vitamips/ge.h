@@ -79,9 +79,13 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_OFFSET_Y = 0x4D,
   VITAMIPS_GE_CMD_TEXTURE_ADDRESS_0 = 0xA0,
   VITAMIPS_GE_CMD_TEXTURE_BUFFER_WIDTH_0 = 0xA8,
+  VITAMIPS_GE_CMD_CLUT_ADDRESS = 0xB0,
+  VITAMIPS_GE_CMD_CLUT_ADDRESS_HIGH = 0xB1,
   VITAMIPS_GE_CMD_TEXTURE_SIZE_0 = 0xB8,
   VITAMIPS_GE_CMD_TEXTURE_MODE = 0xC2,
   VITAMIPS_GE_CMD_TEXTURE_FORMAT = 0xC3,
+  VITAMIPS_GE_CMD_CLUT_LOAD = 0xC4,
+  VITAMIPS_GE_CMD_CLUT_MODE = 0xC5,
   VITAMIPS_GE_CMD_TEXTURE_FILTER = 0xC6,
   VITAMIPS_GE_CMD_TEXTURE_WRAP = 0xC7,
   VITAMIPS_GE_CMD_TEXTURE_FUNCTION = 0xC9,
@@ -153,6 +157,7 @@ typedef struct VitaMipsGeTextureState {
   float offset_u;
   float offset_v;
   uint32_t flush_sequence;
+  uint32_t clut_address;
   uint8_t pixel_format;
   uint8_t max_mip_level;
   uint8_t shared_clut;
@@ -163,7 +168,12 @@ typedef struct VitaMipsGeTextureState {
   uint8_t wrap_v;
   uint8_t function;
   uint8_t component;
-  uint8_t reserved[2];
+  uint8_t clut_format;
+  uint8_t clut_shift;
+  uint8_t clut_mask;
+  uint8_t clut_start;
+  uint8_t clut_blocks;
+  uint8_t reserved;
 } VitaMipsGeTextureState;
 
 typedef struct VitaMipsGeState {

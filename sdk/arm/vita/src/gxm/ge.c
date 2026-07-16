@@ -492,7 +492,8 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
                               uint32_t vertex_count, uint32_t vertex_type,
                               uint32_t primitive_type,
                               const VitaMipsGeState *state,
-                              const void *texture_pixels)
+                              const void *texture_pixels,
+                              const void *clut_pixels)
 {
   VitaMipsGeVertex *destination;
   SceGxmTexture texture;
@@ -543,7 +544,7 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
          vertex_count * sizeof(VitaMipsGeVertex));
   if (state->raster.texture_enabled) {
     if (vitamips_vita_gxm_ge_stage_texture(
-            gxm, &state->texture, texture_pixels, &texture) < 0)
+            gxm, &state->texture, texture_pixels, clut_pixels, &texture) < 0)
       return -1;
     for (index = 0u; index < vertex_count; index++) {
       destination[index].u /= (float)state->texture.width[0];
