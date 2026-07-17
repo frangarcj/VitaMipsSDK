@@ -9,7 +9,9 @@
 #include <string.h>
 
 #include <vitamips/arm/service.h>
+#include <vitamips/arm/services/control.h>
 #include <vitamips/arm/services/display.h>
+#include <vitamips/arm/services/echo.h>
 #include <vitamips/arm/services/ge.h>
 #include <vitamips/arm/services/audio.h>
 #include <vitamips/arm/services/input.h>
@@ -69,13 +71,11 @@ static void invalidate(void *context, void *address, uint32_t size)
   vitamips_vita_cache_invalidate(address, size);
 }
 
-#ifdef VITAMIPS_GE_SAMPLE
 static void writeback(void *context, void *address, uint32_t size)
 {
   (void)context;
   vitamips_vita_cache_writeback(address, size);
 }
-#endif
 
 static int draw(void *context, const int32_t *coords, uint32_t vertex_count,
                 uint32_t color)
@@ -140,6 +140,12 @@ int main(void)
   VitaMipsArmDisplayService display;
   VitaMipsArmService ping_service;
   VitaMipsArmService extra_service;
+  VitaMipsArmServiceTable service_table;
+  VitaMipsArmControlService control;
+  VitaMipsArmService control_service;
+  VitaMipsArmEchoService echo;
+  VitaMipsArmService echo_service;
+  VitaMipsServiceDescriptor echo_descriptor;
 #ifdef VITAMIPS_GE_SAMPLE
   VitaMipsArmGeService ge;
   VitaMipsArmService ge_service;
@@ -232,6 +238,62 @@ int main(void)
   extra_service.command = VITAMIPS_RPC_EXTRA_DRAW;
   extra_service.handle = vitamips_arm_display_handle_extra;
   extra_service.context = &display;
+
+  /* Provider registry: the frozen legacy map plus dynamically assigned
+     services, discovered by MIPS through the control plane. */
+  vitamips_arm_service_table_init(&service_table);
+  {
+    static const VitaMipsServiceDescriptor legacy_services[] = {
+      { VITAMIPS_SERVICE_CONTROL, VITAMIPS_CONTROL_ABI, 0,
+        VITAMIPS_RPC_NEGOTIATE, 0, 0, VITAMIPS_TRANSPORT_RPC,
+        VITAMIPS_CONTROL_MODE, VITAMIPS_CONTROL_CHANNEL, 0 },
+      { VITAMIPS_SERVICE_MSFS, VITAMIPS_ABI_VERSION(1, 0), 0,
+        VITAMIPS_MSFS_INIT, 0, 0, VITAMIPS_TRANSPORT_RPC,
+        VITAMIPS_MSFS_MODE, VITAMIPS_MSFS_CHANNEL, 0 },
+      { VITAMIPS_SERVICE_AUDIO_OUT, VITAMIPS_ABI_VERSION(1, 0), 0,
+        VITAMIPS_AUDIO_OUTPUT, 0, 0, VITAMIPS_TRANSPORT_RPC,
+        VITAMIPS_AUDIO_OUT_MODE, VITAMIPS_AUDIO_OUT_CHANNEL, 0 },
+      { VITAMIPS_SERVICE_ME, VITAMIPS_ABI_VERSION(1, 0), 0,
+        VITAMIPS_RPC_ME_EXEC, 0, 0, VITAMIPS_TRANSPORT_RPC, 6, 2, 0 },
+      { VITAMIPS_SERVICE_GE, VITAMIPS_ABI_VERSION(1, 0), 0,
+        VITAMIPS_GE_SUBMIT, 0, 0, VITAMIPS_TRANSPORT_RPC,
+        VITAMIPS_GE_MODE, VITAMIPS_GE_CHANNEL, 0 },
+    };
+    uint32_t index;
+    for (index = 0;
+         index < sizeof(legacy_services) / sizeof(legacy_services[0]);
+         index++)
+      vitamips_arm_service_table_add_static(&service_table,
+                                            &legacy_services[index]);
+  }
+  memset(&echo_descriptor, 0, sizeof(echo_descriptor));
+  echo_descriptor.service_id = VITAMIPS_SERVICE_ECHO;
+  echo_descriptor.abi_version = VITAMIPS_ECHO_ABI;
+  echo_descriptor.capabilities = VITAMIPS_ECHO_CAP_MIX;
+  echo_descriptor.command_base = VITAMIPS_ECHO_COMMAND_BASE;
+  echo_descriptor.transport = VITAMIPS_TRANSPORT_RPC;
+  vitamips_arm_service_table_add_dynamic(&service_table, &echo_descriptor);
+
+  memset(&control, 0, sizeof(control));
+  control.table = &service_table;
+  control.map_offset = map_offset;
+  control.writeback = writeback;
+  control.backend_context = &backend;
+  control_service.name = "vitamips.control";
+  control_service.mode = VITAMIPS_CONTROL_MODE;
+  control_service.channel = VITAMIPS_CONTROL_CHANNEL;
+  control_service.command = VITAMIPS_RPC_NEGOTIATE;
+  control_service.handle = vitamips_arm_control_handle;
+  control_service.context = &control;
+
+  memset(&echo, 0, sizeof(echo));
+  echo_service.name = "vitamips.echo";
+  echo_service.mode = echo_descriptor.mode;
+  echo_service.channel = echo_descriptor.channel;
+  echo_service.command = VITAMIPS_ECHO_COMMAND_BASE +
+                         VITAMIPS_ECHO_COMMAND_MIX;
+  echo_service.handle = vitamips_arm_echo_handle;
+  echo_service.context = &echo;
 #ifdef VITAMIPS_GE_SAMPLE
   memset(&ge, 0, sizeof(ge));
   vitamips_vita_ge_gxm_init(&ge_gxm, &platform, gxm);
@@ -324,6 +386,10 @@ int main(void)
   result = vitamips_vita_transport_register(&transport, &ping_service);
   if (result >= 0)
     result = vitamips_vita_transport_register(&transport, &extra_service);
+  if (result >= 0)
+    result = vitamips_vita_transport_register(&transport, &control_service);
+  if (result >= 0)
+    result = vitamips_vita_transport_register(&transport, &echo_service);
 #ifdef VITAMIPS_GE_SAMPLE
   if (result >= 0)
     result = vitamips_vita_transport_register(&transport, &ge_service);

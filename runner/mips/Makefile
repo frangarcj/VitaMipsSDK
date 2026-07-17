@@ -146,6 +146,9 @@ else ifeq ($(SAMPLE),38-gu-blend-fix)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/38-gu-blend-fix/main.c
 PSPCOMPAT_LIBS = -lvitamips_pspcompat
 SAMPLE_LIBS = -lpspgu
+else ifeq ($(SAMPLE),39-service-echo)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/39-service-echo/main.c
+PSPCOMPAT_LIBS = -lvitamips_pspcompat
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else
