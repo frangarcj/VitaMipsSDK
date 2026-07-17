@@ -580,8 +580,12 @@ has a portable model/view/projection and viewport stage for these 3D forms,
 then feeds its output into the same verified through-mode lowering. Generated
 screen quads disable culling because PSP culling does not apply to points,
 lines or rectangles. Triangle lists, strips and fans remain on the shader 3D
-path. Homogeneous clipping for primitives crossing near/far or W=0 is still a
-separate fidelity step; an exact W=0 is rejected rather than divided.
+path. Homogeneous clipping for primitives crossing near/far is still a
+separate fidelity step that needs a hardware probe of the GE's
+per-primitive culling; until then any vertex with clip `w <= 0` fails the
+draw loudly. The previous check used `|w|`, so a vertex behind the eye
+divided by negative w and projected mirrored geometry; that path is now
+closed and covered by a host regression.
 
 `18-gu-primitives` emits clear plus all six previously missing forms through
 the real PSPSDK `libpspgu.a`. The 2026-07-16 Vita run reports a `272`-byte list,
@@ -623,8 +627,31 @@ creates a patched fragment program through
 `sceGxmShaderPatcherCreateFragmentProgram` and caches it by textured/3D/alpha
 shader variant and blend descriptor. ADD, SUBTRACT, REVERSE_SUBTRACT, MIN and
 MAX plus PSP factors 0..5 map exactly. Ordinary color blending preserves the
-destination alpha channel because PSP framebuffer alpha is stencil. `GU_FIX`,
-double factors and `GU_ABS` are rejected until an exact shader path exists.
+destination alpha channel because PSP framebuffer alpha is stencil.
+
+`GU_FIX` (factor 10) carries an arbitrary constant in `FIXA`/`FIXB`. GXM has
+no constant-color blend factor, so exactly the representable constants map:
+`0x000000` to `ZERO` and `0xffffff` to `ONE` — which covers plain additive
+(`Cs + Cd`) and blender-replace, the dominant real uses. The blend cache is
+keyed on the mapped GXM factors so both fixed variants get distinct
+programs. Any other fixed constant, the 2x source/destination-alpha factors
+(6..9) and `GU_ABS` still fail the draw rather than approximate; they need
+a shader path. `38-gu-blend-fix` layers an additive ONE/ONE green sprite and
+a ONE/ZERO red sprite over a blue base with exact cyan/blue/red pixel
+checks; hardware validation is pending the next Vita session.
+
+## Fog contract
+
+Disassembly of the installed PSPSDK fixes the producer contract:
+`sceGuFog(near, far, color)` emits fog color `0xCF` (24-bit), `0xCD` with
+the float24 of `far` and `0xCE` with the float24 of `1/(far - near)`; the
+`sceGuEnable` table maps `GU_FOG` to enable command `0x1F`. The portable
+decoder persists all four registers. The fog factor these registers imply
+is linear in eye depth — 1 at `far - 1/slope` (near) and 0 at `far` — but
+lowering it needs new shader variants across the 3D matrix, which requires
+hardware-in-the-loop iteration with vitaShaRK. Until then fogged 3D draws
+fail explicitly like lighting, and through-mode draws ignore fog as the PSP
+does.
 
 Alpha test is performed on the fragment's rounded 8-bit alpha and supports all
 eight PSP comparisons and every 8-bit mask. ARM converts the mask into eight

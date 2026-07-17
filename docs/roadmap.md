@@ -711,10 +711,24 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         En PSP comparten almacenamiento; separarlos en Vita afecta lecturas
         posteriores mediante `DST_ALPHA` y la resolución 1/4/8-bit según el
         formato de framebuffer.
-  - [ ] Añadir `GU_FIX`, factores 2x y `GU_ABS`.
-        GXM no expone equivalentes directos para todos ellos, por lo que
-        requieren shader/estado especializado y no aproximaciones.
-  - [ ] Fog, iluminación y shaders por estado restantes.
+  - [x] Mapear `GU_FIX` exacto: `0x000000`→ZERO y `0xffffff`→ONE (aditivo
+        puro y replace), con la caché de blend keyed por factores GXM.
+        Constantes arbitrarias, factores 2x y `GU_ABS` siguen fallando el
+        draw hasta que exista un camino de shader.
+  - [ ] Validar en Vita `38-gu-blend-fix` (cian aditivo exacto, franja azul
+        intacta, replace rojo) con `verify-blend-fix-frame.sh`. VPK
+        compilado; pendiente hardware.
+  - [x] Revertir el contrato de fog: `sceGuFog` emite `0xCF` color, `0xCD`
+        far float24 y `0xCE` slope `1/(far-near)`; `GU_FOG` habilita `0x1F`.
+        Persistido en el decoder con regresión host; los draws 3D con fog
+        fallan explícitamente (through-mode lo ignora, como PSP).
+  - [ ] Bajar fog a variantes de shader (matriz 3D/texturizado) con
+        iteración vitaShaRK en hardware; después iluminación y el sistema
+        de shaders por clave de estado.
+  - [x] Cerrar la proyección con `w` negativo: un vértice detrás del ojo
+        dividía por `|w|` y proyectaba geometría espejada; ahora
+        `w <= 0` falla el draw con regresión host. El culling real por
+        primitiva del GE necesita sondeo en hardware.
 - [ ] Fase 8.6 — scheduler fiel: listas múltiples, `CALL/RET`, `SIGNAL`,
       callbacks, break/continue y actualización incremental del stall.
   - [x] Revertir en `libpspgu.a` `sceGuCallList` (`BASE`+`CALL`, y la pareja
