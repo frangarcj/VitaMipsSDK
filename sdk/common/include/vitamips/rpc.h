@@ -5,6 +5,7 @@
 #include <vitamips/clock.h>
 #include <vitamips/display.h>
 #include <vitamips/input.h>
+#include <vitamips/lifecycle.h>
 #include <vitamips/log.h>
 
 #define VITAMIPS_RPC_MAGIC       0x56525043u
@@ -95,6 +96,25 @@ typedef struct VitaMipsShared {
   volatile uint32_t exception_status;
   volatile uint32_t exception_count;
 } VitaMipsShared;
+
+/* The 256-byte VitaMipsShared block is full and abuts the channel-0 request
+   at 0xA8000100. The power lifecycle therefore lives in its own shared CDRAM
+   slot past the request queues (0x100..0x400) and the Kermit trace
+   (0x400). ARM writes it, MIPS reads it. */
+#define VITAMIPS_LIFECYCLE_OFFSET 0x500u
+#define VITAMIPS_LIFECYCLE_ADDR   (VITAMIPS_SHARED_ADDR + VITAMIPS_LIFECYCLE_OFFSET)
+
+/* Lifecycle block reached from the shared base (same mapping on both
+   sides): ARM passes its VitaMipsShared pointer, MIPS uses the fixed
+   uncached address VITAMIPS_LIFECYCLE_ADDR directly. The struct's own
+   fields are volatile, so member access stays MIPS-visible even through a
+   plain pointer; ARM is the sole writer. */
+static inline VitaMipsLifecycle *
+vitamips_lifecycle_from_shared(volatile VitaMipsShared *shared)
+{
+  return (VitaMipsLifecycle *)(void *)((volatile uint8_t *)shared +
+                                       VITAMIPS_LIFECYCLE_OFFSET);
+}
 
 static inline uint32_t vitamips_exception_code(uint32_t cause)
 {
