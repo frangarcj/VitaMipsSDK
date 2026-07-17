@@ -21,6 +21,11 @@ typedef struct VitaMipsMipsGeQueue {
   int id;
   int state;
   int submitted;
+  /* Incremental execution: a started list has an ARM-side context that
+     resumes at its stall; sent_words is the stall grant already executed. */
+  int started;
+  uint32_t sent_words;
+  uint32_t order;
 } VitaMipsMipsGeQueue;
 
 static VitaMipsMipsGeQueue g_queues[VITAMIPS_GE_MAX_QUEUES];
@@ -37,6 +42,8 @@ static union {
 static uint32_t g_sequence;
 static uint32_t g_direct_lists;
 static uint32_t g_published_lists;
+static uint32_t g_span_count;
+static uint32_t g_enqueue_order;
 static int g_last_queue = -1;
 static int g_edram_translation;
 static VitaMipsCdramUserRegion g_ge_list_region;
@@ -64,6 +71,7 @@ VITAMIPS_DEFINE_MODULE(g_ge_module, "ge", 30,
 
 uint32_t vitamips_ge_direct_list_count(void) { return g_direct_lists; }
 uint32_t vitamips_ge_published_list_count(void) { return g_published_lists; }
+uint32_t vitamips_ge_span_count(void) { return g_span_count; }
 
 static uint32_t physical_address(const void *address)
 {
@@ -163,7 +171,7 @@ static void publish_list(const uint32_t *source, uint32_t physical,
   __asm__ volatile("sync" ::: "memory");
 }
 
-static int submit_queue(VitaMipsMipsGeQueue *queue)
+static int run_span(VitaMipsMipsGeQueue *queue)
 {
   uint32_t list_address;
   uint32_t stall_address;
@@ -207,16 +215,23 @@ static int submit_queue(VitaMipsMipsGeQueue *queue)
     queue->state = PSP_GE_LIST_STALL_REACHED;
     return queue->state;
   }
+  /* The stall has not moved: the executed prefix must not re-run. */
+  if (queue->started && words <= queue->sent_words)
+    return queue->state;
 
   if (!cdram_pointer(queue->list, words * 4u, &offset))
     return VITAMIPS_GE_ERROR_ARGUMENT;
 
   if (vitamips_ge_direct_list_range(list_address, words * 4u)) {
     __asm__ volatile("sync" ::: "memory");
-    g_direct_lists++;
+    if (!queue->started)
+      g_direct_lists++;
   } else {
-    publish_list(producer_list(queue->list), list_address, words);
-    g_published_lists++;
+    publish_list(producer_list(queue->list) + queue->sent_words,
+                 list_address + queue->sent_words * 4u,
+                 words - queue->sent_words);
+    if (!queue->started)
+      g_published_lists++;
   }
   {
     volatile VitaMipsGeEventBlock *events = 0;
@@ -236,7 +251,8 @@ static int submit_queue(VitaMipsMipsGeQueue *queue)
     clear_request();
     g_request->args[0] = vitamips_ge_submit_metadata(++g_sequence, offset);
     g_request->args[1] = words;
-    g_request->args[2] = (uint32_t)queue->id;
+    g_request->args[2] = (uint32_t)queue->id |
+                         (queue->started ? 0x10000u : 0u);
     g_request->args[3] = events_offset;
     transport = vitamips_kermit_request(VITAMIPS_GE_MODE, VITAMIPS_GE_SUBMIT,
                                         VITAMIPS_GE_CHANNEL, g_request,
@@ -245,16 +261,18 @@ static int submit_queue(VitaMipsMipsGeQueue *queue)
       queue->state = PSP_GE_LIST_STALL_REACHED;
       return -5;
     }
+    g_span_count++;
     result = (int32_t)response;
     queue->state = result == VITAMIPS_GE_DECODE_OK ? PSP_GE_LIST_DONE :
                    result == VITAMIPS_GE_DECODE_STALLED ?
                    PSP_GE_LIST_STALL_REACHED : result;
+    /* Each span executes exactly once, so its signals are delivered right
+       away - a SUSPEND handler runs before any later span executes. */
+    if (events)
+      deliver_signals(queue, events);
     if (result == VITAMIPS_GE_DECODE_OK) {
       queue->submitted = 1;
-      /* Exactly-once delivery: a stalled list re-executes from its start
-         when the stall moves, so callbacks fire only on the completed run. */
       if (events) {
-        deliver_signals(queue, events);
         if (events->saw_finish)
           signal_finish(queue, events->finish_id & 0xffffu);
       } else {
@@ -262,9 +280,49 @@ static int submit_queue(VitaMipsMipsGeQueue *queue)
             (const uint32_t *)(uintptr_t)(list_address | 0xa0000000u);
         signal_finish(queue, find_finish_id(wire, words));
       }
+    } else if (result == VITAMIPS_GE_DECODE_STALLED) {
+      queue->started = 1;
+      queue->sent_words = words;
     }
   }
   return result;
+}
+
+/* GE lists execute strictly in enqueue order: run every earlier pending
+   list to completion first, and report the caller blocked while one of
+   them remains stalled. */
+static int queue_blocked(const VitaMipsMipsGeQueue *queue)
+{
+  for (;;) {
+    VitaMipsMipsGeQueue *earliest = 0;
+    int index;
+    for (index = 0; index < VITAMIPS_GE_MAX_QUEUES; index++) {
+      VitaMipsMipsGeQueue *candidate = &g_queues[index];
+      if (!candidate->id || candidate == queue || candidate->submitted ||
+          candidate->state == PSP_GE_LIST_CANCEL_DONE ||
+          candidate->order >= queue->order)
+        continue;
+      if (!earliest || candidate->order < earliest->order)
+        earliest = candidate;
+    }
+    if (!earliest)
+      return 0;
+    run_span(earliest);
+    if (!earliest->submitted &&
+        earliest->state != PSP_GE_LIST_CANCEL_DONE)
+      return 1;
+  }
+}
+
+static int submit_queue(VitaMipsMipsGeQueue *queue)
+{
+  if (!queue)
+    return VITAMIPS_GE_ERROR_ARGUMENT;
+  if (queue->submitted)
+    return queue->state == PSP_GE_LIST_DONE ? 0 : queue->state;
+  if (queue_blocked(queue))
+    return queue->state;
+  return run_span(queue);
 }
 
 static int enqueue(const void *list, void *stall, int callback_id)
@@ -282,6 +340,7 @@ static int enqueue(const void *list, void *stall, int callback_id)
       queue->callback_id = callback_id;
       queue->id = index + 1;
       queue->state = PSP_GE_LIST_QUEUED;
+      queue->order = ++g_enqueue_order;
       g_last_queue = queue->id;
       return queue->id;
     }
@@ -313,12 +372,17 @@ int sceGeListEnQueueHead(const void *list, void *stall, int cbid,
 int sceGeListUpdateStallAddr(int qid, void *stall)
 {
   VitaMipsMipsGeQueue *queue = find_queue(qid);
+  int result;
   if (!queue || !stall)
     return VITAMIPS_GE_ERROR_ARGUMENT;
+  if (queue->submitted)
+    return 0;
   queue->stall = stall;
   queue->state = PSP_GE_LIST_QUEUED;
-  queue->submitted = 0;
-  return 0;
+  /* The GE consumes newly granted words immediately; this is what makes a
+     SUSPEND handler observable before commands recorded after it run. */
+  result = submit_queue(queue);
+  return result < 0 ? result : 0;
 }
 
 int sceGeListSync(int qid, int sync_type)
