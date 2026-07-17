@@ -141,6 +141,9 @@ enum VitaMipsGeSignalBehavior {
 enum VitaMipsGeDecodeResult {
   VITAMIPS_GE_DECODE_OK = 0,
   VITAMIPS_GE_DECODE_STALLED = 1,
+  /* A SUSPEND signal stopped the segment (break_on_suspend): the handler
+     must run before the words after the SIGNAL/END pair execute. */
+  VITAMIPS_GE_DECODE_SUSPENDED = 2,
   VITAMIPS_GE_DECODE_INVALID = -1,
   VITAMIPS_GE_DECODE_UNSUPPORTED_FLOW = -2,
   VITAMIPS_GE_DECODE_ADDRESS_OVERFLOW = -3,
@@ -321,6 +324,12 @@ typedef struct VitaMipsGeExec {
      the previous segment) instead of at the head of the submitted words.
      The register file, call stack and OFFSET carry over untouched. */
   uint32_t resume_pc;
+  /* Nonzero: return VITAMIPS_GE_DECODE_SUSPENDED at a SUSPEND signal so the
+     caller can run the handler before later words execute (Sony ordering).
+     Callers without resumable contexts leave this clear and keep the
+     whole-segment delivery. */
+  uint8_t break_on_suspend;
+  uint8_t reserved[3];
 } VitaMipsGeExec;
 
 /* Execution report shared MIPS<->ARM: one 32-bit word per SIGNAL argument

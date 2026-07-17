@@ -1,6 +1,8 @@
 #include <vitamips/arm/services/ge.h>
 #include <vitamips/rpc_contract.h>
 
+#include <string.h>
+
 /* Bounded window granted per flow-control resolution. The decoder
    re-resolves when a called list outlives the window, so the per-CALL
    invalidate cost stays proportional to what actually executes. */
@@ -133,13 +135,17 @@ int vitamips_arm_ge_handle(void *context,
         list_context->active = 0;
     } else {
       VitaMipsGeExec exec;
+      memset(&exec, 0, sizeof(exec));
       exec.resolve = service_resolve;
       exec.resolve_context = service;
       exec.resume_pc = continuation ? list_context->resume_pc : 0u;
+      /* Only resumable clients can honor the SUSPEND handler ordering. */
+      exec.break_on_suspend = list_context != 0;
       result = vitamips_ge_decode_exec(&service->state, words, word_count,
                                        service->draw,
                                        service->backend_context, &exec);
-      if (result == VITAMIPS_GE_DECODE_STALLED && list_context) {
+      if ((result == VITAMIPS_GE_DECODE_STALLED ||
+           result == VITAMIPS_GE_DECODE_SUSPENDED) && list_context) {
         /* Keep the scene and per-list resources alive across the stall. */
         VitaMipsArmGeListBoundary suspend = service->suspend_list ?
             service->suspend_list : service->end_list;

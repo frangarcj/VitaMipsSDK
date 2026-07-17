@@ -228,8 +228,16 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
   root.limit = word_count;
   segment = root;
   if (exec && exec->resume_pc != 0u) {
-    int result = flow_switch(state, &root, exec, exec->resume_pc,
-                             &segment, &pc, &in_root);
+    int result;
+    /* Resuming exactly at the stall boundary means no new words: report
+       the stall instead of resolving one-past-the-end as foreign memory. */
+    if (root.address != 0u &&
+        exec->resume_pc == root.address + word_count * 4u) {
+      state->stall_pc = exec->resume_pc;
+      return VITAMIPS_GE_DECODE_STALLED;
+    }
+    result = flow_switch(state, &root, exec, exec->resume_pc, &segment,
+                         &pc, &in_root);
     if (result != VITAMIPS_GE_DECODE_OK)
       return result;
   }
@@ -599,6 +607,13 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
         state->words_consumed++;
         steps++;
         pc += 2u;
+        /* Sony runs a SUSPEND handler before execution resumes; a resumable
+           caller therefore stops the segment right after the pair. */
+        if (behavior == VITAMIPS_GE_SIGNAL_SUSPEND && exec &&
+            exec->break_on_suspend) {
+          state->stall_pc = segment.address + pc * 4u;
+          return VITAMIPS_GE_DECODE_SUSPENDED;
+        }
         continue;
       }
     case VITAMIPS_GE_CMD_BJUMP:

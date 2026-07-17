@@ -649,6 +649,51 @@ int main(void)
     CHECK(state.saw_finish && state.finish_id == 0x88u && state.saw_end);
   }
 
+  /* break_on_suspend stops the segment right after a SUSPEND pair even
+     though more words were granted; resuming at the exact stall boundary
+     reports the stall instead of resolving one-past-the-end memory. */
+  {
+    VitaMipsGeExec exec;
+    memset(&exec, 0, sizeof(exec));
+    exec.break_on_suspend = 1u;
+    memset(&capture, 0, sizeof(capture));
+    vitamips_ge_state_init(&state);
+    vitamips_ge_state_begin_list(&state);
+    state.list_address = 0x08040000u;
+    CHECK(vitamips_ge_decode_exec(
+              &state, stream_list,
+              (uint32_t)(sizeof(stream_list) / sizeof(stream_list[0])),
+              capture_draw, &capture, &exec) ==
+          VITAMIPS_GE_DECODE_SUSPENDED);
+    CHECK(capture.calls == 1u && state.signal_count == 1u &&
+          state.signal_events[0] == 0x010033u);
+    CHECK(state.stall_pc == 0x08040000u + 6u * 4u);
+    vitamips_ge_state_begin_segment(&state);
+    exec.resume_pc = state.stall_pc;
+    CHECK(vitamips_ge_decode_exec(
+              &state, stream_list,
+              (uint32_t)(sizeof(stream_list) / sizeof(stream_list[0])),
+              capture_draw, &capture, &exec) == VITAMIPS_GE_DECODE_OK);
+    CHECK(capture.calls == 2u && state.saw_finish &&
+          state.finish_id == 0x88u);
+
+    /* SUSPEND pair as the last granted words. */
+    vitamips_ge_state_begin_list(&state);
+    state.list_address = 0x08040000u;
+    exec.resume_pc = 0u;
+    CHECK(vitamips_ge_decode_exec(&state, stream_list, 6u, capture_draw,
+                                  &capture, &exec) ==
+          VITAMIPS_GE_DECODE_SUSPENDED);
+    CHECK(state.stall_pc == 0x08040000u + 6u * 4u);
+    vitamips_ge_state_begin_segment(&state);
+    exec.resume_pc = state.stall_pc;
+    CHECK(vitamips_ge_decode_exec(&state, stream_list, 6u, capture_draw,
+                                  &capture, &exec) ==
+          VITAMIPS_GE_DECODE_STALLED);
+    CHECK(state.words_consumed == 0u && state.stall_pc ==
+          0x08040000u + 6u * 4u);
+  }
+
   vitamips_ge_state_init(&state);
   CHECK(vitamips_ge_decode(&state, overflow, 3u, 0, 0) ==
         VITAMIPS_GE_DECODE_ADDRESS_OVERFLOW);
@@ -797,7 +842,9 @@ int main(void)
     stream_request.args[3] = 0x3000u;
     CHECK(vitamips_arm_ge_handle(&stream_service, &stream_request,
                                  &response) == 0);
-    CHECK((int32_t)response == VITAMIPS_GE_DECODE_STALLED);
+    /* The resumable context enables break_on_suspend, so the SUSPEND pair
+       stops the segment even before the stall. */
+    CHECK((int32_t)response == VITAMIPS_GE_DECODE_SUSPENDED);
     CHECK(cdram.draws == 1u && cdram.begins == 1u);
     CHECK(cdram.suspends == 1u && cdram.ends == 0u);
     CHECK(stream_service.contexts[1].active == 1u &&
