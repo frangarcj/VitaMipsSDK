@@ -12,6 +12,17 @@ typedef void (*VitaMipsArmGeInvalidate)(void *context, void *address,
                                         uint32_t size);
 typedef int (*VitaMipsArmGeListBoundary)(void *context);
 
+#define VITAMIPS_ARM_GE_MAX_CONTEXTS 8u
+
+/* Execution state of one stalled display list. The register file is shared
+   by design (GE registers persist across lists); only flow position is
+   per queue. */
+typedef struct VitaMipsArmGeListContext {
+  uint32_t list_offset;
+  uint32_t resume_pc;
+  uint8_t active;
+} VitaMipsArmGeListContext;
+
 typedef struct VitaMipsArmGeService {
   VitaMipsArmGeMapOffset map_offset;
   VitaMipsArmGeInvalidate invalidate;
@@ -19,14 +30,21 @@ typedef struct VitaMipsArmGeService {
   VitaMipsArmGeInvalidate writeback;
   VitaMipsArmGeListBoundary begin_list;
   VitaMipsArmGeListBoundary end_list;
+  /* Stall boundary of an incomplete list: close the backend scene without
+     presenting, and reopen it without resetting per-list resources. Either
+     may be NULL; end_list/begin_list are used as fallback. */
+  VitaMipsArmGeListBoundary suspend_list;
+  VitaMipsArmGeListBoundary resume_list;
   VitaMipsGeDrawCallback draw;
   void *backend_context;
   VitaMipsGeState state;
+  VitaMipsArmGeListContext contexts[VITAMIPS_ARM_GE_MAX_CONTEXTS];
   int32_t last_result;
   uint32_t last_word_count;
   uint32_t last_words_consumed;
   uint32_t last_primitive_count;
   uint32_t last_signal_count;
+  uint32_t continuation_count;
   uint8_t state_initialized;
 } VitaMipsArmGeService;
 

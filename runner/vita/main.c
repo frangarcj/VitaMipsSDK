@@ -240,6 +240,8 @@ int main(void)
   ge.writeback = writeback;
   ge.begin_list = vitamips_vita_ge_gxm_begin_list;
   ge.end_list = vitamips_vita_ge_gxm_end_list;
+  ge.suspend_list = vitamips_vita_ge_gxm_suspend_list;
+  ge.resume_list = vitamips_vita_ge_gxm_resume_list;
   ge.draw = vitamips_vita_ge_gxm_draw;
   ge.backend_context = &ge_gxm;
   ge_service.name = "vitamips.ge";

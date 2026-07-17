@@ -98,7 +98,35 @@ typedef struct FakeCdram {
   uint32_t draws;
   uint32_t invalidates;
   uint32_t writebacks;
+  uint32_t begins;
+  uint32_t ends;
+  uint32_t suspends;
+  uint32_t resumes;
 } FakeCdram;
+
+static int fake_begin(void *context)
+{
+  ((FakeCdram *)context)->begins++;
+  return 0;
+}
+
+static int fake_end(void *context)
+{
+  ((FakeCdram *)context)->ends++;
+  return 0;
+}
+
+static int fake_suspend(void *context)
+{
+  ((FakeCdram *)context)->suspends++;
+  return 0;
+}
+
+static int fake_resume(void *context)
+{
+  ((FakeCdram *)context)->resumes++;
+  return 0;
+}
 
 static void *fake_map(void *context, uint32_t offset, uint32_t size)
 {
@@ -207,6 +235,17 @@ int main(void)
     0x0e020007u,             /* SIGNAL CONTINUE id 7 */
     0x0c000000u,             /* signal END */
     0x0b000000u              /* RET restores the caller OFFSET */
+  };
+  static const uint32_t stream_list[] = {
+    0x10080000u,             /* BASE */
+    0x01040100u,             /* VADDR */
+    0x1280019cu,             /* VTYPE */
+    0x04030003u,             /* PRIM in the first segment */
+    0x0e010033u,             /* SIGNAL SUSPEND id 0x33 */
+    0x0c000000u,             /* signal END; stall boundary after word 6 */
+    0x04030003u,             /* PRIM in the continuation segment */
+    0x0f000088u,             /* FINISH id 0x88 */
+    0x0c000000u
   };
   static const uint32_t jumped[] = {
     0x10080000u, 0x08040010u, 0xdeadbeefu, 0xcafebabeu,
@@ -553,6 +592,7 @@ int main(void)
   {
     ResolveHarness harness;
     VitaMipsGeExec exec;
+    memset(&exec, 0, sizeof(exec));
     memset(&harness, 0, sizeof(harness));
     harness.words = resolved_sub;
     harness.address = 0x08050000u;
@@ -581,6 +621,32 @@ int main(void)
               &state, root_call_out,
               (uint32_t)(sizeof(root_call_out) / sizeof(root_call_out[0])),
               0, 0) == VITAMIPS_GE_DECODE_BAD_FLOW_TARGET);
+  }
+
+  /* Incremental stall: the second segment resumes at stall_pc and executes
+     the remaining words exactly once. */
+  {
+    VitaMipsGeExec exec;
+    memset(&exec, 0, sizeof(exec));
+    memset(&capture, 0, sizeof(capture));
+    vitamips_ge_state_init(&state);
+    vitamips_ge_state_begin_list(&state);
+    state.list_address = 0x08040000u;
+    CHECK(vitamips_ge_decode(&state, stream_list, 6u, capture_draw,
+                             &capture) == VITAMIPS_GE_DECODE_STALLED);
+    CHECK(capture.calls == 1u && state.signal_count == 1u &&
+          state.signal_events[0] == 0x010033u);
+    CHECK(state.stall_pc == 0x08040000u + 6u * 4u);
+    CHECK(!state.saw_finish && state.words_consumed == 6u);
+    vitamips_ge_state_begin_segment(&state);
+    exec.resume_pc = state.stall_pc;
+    CHECK(vitamips_ge_decode_exec(
+              &state, stream_list,
+              (uint32_t)(sizeof(stream_list) / sizeof(stream_list[0])),
+              capture_draw, &capture, &exec) == VITAMIPS_GE_DECODE_OK);
+    CHECK(capture.calls == 2u && state.primitive_count == 2u);
+    CHECK(state.signal_count == 0u && state.words_consumed == 3u);
+    CHECK(state.saw_finish && state.finish_id == 0x88u && state.saw_end);
   }
 
   vitamips_ge_state_init(&state);
@@ -698,6 +764,70 @@ int main(void)
     CHECK(events->saw_finish == 1u && events->finish_id == 0x77u);
     CHECK(cdram.writebacks == 1u);
     CHECK(cdram.invalidates >= 2u);
+  }
+
+  /* Service-level incremental stall: a continuation resumes the queue's
+     context without re-running the executed prefix, the backend suspends
+     instead of presenting, and a desynchronized continuation is invalid. */
+  {
+    static uint32_t stream_cdram[0x1000];
+    FakeCdram cdram;
+    VitaMipsArmGeService stream_service;
+    VitaMipsKermitRequest stream_request;
+    const VitaMipsGeEventBlock *events;
+    memset(&cdram, 0, sizeof(cdram));
+    cdram.bytes = (uint8_t *)stream_cdram;
+    cdram.size = (uint32_t)sizeof(stream_cdram);
+    memcpy(cdram.bytes + 0x1000, stream_list, sizeof(stream_list));
+    memset(&stream_service, 0, sizeof(stream_service));
+    stream_service.map_offset = fake_map;
+    stream_service.invalidate = fake_invalidate;
+    stream_service.writeback = fake_writeback;
+    stream_service.begin_list = fake_begin;
+    stream_service.end_list = fake_end;
+    stream_service.suspend_list = fake_suspend;
+    stream_service.resume_list = fake_resume;
+    stream_service.draw = fake_draw;
+    stream_service.backend_context = &cdram;
+    memset(&stream_request, 0, sizeof(stream_request));
+    stream_request.command = VITAMIPS_GE_SUBMIT;
+    stream_request.args[0] = vitamips_ge_submit_metadata(20u, 0x1000u);
+    stream_request.args[1] = 6u;
+    stream_request.args[2] = 2u;
+    stream_request.args[3] = 0x3000u;
+    CHECK(vitamips_arm_ge_handle(&stream_service, &stream_request,
+                                 &response) == 0);
+    CHECK((int32_t)response == VITAMIPS_GE_DECODE_STALLED);
+    CHECK(cdram.draws == 1u && cdram.begins == 1u);
+    CHECK(cdram.suspends == 1u && cdram.ends == 0u);
+    CHECK(stream_service.contexts[1].active == 1u &&
+          stream_service.contexts[1].resume_pc ==
+              0x08001000u + 6u * 4u);
+    events = (const VitaMipsGeEventBlock *)(void *)(cdram.bytes + 0x3000);
+    CHECK(events->signal_count == 1u && events->signals[0] == 0x010033u);
+    CHECK(events->saw_finish == 0u);
+
+    /* A continuation for a different list offset must be rejected. */
+    stream_request.args[0] = vitamips_ge_submit_metadata(21u, 0x2000u);
+    stream_request.args[2] = 2u | 0x10000u;
+    CHECK(vitamips_arm_ge_handle(&stream_service, &stream_request,
+                                 &response) == 0);
+    CHECK((int32_t)response == VITAMIPS_GE_DECODE_INVALID);
+    CHECK(stream_service.contexts[1].active == 1u);
+
+    stream_request.args[0] = vitamips_ge_submit_metadata(22u, 0x1000u);
+    stream_request.args[1] =
+        (uint32_t)(sizeof(stream_list) / sizeof(stream_list[0]));
+    stream_request.args[2] = 2u | 0x10000u;
+    CHECK(vitamips_arm_ge_handle(&stream_service, &stream_request,
+                                 &response) == 0);
+    CHECK((int32_t)response == VITAMIPS_GE_DECODE_OK);
+    CHECK(cdram.draws == 2u && cdram.resumes == 1u && cdram.ends == 1u);
+    CHECK(stream_service.continuation_count == 1u);
+    CHECK(stream_service.contexts[1].active == 0u);
+    CHECK(events->signal_count == 0u && events->saw_finish == 1u &&
+          events->finish_id == 0x88u);
+    CHECK(stream_service.last_primitive_count == 2u);
   }
 
   {

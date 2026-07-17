@@ -104,6 +104,15 @@ void vitamips_ge_state_begin_list(VitaMipsGeState *state)
   state->saw_end = 0;
   state->call_depth = 0;
   state->signal_count = 0;
+  state->stall_pc = 0;
+}
+
+void vitamips_ge_state_begin_segment(VitaMipsGeState *state)
+{
+  if (!state)
+    return;
+  state->words_consumed = 0;
+  state->signal_count = 0;
 }
 
 void vitamips_ge_alpha_mask_weights(uint8_t mask, float weights[8])
@@ -208,6 +217,12 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
   root.address = state->list_address;
   root.limit = word_count;
   segment = root;
+  if (exec && exec->resume_pc != 0u) {
+    int result = flow_switch(&root, exec, exec->resume_pc, &segment, &pc,
+                             &in_root);
+    if (result != VITAMIPS_GE_DECODE_OK)
+      return result;
+  }
 
   while (steps < budget) {
     VitaMipsGePrimitive primitive;
@@ -217,8 +232,10 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
     int result;
 
     if (pc >= segment.limit) {
-      if (in_root)
+      if (in_root) {
+        state->stall_pc = segment.address + pc * 4u;
         return VITAMIPS_GE_DECODE_STALLED;
+      }
       result = segment_refresh(exec, &segment, &pc);
       if (result != VITAMIPS_GE_DECODE_OK)
         return result;
@@ -548,6 +565,7 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
             /* The END half of the pair is beyond the stall; the SIGNAL has
                not executed yet. */
             state->words_consumed--;
+            state->stall_pc = segment.address + pc * 4u;
             return VITAMIPS_GE_DECODE_STALLED;
           }
           result = segment_refresh(exec, &segment, &pc);
@@ -578,5 +596,6 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
     }
     pc++;
   }
+  state->stall_pc = segment.address + pc * 4u;
   return VITAMIPS_GE_DECODE_STALLED;
 }

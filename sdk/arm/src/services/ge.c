@@ -71,8 +71,12 @@ int vitamips_arm_ge_handle(void *context,
                            uint64_t *response)
 {
   VitaMipsArmGeService *service = context;
+  VitaMipsArmGeListContext *list_context;
   uint32_t offset;
   uint32_t word_count;
+  uint32_t queue_word;
+  uint32_t queue_id;
+  uint32_t continuation;
   uint32_t size;
   uint32_t *words;
   int result;
@@ -84,11 +88,22 @@ int vitamips_arm_ge_handle(void *context,
     return 0;
   offset = (uint32_t)request->args[0];
   word_count = (uint32_t)request->args[1];
+  queue_word = (uint32_t)request->args[2];
+  queue_id = queue_word & 0xffffu;
+  continuation = (queue_word >> 16) & 1u;
   if ((offset & 3u) != 0u || word_count == 0u ||
       word_count > VITAMIPS_GE_MAX_LIST_WORDS)
     return 0;
   size = word_count * (uint32_t)sizeof(*words);
   if (!vitamips_cdram_range_valid(offset, size))
+    return 0;
+  list_context =
+      queue_id >= 1u && queue_id <= VITAMIPS_ARM_GE_MAX_CONTEXTS ?
+      &service->contexts[queue_id - 1u] : 0;
+  /* A continuation must match the stalled list it claims to resume. */
+  if (continuation &&
+      (!list_context || !list_context->active ||
+       list_context->list_offset != offset))
     return 0;
   words = service->map_offset(service->backend_context, offset, size);
   if (!words)
@@ -100,23 +115,51 @@ int vitamips_arm_ge_handle(void *context,
     vitamips_ge_state_init(&service->state);
     service->state_initialized = 1u;
   }
-  vitamips_ge_state_begin_list(&service->state);
-  service->state.list_address = VITAMIPS_CDRAM_PSP_BASE + offset;
-  if (service->begin_list &&
-      service->begin_list(service->backend_context) < 0) {
-    result = VITAMIPS_GE_DECODE_DRAW_FAILED;
+  if (continuation) {
+    vitamips_ge_state_begin_segment(&service->state);
+    service->continuation_count++;
   } else {
-    VitaMipsGeExec exec;
-    int end_result;
-    exec.resolve = service_resolve;
-    exec.resolve_context = service;
-    result = vitamips_ge_decode_exec(&service->state, words, word_count,
-                                     service->draw,
-                                     service->backend_context, &exec);
-    end_result = service->end_list ?
-        service->end_list(service->backend_context) : 0;
-    if (result == VITAMIPS_GE_DECODE_OK && end_result < 0)
+    vitamips_ge_state_begin_list(&service->state);
+    if (list_context)
+      list_context->active = 0;
+  }
+  service->state.list_address = VITAMIPS_CDRAM_PSP_BASE + offset;
+  {
+    VitaMipsArmGeListBoundary open = continuation && service->resume_list ?
+        service->resume_list : service->begin_list;
+    if (open && open(service->backend_context) < 0) {
       result = VITAMIPS_GE_DECODE_DRAW_FAILED;
+      if (list_context)
+        list_context->active = 0;
+    } else {
+      VitaMipsGeExec exec;
+      exec.resolve = service_resolve;
+      exec.resolve_context = service;
+      exec.resume_pc = continuation ? list_context->resume_pc : 0u;
+      result = vitamips_ge_decode_exec(&service->state, words, word_count,
+                                       service->draw,
+                                       service->backend_context, &exec);
+      if (result == VITAMIPS_GE_DECODE_STALLED && list_context) {
+        /* Keep the scene and per-list resources alive across the stall. */
+        VitaMipsArmGeListBoundary suspend = service->suspend_list ?
+            service->suspend_list : service->end_list;
+        if (suspend && suspend(service->backend_context) < 0) {
+          result = VITAMIPS_GE_DECODE_DRAW_FAILED;
+          list_context->active = 0;
+        } else {
+          list_context->active = 1;
+          list_context->list_offset = offset;
+          list_context->resume_pc = service->state.stall_pc;
+        }
+      } else {
+        int end_result = service->end_list ?
+            service->end_list(service->backend_context) : 0;
+        if (result == VITAMIPS_GE_DECODE_OK && end_result < 0)
+          result = VITAMIPS_GE_DECODE_DRAW_FAILED;
+        if (list_context)
+          list_context->active = 0;
+      }
+    }
   }
   publish_events(service, (uint32_t)request->args[3]);
   service->last_result = result;

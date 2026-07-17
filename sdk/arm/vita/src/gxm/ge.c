@@ -542,6 +542,40 @@ int vitamips_vita_gxm_ge_end_list(VitaMipsVitaGxm *gxm)
   return result;
 }
 
+/* Stall boundary of an incomplete list: flush the scene without presenting
+   and release the shared mutex so framebuffer blits can interleave. */
+int vitamips_vita_gxm_ge_suspend_list(VitaMipsVitaGxm *gxm)
+{
+  int result = 0;
+  if (!gxm || !gxm->ge_list_active)
+    return -1;
+  if (gxm->ge_scene_active) {
+    gxm->last_stage = "GE endScene suspend";
+    result = sceGxmEndScene(gxm->context, NULL, NULL);
+    gxm->ge_scene_active = 0;
+  }
+  gxm->ge_list_active = 0;
+  vitamips_vita_gxm_unlock(gxm);
+  return result;
+}
+
+int vitamips_vita_gxm_ge_resume_list(VitaMipsVitaGxm *gxm)
+{
+  if (!gxm || !gxm->ge_initialized ||
+      vitamips_vita_gxm_lock(gxm) < 0)
+    return -1;
+  if (gxm->ge_list_active) {
+    vitamips_vita_gxm_unlock(gxm);
+    return -1;
+  }
+  gxm->ge_list_active = 1;
+  gxm->ge_scene_active = 0;
+  /* The list continues: keep the vertex arena cursor, and forbid texture
+     cache eviction because earlier segments may still be in flight. */
+  gxm->ge_texture_cache_reset_safe = 0;
+  return 0;
+}
+
 static SceGxmDepthFunc ge_depth_func(uint8_t function)
 {
   static const SceGxmDepthFunc functions[8] = {

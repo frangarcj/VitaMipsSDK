@@ -251,6 +251,9 @@ typedef struct VitaMipsGeState {
   uint32_t list_address;
   uint32_t words_consumed;
   uint32_t primitive_count;
+  /* GE address of the first unexecuted word when a decode returns STALLED;
+     a later segment resumes exactly there via VitaMipsGeExec.resume_pc. */
+  uint32_t stall_pc;
   VitaMipsGeRasterState raster;
   VitaMipsGeTextureState texture;
   /* Execution-local flow state: two hardware return-address/origin pairs
@@ -314,6 +317,10 @@ typedef const uint32_t *(*VitaMipsGeResolve)(void *context, uint32_t address,
 typedef struct VitaMipsGeExec {
   VitaMipsGeResolve resolve;
   void *resolve_context;
+  /* Nonzero: continue a stalled list at this GE address (state->stall_pc of
+     the previous segment) instead of at the head of the submitted words.
+     The register file, call stack and OFFSET carry over untouched. */
+  uint32_t resume_pc;
 } VitaMipsGeExec;
 
 /* Execution report shared MIPS<->ARM: one 32-bit word per SIGNAL argument
@@ -339,6 +346,9 @@ static inline uint32_t vitamips_ge_signal_id(uint32_t event)
 
 void vitamips_ge_state_init(VitaMipsGeState *state);
 void vitamips_ge_state_begin_list(VitaMipsGeState *state);
+/* Start a continuation segment of the same list: per-segment counters and
+   the signal log reset, while flow state and list results persist. */
+void vitamips_ge_state_begin_segment(VitaMipsGeState *state);
 void vitamips_ge_alpha_mask_weights(uint8_t mask, float weights[8]);
 uint8_t vitamips_ge_alpha_mask_reference(uint8_t reference, uint8_t mask);
 int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
@@ -387,6 +397,7 @@ static inline int vitamips_ge_direct_list_range(uint32_t physical,
 
 uint32_t vitamips_ge_direct_list_count(void);
 uint32_t vitamips_ge_published_list_count(void);
+uint32_t vitamips_ge_span_count(void);
 
 _Static_assert(sizeof(VitaMipsGeVertexBasic2D) == 16,
                "basic GE vertex layout");
