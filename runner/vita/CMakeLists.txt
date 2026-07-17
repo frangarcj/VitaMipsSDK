@@ -69,6 +69,7 @@ add_executable(VitaMipsRunner
   ${SDK_ROOT}/sdk/arm/src/services/me.c
   ${SDK_ROOT}/sdk/arm/src/services/ge.c
   ${SDK_ROOT}/sdk/common/src/ge.c
+  ${SDK_ROOT}/sdk/common/src/lifecycle.c
   ${SDK_ROOT}/sdk/common/src/ge_primitive.c
   ${SDK_ROOT}/sdk/common/src/ge_texture_codec.c
   ${SDK_ROOT}/sdk/common/src/ge_transform.c
@@ -83,6 +84,10 @@ add_executable(VitaMipsRunner
 if(VITAMIPS_SAMPLE STREQUAL "10-upstream-interrupt")
   target_compile_definitions(VitaMipsRunner PRIVATE
     VITAMIPS_UPSTREAM_INTERRUPT_SAMPLE=1)
+endif()
+if(VITAMIPS_SAMPLE STREQUAL "40-suspend-resume")
+  target_compile_definitions(VitaMipsRunner PRIVATE
+    VITAMIPS_SUSPEND_SAMPLE=1)
 endif()
 if(VITAMIPS_GE_ZERO_COPY STREQUAL "1")
   target_compile_definitions(VitaMipsRunner PRIVATE

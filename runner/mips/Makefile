@@ -149,6 +149,9 @@ SAMPLE_LIBS = -lpspgu
 else ifeq ($(SAMPLE),39-service-echo)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/39-service-echo/main.c
 PSPCOMPAT_LIBS = -lvitamips_pspcompat
+else ifeq ($(SAMPLE),40-suspend-resume)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/40-suspend-resume/main.c
+PSPCOMPAT_LIBS = -lvitamips_pspcompat
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else

@@ -1,6 +1,6 @@
 SDK_ROOT := $(abspath .)
 
-.PHONY: all mips test hello-libc libc-heap timer-probe mmu-probe ku1-fault-probe memory-alias-probe cdram-region-lifecycle pspsdk-template controller display-vblank vita-native-display msfs kermit-basic upstream-interrupt gu-triangle gum-indexed gum-perspective gu-primitives gum-screen-primitives gu-composite-layout gu-texture gu-texture-formats gu-lena gu-texture-extended gu-texture-swizzle gu-texture-mipmap gum-texture-3d gu-call-list gu-signal-stream ge-queue gu-blend-fix service-echo \
+.PHONY: all mips test hello-libc libc-heap timer-probe mmu-probe ku1-fault-probe memory-alias-probe cdram-region-lifecycle pspsdk-template controller display-vblank vita-native-display msfs kermit-basic upstream-interrupt gu-triangle gum-indexed gum-perspective gu-primitives gum-screen-primitives gu-composite-layout gu-texture gu-texture-formats gu-lena gu-texture-extended gu-texture-swizzle gu-texture-mipmap gum-texture-3d gu-call-list gu-signal-stream ge-queue gu-blend-fix service-echo suspend-resume \
         regression-mips clean
 
 all: test mips
@@ -116,6 +116,9 @@ gu-blend-fix: mips
 service-echo: mips
 	$(MAKE) -C samples/39-service-echo
 
+suspend-resume: mips
+	$(MAKE) -C samples/40-suspend-resume
+
 regression-mips: mips
 	$(MAKE) -C runner/mips clean all SAMPLE=triangle
 
@@ -150,5 +153,6 @@ clean:
 	$(MAKE) -C samples/37-ge-queue clean
 	$(MAKE) -C samples/38-gu-blend-fix clean
 	$(MAKE) -C samples/39-service-echo clean
+	$(MAKE) -C samples/40-suspend-resume clean
 	$(MAKE) -C runner/mips clean
 	$(MAKE) -C tests clean
