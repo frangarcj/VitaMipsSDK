@@ -741,11 +741,22 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
   - [ ] Validar en Vita `35-gu-call-list` (señales `0x51/0x52`, finish
         `0x77`, `sync=0`) y fijar su captura con
         `verify-call-list-frame.sh`. VPK compilado; pendiente de hardware.
-  - [ ] Ejecución incremental del stall sin re-decodificar desde el inicio,
-        con timing fiel SUSPEND/CONTINUE (handler antes/después de reanudar)
-        y señales entregadas una sola vez aunque la lista se estanque.
-  - [ ] Listas múltiples concurrentes, `sceGeBreak`/`sceGeContinue` y
-        `ENQUEUE_HEAD` con semántica Sony.
+  - [x] Ejecución incremental del stall sin re-decodificar: el decoder
+        registra `stall_pc` y reanuda ahí (`resume_pc`) conservando banco de
+        registros, pila CALL y `OFFSET`; ARM mantiene un contexto por cola y
+        rechaza continuaciones desincronizadas; el backend GXM suspende la
+        escena sin present, conserva el arena de vértices y prohíbe evicción
+        de texturas hasta acabar la lista.
+  - [x] Someter eager en `sceGeListUpdateStallAddr` en orden estricto de
+        encolado (una lista estancada bloquea las posteriores, como el GE) y
+        entregar las señales de cada span exactamente una vez: el handler
+        SUSPEND corre tras su span y antes de lo grabado después.
+  - [ ] Validar en Vita `36-gu-signal-stream`: el handler recolorea vértices
+        entre spans (cian = streaming fiel, magenta = batch), `sync=0`,
+        señal `0x66`, finish `0x88`, ≥3 spans, y fijar su captura con
+        `verify-signal-stream-frame.sh`. VPK compilado; pendiente hardware.
+  - [ ] `sceGeBreak`/`sceGeContinue`, `ENQUEUE_HEAD` y timing CONTINUE
+        (handler tras reanudar) con semántica Sony.
 - [ ] Fase 8.7 — segmentos Allegrex, protección y base de fastmem software.
   - [x] Confirmar en Vita `Config.M=0`: Allegrex no anuncia Config1 ni tiene
         TLB programable; prohibir `tlbr/tlbwi/tlbwr` en el probe.

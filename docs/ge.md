@@ -695,11 +695,45 @@ the list, as Sony's handler logs `bad signal sequence` in that case.
 CDRAM offset in `args[3]` and ARM writes back after decoding. The MIPS queue
 delivers `signal_func(payload, arg)` per event and `finish_func(finish_id,
 arg)` from the block instead of rescanning the list, which is what makes
-FINISH inside called lists correct. Delivery is exactly-once: callbacks fire
-only when the list completes, because a stalled list currently re-executes
-from its start when the stall moves. Faithful suspension timing (SUSPEND
-runs the handler before execution resumes; CONTINUE after) needs the
-incremental-stall step of phase 8.6 and is documented as pending.
+FINISH inside called lists correct.
+
+## Incremental stall execution
+
+A stall is a real execution boundary: the decoder records the GE address of
+the first unexecuted word (`stall_pc`) and a later segment resumes exactly
+there through `VitaMipsGeExec.resume_pc`, with the register file, CALL
+stack and `OFFSET` carried over. The ARM service keeps one execution
+context per PSP queue id; the submit word marks continuations in bit 16 and
+a continuation whose queue or list offset does not match the stalled
+context is rejected as a protocol desync instead of restarting the list.
+
+On MIPS, `sceGeListUpdateStallAddr` consumes newly granted words
+immediately, in strict enqueue order across queues — exactly like the GE,
+where a stalled head blocks the lists behind it. PSPSDK's
+`sendCommandiStall` updates the stall right after `sceGuSignal`'s
+SIGNAL/END pair, so a `SUSPEND` handler runs after its own span and before
+any command the application records afterwards — the faithful ordering.
+Each span executes exactly once, so its signals are delivered right away
+even when the list has not finished; `FINISH` still fires on completion.
+
+At a stall the Vita backend closes the open GXM scene without presenting
+and releases the shared mutex so framebuffer blits can interleave; resuming
+reopens the list without resetting the per-list vertex arena (earlier
+segments may still be in flight) and forbids texture-cache eviction for the
+remainder of the list. Consecutive scenes on the same surface preserve its
+contents, and the single present still happens at list end.
+
+`36-gu-signal-stream` proves the ordering end to end with unmodified PSPSDK
+GU: the first segment draws a red triangle and raises `SIGNAL SUSPEND
+0x66`; the handler rewrites a `.bss` vertex buffer from magenta to cyan and
+publishes it with `sceKernelDcacheWritebackRange`; the continuation segment
+then draws that buffer and `sceGuFinishId(0x88)` completes the list. A cyan
+triangle in the capture proves the handler ran between the two spans —
+magenta would mean the list executed in one batch after the callback. The
+PASS gate additionally requires `sync=0`, signal id `0x66`, finish id
+`0x88` and at least three Kermit spans (init list plus two segments).
+Hardware validation and `verify-signal-stream-frame.sh` are pending the
+next Vita session.
 
 `35-gu-call-list` records a real `GU_CALL` list once, then submits a direct
 list with clear, a red caller triangle, `SIGNAL SUSPEND 0x51`, the
