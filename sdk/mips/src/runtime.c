@@ -304,6 +304,12 @@ int vitamips_raise_virtual_interrupt(uint32_t code)
   return VITAMIPS_MIPS_OK;
 }
 
+/* Serializes services sharing a response channel: on a single-core
+   cooperative MIPS the only way to observe a busy channel is a nested
+   request issued from a callback while the outer one is still in flight,
+   which must fail loudly instead of deadlocking on its own response. */
+static volatile uint8_t g_channel_busy[VITAMIPS_NUM_CHANNELS];
+
 int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
                             volatile VitaMipsKermitRequest *request,
                             uint64_t *response)
@@ -317,6 +323,9 @@ int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
   if (mode >= VITAMIPS_NUM_MODES || channel >= VITAMIPS_NUM_CHANNELS ||
       request == 0 || response == 0)
     return VITAMIPS_MIPS_ERR_ARGUMENT;
+  if (g_channel_busy[channel])
+    return VITAMIPS_MIPS_ERR_BUSY;
+  g_channel_busy[channel] = 1;
 
   g_trace->sequence++;
   g_trace->phase = VITAMIPS_KERMIT_TRACE_WAIT_ARM;
@@ -326,8 +335,10 @@ int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
      This wait tracks boot progress, not a wedged host, so it gets a far
      larger allowance. */
   for (spin = 0; !g_shared->arm_ready; spin++) {
-    if (spin > g_timeout_spins * 64u)
+    if (spin > g_timeout_spins * 64u) {
+      g_channel_busy[channel] = 0;
       return VITAMIPS_MIPS_ERR_TIMEOUT;
+    }
     __asm__ volatile ("nop");
   }
 
@@ -361,6 +372,7 @@ int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
       g_response_target[channel] = 0;
       g_trace->timeouts++;
       g_trace->phase = VITAMIPS_KERMIT_TRACE_TIMEOUT;
+      g_channel_busy[channel] = 0;
       return VITAMIPS_MIPS_ERR_TIMEOUT;
     }
     __asm__ volatile ("nop");
@@ -370,6 +382,7 @@ int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
   REG32(0xBC300050) &= ~request_bit;
   g_trace->responses++;
   g_trace->phase = VITAMIPS_KERMIT_TRACE_COMPLETE;
+  g_channel_busy[channel] = 0;
   return VITAMIPS_MIPS_OK;
 }
 

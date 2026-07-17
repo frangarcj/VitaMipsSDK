@@ -13,7 +13,9 @@ extern "C" {
 enum VitaMipsMipsError {
   VITAMIPS_MIPS_OK = 0,
   VITAMIPS_MIPS_ERR_ARGUMENT = -1,
-  VITAMIPS_MIPS_ERR_TIMEOUT = -2
+  VITAMIPS_MIPS_ERR_TIMEOUT = -2,
+  /* A nested request on a channel whose response is still in flight. */
+  VITAMIPS_MIPS_ERR_BUSY = -3
 };
 
 typedef void (*VitaMipsVirtualInterruptHandler)(void);
