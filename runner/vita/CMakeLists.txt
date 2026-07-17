@@ -122,7 +122,8 @@ if(VITAMIPS_SAMPLE STREQUAL "15-gu-triangle" OR
    VITAMIPS_SAMPLE STREQUAL "34-gu-stencil" OR
    VITAMIPS_SAMPLE STREQUAL "35-gu-call-list" OR
    VITAMIPS_SAMPLE STREQUAL "36-gu-signal-stream" OR
-   VITAMIPS_SAMPLE STREQUAL "37-ge-queue")
+   VITAMIPS_SAMPLE STREQUAL "37-ge-queue" OR
+   VITAMIPS_SAMPLE STREQUAL "38-gu-blend-fix")
   target_compile_definitions(VitaMipsRunner PRIVATE
     VITAMIPS_GE_SAMPLE=1)
   target_sources(VitaMipsRunner PRIVATE
@@ -158,7 +159,8 @@ if(VITAMIPS_SAMPLE STREQUAL "15-gu-triangle" OR
    VITAMIPS_SAMPLE STREQUAL "34-gu-stencil" OR
    VITAMIPS_SAMPLE STREQUAL "35-gu-call-list" OR
    VITAMIPS_SAMPLE STREQUAL "36-gu-signal-stream" OR
-   VITAMIPS_SAMPLE STREQUAL "37-ge-queue")
+   VITAMIPS_SAMPLE STREQUAL "37-ge-queue" OR
+   VITAMIPS_SAMPLE STREQUAL "38-gu-blend-fix")
   target_link_libraries(VitaMipsRunner
     vitashark
     SceShaccCgExt

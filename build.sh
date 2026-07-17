@@ -10,7 +10,7 @@ MSFS_TRUSTED=${VITAMIPS_MSFS_TRUSTED:-0}
 GE_ZERO_COPY=${VITAMIPS_GE_ZERO_COPY:-1}
 GE_FORMAT_PROBE=${VITAMIPS_GE_FORMAT_PROBE:-0}
 case "$SAMPLE" in
-  triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller|06-display-vblank|07-vita-native-display|08-msfs|09-kermit-basic|10-upstream-interrupt|11-wavegen|12-threadman|13-audiolib|14-audio-audible|15-gu-triangle|16-gum-indexed|17-gum-perspective|18-gu-primitives|19-gum-screen-primitives|20-gu-composite-layout|21-gu-texture|22-gu-texture-formats|23-gu-lena|24-gu-texture-extended|25-mmu-probe|26-ku1-fault-probe|27-memory-alias-probe|28-cdram-region-lifecycle|29-gu-texture-swizzle|30-gu-texture-mipmap|31-gum-texture-3d|32-gu-alpha-blend|33-gu-alpha-mask|34-gu-stencil|35-gu-call-list|36-gu-signal-stream|37-ge-queue) ;;
+  triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller|06-display-vblank|07-vita-native-display|08-msfs|09-kermit-basic|10-upstream-interrupt|11-wavegen|12-threadman|13-audiolib|14-audio-audible|15-gu-triangle|16-gum-indexed|17-gum-perspective|18-gu-primitives|19-gum-screen-primitives|20-gu-composite-layout|21-gu-texture|22-gu-texture-formats|23-gu-lena|24-gu-texture-extended|25-mmu-probe|26-ku1-fault-probe|27-memory-alias-probe|28-cdram-region-lifecycle|29-gu-texture-swizzle|30-gu-texture-mipmap|31-gum-texture-3d|32-gu-alpha-blend|33-gu-alpha-mask|34-gu-stencil|35-gu-call-list|36-gu-signal-stream|37-ge-queue|38-gu-blend-fix) ;;
   *) echo "Unknown VITAMIPS_SAMPLE=$SAMPLE" >&2; exit 2 ;;
 esac
 case "$MSFS_TRUSTED" in
@@ -96,6 +96,7 @@ case "$SAMPLE" in
   35-gu-call-list) NAME=VitaMips-gu-call-list ;;
   36-gu-signal-stream) NAME=VitaMips-gu-signal-stream ;;
   37-ge-queue) NAME=VitaMips-ge-queue ;;
+  38-gu-blend-fix) NAME=VitaMips-gu-blend-fix ;;
 esac
 cp "$ROOT/build/vita/VitaMips.vpk" "$ROOT/dist/$NAME.vpk"
 shasum -a 256 "$ROOT/dist/$NAME.vpk" > "$ROOT/dist/$NAME.vpk.sha256"

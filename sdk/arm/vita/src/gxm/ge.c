@@ -831,7 +831,7 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
   return 0;
 }
 
-static int ge_blend_factor(uint8_t factor, int source,
+static int ge_blend_factor(uint8_t factor, uint32_t fixed, int source,
                            SceGxmBlendFactor *result)
 {
   static const SceGxmBlendFactor source_factors[6] = {
@@ -850,7 +850,24 @@ static int ge_blend_factor(uint8_t factor, int source,
     SCE_GXM_BLEND_FACTOR_DST_ALPHA,
     SCE_GXM_BLEND_FACTOR_ONE_MINUS_DST_ALPHA
   };
-  if (!result || factor >= 6u)
+  if (!result)
+    return -1;
+  /* GU_FIX (10) carries an arbitrary constant in FIXA/FIXB. GXM has no
+     constant-color blend factor, so only the exactly representable
+     constants are accepted; anything else needs a shader path and is
+     rejected rather than approximated. */
+  if (factor == 10u) {
+    if (fixed == 0x000000u) {
+      *result = SCE_GXM_BLEND_FACTOR_ZERO;
+      return 0;
+    }
+    if (fixed == 0xffffffu) {
+      *result = SCE_GXM_BLEND_FACTOR_ONE;
+      return 0;
+    }
+    return -1;
+  }
+  if (factor >= 6u)
     return -1;
   *result = source ? source_factors[factor] : destination_factors[factor];
   return 0;
@@ -880,8 +897,10 @@ static SceGxmFragmentProgram *ge_blend_fragment_program(
 
   if (!gxm || !state || !state->raster.blend_enabled ||
       state->raster.blend_op >= 5u ||
-      ge_blend_factor(state->raster.blend_src, 1, &color_src) < 0 ||
-      ge_blend_factor(state->raster.blend_dst, 0, &color_dst) < 0)
+      ge_blend_factor(state->raster.blend_src,
+                      state->raster.blend_fixed_src, 1, &color_src) < 0 ||
+      ge_blend_factor(state->raster.blend_dst,
+                      state->raster.blend_fixed_dst, 0, &color_dst) < 0)
     return NULL;
   shader_key = state->raster.texture_enabled ?
       (transformed_2d ? 2u : 3u) : (transformed_2d ? 0u : 1u);
@@ -896,9 +915,11 @@ static SceGxmFragmentProgram *ge_blend_fragment_program(
   /* PSP framebuffer alpha is stencil; ordinary blending preserves it. */
   blend.alphaSrc = SCE_GXM_BLEND_FACTOR_ZERO;
   blend.alphaDst = SCE_GXM_BLEND_FACTOR_ONE;
+  /* Key on the mapped GXM factors so the exact GU_FIX ZERO/ONE variants
+     get distinct cached programs. */
   blend_key = (uint32_t)state->raster.blend_op |
-              ((uint32_t)state->raster.blend_src << 8) |
-              ((uint32_t)state->raster.blend_dst << 16);
+              ((uint32_t)color_src << 8) |
+              ((uint32_t)color_dst << 16);
   for (index = 0u; index < VITAMIPS_GXM_GE_BLEND_CACHE_ENTRIES; index++) {
     VitaMipsGxmBlendCacheEntry *candidate = &gxm->ge_blend_cache[index];
     if (candidate->valid && candidate->shader_key == shader_key &&

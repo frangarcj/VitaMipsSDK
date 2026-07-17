@@ -115,13 +115,21 @@ int vitamips_vita_ge_gxm_draw(void *context,
   index_format = primitive->vertex_type & VITAMIPS_GE_VTYPE_INDEX_MASK;
   if (vitamips_ge_vertex_layout(primitive->vertex_type, &layout) < 0 ||
       state->raster.lighting_enabled ||
+      /* Fog applies to transformed vertices only; its shader stage does
+         not exist yet, so fogged 3D draws fail instead of rendering an
+         unfogged approximation. Through-mode ignores fog. */
+      (state->raster.fog_enabled &&
+       (primitive->vertex_type & VITAMIPS_GE_VTYPE_TRANSFORM_2D) == 0u) ||
       (state->raster.stencil_test_enabled &&
        (state->raster.stencil_fail > 5u ||
         state->raster.stencil_zfail > 5u ||
         state->raster.stencil_zpass > 5u)) ||
       (state->raster.blend_enabled &&
-       (state->raster.blend_op > 4u || state->raster.blend_src > 5u ||
-        state->raster.blend_dst > 5u)) ||
+       (state->raster.blend_op > 4u ||
+        (state->raster.blend_src > 5u &&
+         state->raster.blend_src != 10u) ||
+        (state->raster.blend_dst > 5u &&
+         state->raster.blend_dst != 10u))) ||
       (index_format != 0u && index_format != VITAMIPS_GE_VTYPE_INDEX_U8 &&
        index_format != VITAMIPS_GE_VTYPE_INDEX_U16) ||
       (index_format != 0u && primitive->index_address == 0u))
