@@ -25,6 +25,15 @@ typedef struct VitaMipsMipsGeQueue {
 
 static VitaMipsMipsGeQueue g_queues[VITAMIPS_GE_MAX_QUEUES];
 static PspGeCallbackData g_callbacks[VITAMIPS_GE_MAX_CALLBACKS];
+
+/* ARM writes SIGNAL/FINISH events here after each submit. The union keeps
+   the block on exclusive cache lines: MIPS only ever touches it through the
+   uncached alias, so no dirty neighbouring line can write back over it. */
+static union {
+  VitaMipsGeEventBlock block;
+  uint8_t pad[128];
+} g_events __attribute__((aligned(64)));
+
 static uint32_t g_sequence;
 static uint32_t g_direct_lists;
 static uint32_t g_published_lists;
@@ -111,6 +120,34 @@ static uint32_t find_finish_id(const uint32_t *words, uint32_t word_count)
   return 0;
 }
 
+static volatile VitaMipsGeEventBlock *events_uncached(void)
+{
+  return (volatile VitaMipsGeEventBlock *)(uintptr_t)
+      (physical_address(&g_events.block) | 0xa0000000u);
+}
+
+/* Sony's interrupt handler passes the low 16 bits of the SIGNAL word to the
+   registered signal handler, in list order. */
+static void deliver_signals(const VitaMipsMipsGeQueue *queue,
+                            volatile const VitaMipsGeEventBlock *events)
+{
+  PspGeCallbackData *callback;
+  uint32_t index;
+  uint32_t count = events->signal_count;
+  if (queue->callback_id < 0 ||
+      queue->callback_id >= VITAMIPS_GE_MAX_CALLBACKS)
+    return;
+  callback = &g_callbacks[queue->callback_id];
+  if (!callback->signal_func)
+    return;
+  if (count > VITAMIPS_GE_MAX_SIGNALS)
+    count = VITAMIPS_GE_MAX_SIGNALS;
+  for (index = 0; index < count; index++)
+    callback->signal_func(
+        (int)vitamips_ge_signal_id(events->signals[index]),
+        callback->signal_arg);
+}
+
 /* Lists outside the KU-managed arena still need bounded publication through
    K1. This includes libpspgu's small internal initialization list in the
    payload image. Application GU_DIRECT lists in the managed arena are already
@@ -181,26 +218,51 @@ static int submit_queue(VitaMipsMipsGeQueue *queue)
     publish_list(producer_list(queue->list), list_address, words);
     g_published_lists++;
   }
-  clear_request();
-  g_request->args[0] = vitamips_ge_submit_metadata(++g_sequence, offset);
-  g_request->args[1] = words;
-  g_request->args[2] = (uint32_t)queue->id;
-  transport = vitamips_kermit_request(VITAMIPS_GE_MODE, VITAMIPS_GE_SUBMIT,
-                                      VITAMIPS_GE_CHANNEL, g_request,
-                                      &response);
-  if (transport != VITAMIPS_MIPS_OK) {
-    queue->state = PSP_GE_LIST_STALL_REACHED;
-    return -5;
-  }
-  result = (int32_t)response;
-  queue->state = result == VITAMIPS_GE_DECODE_OK ? PSP_GE_LIST_DONE :
-                 result == VITAMIPS_GE_DECODE_STALLED ?
-                 PSP_GE_LIST_STALL_REACHED : result;
-  if (result == VITAMIPS_GE_DECODE_OK) {
-    const uint32_t *wire =
-        (const uint32_t *)(uintptr_t)(list_address | 0xa0000000u);
-    queue->submitted = 1;
-    signal_finish(queue, find_finish_id(wire, words));
+  {
+    volatile VitaMipsGeEventBlock *events = 0;
+    uint32_t events_offset = 0;
+    if (cdram_pointer(&g_events.block, sizeof(g_events.block),
+                      &events_offset)) {
+      volatile uint32_t *word;
+      uint32_t index;
+      events = events_uncached();
+      word = (volatile uint32_t *)events;
+      for (index = 0;
+           index < sizeof(VitaMipsGeEventBlock) / sizeof(*word); index++)
+        word[index] = 0;
+    } else {
+      events_offset = 0;
+    }
+    clear_request();
+    g_request->args[0] = vitamips_ge_submit_metadata(++g_sequence, offset);
+    g_request->args[1] = words;
+    g_request->args[2] = (uint32_t)queue->id;
+    g_request->args[3] = events_offset;
+    transport = vitamips_kermit_request(VITAMIPS_GE_MODE, VITAMIPS_GE_SUBMIT,
+                                        VITAMIPS_GE_CHANNEL, g_request,
+                                        &response);
+    if (transport != VITAMIPS_MIPS_OK) {
+      queue->state = PSP_GE_LIST_STALL_REACHED;
+      return -5;
+    }
+    result = (int32_t)response;
+    queue->state = result == VITAMIPS_GE_DECODE_OK ? PSP_GE_LIST_DONE :
+                   result == VITAMIPS_GE_DECODE_STALLED ?
+                   PSP_GE_LIST_STALL_REACHED : result;
+    if (result == VITAMIPS_GE_DECODE_OK) {
+      queue->submitted = 1;
+      /* Exactly-once delivery: a stalled list re-executes from its start
+         when the stall moves, so callbacks fire only on the completed run. */
+      if (events) {
+        deliver_signals(queue, events);
+        if (events->saw_finish)
+          signal_finish(queue, events->finish_id & 0xffffu);
+      } else {
+        const uint32_t *wire =
+            (const uint32_t *)(uintptr_t)(list_address | 0xa0000000u);
+        signal_finish(queue, find_finish_id(wire, words));
+      }
+    }
   }
   return result;
 }
