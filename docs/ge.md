@@ -1,5 +1,34 @@
 # PSP GE backend
 
+## GXM equivalents of GE list features
+
+Surveyed against the installed VitaSDK `gxm.h`, vitaGL and Vita3K notes.
+GXM has partial analogues of the GE list machinery, but none preserves GE
+semantics, which is why VitaMips interprets lists in the decoder and emits
+into the immediate context:
+
+- `sceGuCallList` (CALL/RET) ~ deferred contexts plus
+  `sceGxmBeginCommandList`/`sceGxmEndCommandList`/`sceGxmExecuteCommandList`.
+  A GE CALL inherits the caller's register file and callee changes persist
+  after RET; a GXM command list is self-contained, inherits nothing and
+  leaves the immediate context state undefined afterwards. Usable later as
+  a cache for hot self-contained sublists, never as a 1:1 lowering.
+- Stall streaming (`sceGeListUpdateStallAddr`) has no public equivalent.
+  GE is pull (GPU consumes application memory up to the stall); GXM is
+  push (the driver emits the VDM control stream into ring buffers).
+  `sceGxmMidSceneFlush` is the closest tool: it kicks accumulated vertex
+  work mid-scene and could overlap GPU/CPU on long lists.
+- SIGNAL/FINISH callbacks ~ `SceGxmNotification` (EndScene, MidSceneFlush
+  and the Transfer functions): the GPU writes a value to an address and
+  `sceGxmNotificationWait` blocks on it. They are passive fences; nothing
+  in GXM invokes CPU handlers or pauses the stream like SIGNAL SUSPEND, so
+  the MIPS event block plus queue emulation is required.
+- List queue, `EnQueueHead`, `sceGeBreak/Continue`: no public equivalent;
+  one implicit queue per immediate context plus the display queue.
+- `sceGxmDrawPrecomputed` (precomputed vertex/fragment state) is the
+  cheapest analogue of re-running a small GE sublist and the natural tool
+  if hot repeated draws ever need CPU-cost optimization.
+
 ## Boundary
 
 GU and GUM are not reimplemented RPC APIs. They are the PSPSDK user libraries
