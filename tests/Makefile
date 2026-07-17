@@ -12,6 +12,7 @@ MEMORY_TARGET := $(BUILD_DIR)/test_memory
 MIPS_MEMORY_TARGET := $(BUILD_DIR)/test_mips_memory
 CLOCK_TARGET := $(BUILD_DIR)/test_clock
 SERVICE_TARGET := $(BUILD_DIR)/test_service
+CONTROL_TARGET := $(BUILD_DIR)/test_control
 TIMER_TARGET := $(BUILD_DIR)/test_timer
 MODULE_TARGET := $(BUILD_DIR)/test_module
 INPUT_TARGET := $(BUILD_DIR)/test_input
@@ -27,7 +28,8 @@ GE_TRANSFORM_TARGET := $(BUILD_DIR)/test_ge_transform
 GE_TEXTURE_CODEC_TARGET := $(BUILD_DIR)/test_ge_texture_codec
 TARGETS := $(RPC_TARGET) $(DISPATCH_TARGET) $(LOG_TARGET) $(MEMORY_TARGET) \
            $(MIPS_MEMORY_TARGET) \
-           $(CLOCK_TARGET) $(SERVICE_TARGET) $(TIMER_TARGET) $(MODULE_TARGET) \
+           $(CLOCK_TARGET) $(SERVICE_TARGET) $(CONTROL_TARGET) \
+           $(TIMER_TARGET) $(MODULE_TARGET) \
            $(INPUT_TARGET) $(DISPLAY_TARGET) $(MSFS_TARGET) $(AUDIOTARGET) \
            $(AUDIO_QUEUE_TARGET) $(ME_TARGET) $(GE_TARGET) $(GE_VERTEX_TARGET) \
            $(GE_PRIMITIVE_TARGET) $(GE_TRANSFORM_TARGET) \
@@ -76,6 +78,17 @@ $(SERVICE_TARGET): test_service.c ../sdk/arm/src/service.c \
 	$(CC) $(CPPFLAGS) -I../sdk/arm/include $(CFLAGS) $(SANITIZERS) \
 		test_service.c ../sdk/arm/src/service.c \
 		../sdk/arm/src/services/display.c -o $@
+
+$(CONTROL_TARGET): test_control.c ../sdk/arm/src/services/control.c \
+                   ../sdk/arm/src/services/echo.c \
+                   ../sdk/arm/include/vitamips/arm/services/control.h \
+                   ../sdk/arm/include/vitamips/arm/services/echo.h \
+                   ../sdk/common/include/vitamips/service_registry.h \
+                   ../sdk/common/include/vitamips/echo.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) -I../sdk/arm/include $(CFLAGS) $(SANITIZERS) \
+		test_control.c ../sdk/arm/src/services/control.c \
+		../sdk/arm/src/services/echo.c -o $@
 
 $(TIMER_TARGET): test_timer.c \
                  ../sdk/mips/include/vitamips/mips/timer.h
@@ -175,6 +188,7 @@ test: $(TARGETS)
 	ASAN_OPTIONS=abort_on_error=1 $(MIPS_MEMORY_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(CLOCK_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(SERVICE_TARGET)
+	ASAN_OPTIONS=abort_on_error=1 $(CONTROL_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(TIMER_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(MODULE_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(INPUT_TARGET)
