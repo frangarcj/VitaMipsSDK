@@ -69,9 +69,34 @@ ssize_t _write(int fd, const void *buffer, size_t size)
   shared = vitamips_mips_shared();
   if (shared->last_error == 40)
     shared->last_error = 41;
-  (void)vitamips_log_write(&shared->log, (const char *)buffer, size);
-  /* stdout is deliberately lossy/non-blocking: report consumption to Newlib
-     and expose overflow through log.dropped instead of stalling Allegrex. */
+  {
+    /* Apply back-pressure so a line longer than the 64-byte ring is not
+       truncated: write each byte, and when the ring is full wait for ARM to
+       drain before continuing. The wait is bounded so a host that stopped
+       draining cannot hang the Allegrex - only then is the remainder dropped
+       (via log.dropped), so the counter still means "actually lost". */
+    const char *data = (const char *)buffer;
+    size_t remaining = size;
+    while (remaining) {
+      uint32_t head = shared->log.head;
+      if (head - shared->log.tail < VITAMIPS_LOG_CAPACITY) {
+        shared->log.data[head % VITAMIPS_LOG_CAPACITY] = *data++;
+        vitamips_log_barrier();
+        shared->log.head = head + 1u;
+        remaining--;
+      } else {
+        uint32_t spins = 0;
+        while (spins++ < 40000000u &&
+               shared->log.head - shared->log.tail >= VITAMIPS_LOG_CAPACITY)
+          vitamips_log_barrier();
+        if (shared->log.head - shared->log.tail >= VITAMIPS_LOG_CAPACITY) {
+          shared->log.dropped += (uint32_t)remaining;
+          vitamips_log_barrier();
+          break;
+        }
+      }
+    }
+  }
   return (ssize_t)size;
 }
 
