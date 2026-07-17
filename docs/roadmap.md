@@ -717,6 +717,35 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
   - [ ] Fog, iluminación y shaders por estado restantes.
 - [ ] Fase 8.6 — scheduler fiel: listas múltiples, `CALL/RET`, `SIGNAL`,
       callbacks, break/continue y actualización incremental del stall.
+  - [x] Revertir en `libpspgu.a` `sceGuCallList` (`BASE`+`CALL`, y la pareja
+        `SIGNAL_CALL 0x11`+`END` del call mode 1), el `RET` que emite
+        `sceGuFinish` en contexto `GU_CALL`, y `sceGuSignal`
+        (`SIGNAL (sel<<16)|payload` + `END`). Confirmar en uofw que el
+        selector son los bits 16..23 y que el handler recibe los 16 bajos.
+  - [x] Implementar `CALL/RET` con la pila hardware real de profundidad 2
+        (`RADR1/RADR2` + `OADR1/OADR2`): `RET` restaura también `OFFSET`;
+        el tercer `CALL` anidado y el `RET` sin pareja fallan la lista.
+  - [x] Resolver objetivos de flujo fuera del rango sometido con ventanas
+        CDRAM acotadas de 1024 palabras e invalidación exacta por ventana,
+        con re-resolución cuando el callee agota su ventana.
+  - [x] Decodificar `SIGNAL SUSPEND/CONTINUE` como pareja `SIGNAL`+`END`
+        obligatoria (secuencia mala = fallo; stall entre ambos no ejecuta la
+        señal). Otros behaviors se rechazan explícitamente.
+  - [x] Publicar señales y FINISH en un `VitaMipsGeEventBlock` compartido
+        (offset CDRAM en `args[3]`, writeback ARM, lectura MIPS uncached) y
+        entregar los callbacks PSP `signal_func`/`finish_func` desde ahí,
+        exactamente una vez, en orden de lista.
+  - [x] Regresiones host: CALL/RET en rango y por resolver, overflow y
+        underflow de pila, parejas SIGNAL malformadas/estancadas y bloque de
+        eventos a nivel de servicio.
+  - [ ] Validar en Vita `35-gu-call-list` (señales `0x51/0x52`, finish
+        `0x77`, `sync=0`) y fijar su captura con
+        `verify-call-list-frame.sh`. VPK compilado; pendiente de hardware.
+  - [ ] Ejecución incremental del stall sin re-decodificar desde el inicio,
+        con timing fiel SUSPEND/CONTINUE (handler antes/después de reanudar)
+        y señales entregadas una sola vez aunque la lista se estanque.
+  - [ ] Listas múltiples concurrentes, `sceGeBreak`/`sceGeContinue` y
+        `ENQUEUE_HEAD` con semántica Sony.
 - [ ] Fase 8.7 — segmentos Allegrex, protección y base de fastmem software.
   - [x] Confirmar en Vita `Config.M=0`: Allegrex no anuncia Config1 ni tiene
         TLB programable; prohibir `tlbr/tlbwi/tlbwr` en el probe.

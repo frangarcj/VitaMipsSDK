@@ -659,3 +659,54 @@ stencil physically share storage. Vita currently keeps S8 stencil separate
 from color alpha. Synchronizing writes between them remains necessary before
 claiming faithful `DST_ALPHA` after stencil operations or 5551/4444 stencil
 resolution.
+
+## Display-list flow control and callbacks
+
+Disassembly of the installed PSPSDK `libpspgu.a` fixes the producer
+contract. `sceGuCallList` (call mode 0) emits `BASE ((list >> 8) & 0xf0000)`
+followed by `CALL (list & 0xffffff)`; finishing a `GU_CALL` context emits one
+bare `RET 0x0b000000`. `sceGuSignal(a, b)` emits
+`SIGNAL ((a & 0xff) << 16) | (b & 0xffff)` plus `END`, and appends
+`FINISH; END` when the first argument is 3. Sony's `_sceGeListInterrupt`
+(uofw `ge.c`) dispatches on bits 16..23 — so PSPSDK's first argument is the
+behavior selector and the second is the payload delivered to the signal
+handler as `signalCmd & 0xFFFF`. GU's call mode 1 instead splits the callee
+address across `SIGNAL_CALL 0x11` and its `END`; that software path and the
+other signal behaviors remain rejected, never approximated.
+
+The GE core has exactly two return-address/origin register pairs
+(`RADR1/RADR2`, `OADR1/OADR2` at `0xBD400110..`), which is why Sony's driver
+implements deeper nesting with a software stack behind `SIGNAL_CALL`. The
+portable decoder therefore implements a depth-2 hardware CALL stack; a third
+nested `CALL` fails with `CALL_OVERFLOW` and a bare `RET` with
+`CALL_UNDERFLOW`. `RET` restores the caller's `OFFSET` register together
+with the return address, matching the saved `OADRn` pair.
+
+`CALL`, `RET` and `JUMP` targets that leave the submitted range resolve
+through a backend callback: the ARM service normalizes the GE address to a
+CDRAM offset, maps a bounded 1024-word window and invalidates exactly that
+window; the decoder re-resolves at the first unconsumed word when a callee
+outlives its window. A stall between `SIGNAL` and its mandatory `END` leaves
+the SIGNAL unexecuted (`STALLED`), and a SIGNAL not followed by `END` fails
+the list, as Sony's handler logs `bad signal sequence` in that case.
+
+`SUSPEND` and `CONTINUE` signals are recorded in list order into a shared
+`VitaMipsGeEventBlock` (signal words plus FINISH id) that MIPS passes by
+CDRAM offset in `args[3]` and ARM writes back after decoding. The MIPS queue
+delivers `signal_func(payload, arg)` per event and `finish_func(finish_id,
+arg)` from the block instead of rescanning the list, which is what makes
+FINISH inside called lists correct. Delivery is exactly-once: callbacks fire
+only when the list completes, because a stalled list currently re-executes
+from its start when the stall moves. Faithful suspension timing (SUSPEND
+runs the handler before execution resumes; CONTINUE after) needs the
+incremental-stall step of phase 8.6 and is documented as pending.
+
+`35-gu-call-list` records a real `GU_CALL` list once, then submits a direct
+list with clear, a red caller triangle, `SIGNAL SUSPEND 0x51`, the
+`sceGuCallList` callee drawing a green triangle, `SIGNAL CONTINUE 0x52`, a
+blue triangle after the `RET`, and `sceGuFinishId(0x77)`. The PASS gate
+checks both signal ids in order, one finish callback with id `0x77` and
+`sync=0`. Host regressions cover in-root CALL/RET, resolver windows with
+forced refreshes, depth overflow/underflow, malformed and stalled signal
+pairs, and the service-level event block. Hardware validation and its frame
+capture (`verify-call-list-frame.sh`) are pending the next Vita session.
