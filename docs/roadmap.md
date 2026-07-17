@@ -523,20 +523,33 @@ Base ME antes de exponer servicios nuevos:
 - [ ] Registrar canal 2 sólo cuando exista ese backend, sin reutilizar el
       antiguo handler gráfico como falsa compatibilidad ME.
 
-- [ ] Definir descriptor compartido `VitaMipsService`.
-- [ ] Permitir registrar un par cliente MIPS/servidor ARM.
-- [ ] Asignar dinámicamente modo 0..15 y canal 0..2.
-- [ ] Reservar un servicio de control/negociación.
-- [ ] Negociar `service_id`, versión ABI y capabilities.
-- [ ] Soportar transports RPC, RING y SNAPSHOT.
-- [ ] Serializar servicios que compartan canal de respuesta.
-- [ ] Añadir plantilla/generador de servicio con:
-  - [ ] protocolo común;
-  - [ ] cliente MIPS;
-  - [ ] servidor ARM;
-  - [ ] tests host;
-  - [ ] sample.
-- [ ] Mantener registro de IDs sin colisiones.
+- [x] Definir descriptor compartido `VitaMipsServiceDescriptor` (28 bytes
+      de wire: id, ABI major.minor, capabilities, command_base, región
+      compartida, transporte, modo/canal, dinámico). Ver `docs/services.md`.
+- [x] Permitir registrar un par cliente MIPS/servidor ARM sin tocar el
+      runtime: tabla de descriptores ARM + `vitamips_service_negotiate` /
+      `vitamips_service_rpc` en MIPS.
+- [x] Asignar dinámicamente modo 0..15 y canal 0..2: modo libre más bajo no
+      reservado al registrar (antes de arrancar el transporte), canal por la
+      política de routing Sony; los modos legacy 3/5/6/15 quedan congelados
+      y reservados.
+- [x] Reservar el servicio de control en modo 15 canal 0 (`0xE100`).
+- [x] Negociar `service_id`, versión ABI (major igual, minor >=) y
+      capabilities, con descriptor completo por bloque CDRAM y respuesta
+      empaquetada de 64 bits como fallback; rechazos tipados sin inventar
+      descriptores.
+- [x] Tipar transports RPC, RING y SNAPSHOT en el descriptor. Las regiones
+      RING/SNAPSHOT de los servicios legacy se declararán al migrarlos.
+- [x] Serializar servicios que compartan canal: ARM ya serializa por worker
+      y el cliente MIPS falla con `ERR_BUSY` la request anidada sobre un
+      canal en vuelo en vez de interbloquearse.
+- [x] Plantilla de servicio (echo) con protocolo común, cliente MIPS,
+      servidor ARM, tests host (`test_control`) y sample `39-service-echo`.
+      El generador declarativo sigue abierto en la deuda.
+- [x] Registro de IDs sin colisiones: enum append-only compartido y rechazo
+      de duplicados en la tabla.
+- [ ] Validar `39-service-echo` en Vita (negociación, 8 RPCs exactas y
+      rechazo de id inexistente). VPK compilado; pendiente hardware.
 
 Hecho cuando: un tercero puede añadir un servicio sin modificar el núcleo del
 runtime ni conocer los registros Kermit.
