@@ -157,7 +157,8 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
   gxm->vdm_uid = gxm->vertex_ring_uid = gxm->fragment_ring_uid = -1;
   gxm->fragment_usse_uid = gxm->patcher_uid = -1;
   gxm->patcher_vertex_usse_uid = gxm->patcher_fragment_usse_uid = -1;
-  gxm->framebuffer_uid = gxm->depth_uid = gxm->stencil_uid = -1;
+  gxm->framebuffer_uids[0] = gxm->framebuffer_uids[1] = -1;
+  gxm->depth_uid = gxm->stencil_uid = -1;
   gxm->vertex_uid = gxm->index_uid = -1;
   gxm->ge_vertex_uid = gxm->ge_texture_uid = -1;
 
@@ -214,20 +215,28 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
   if ((res = sceGxmCreateRenderTarget(&target, &gxm->target)) < 0)
     return res;
 
-  gxm->last_stage = "framebuffer_alloc";
-  gxm->framebuffer = framebuffer_alloc(&gxm->framebuffer_uid);
-  if (!gxm->framebuffer)
-    return -1;
-  gxm->last_stage = "sceGxmSyncObjectCreate";
-  if ((res = sceGxmSyncObjectCreate(&gxm->display_sync)) < 0)
-    return res;
-  gxm->last_stage = "sceGxmColorSurfaceInit";
-  if ((res = sceGxmColorSurfaceInit(
-           &gxm->surface, SCE_GXM_COLOR_FORMAT_A8B8G8R8,
-           SCE_GXM_COLOR_SURFACE_LINEAR, SCE_GXM_COLOR_SURFACE_SCALE_NONE,
-           SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT, VITAMIPS_GXM_WIDTH, VITAMIPS_GXM_HEIGHT, VITAMIPS_GXM_STRIDE,
-           gxm->framebuffer)) < 0)
-    return res;
+  {
+    uint32_t i;
+    for (i = 0; i < VITAMIPS_GXM_BUFFER_COUNT; i++) {
+      gxm->last_stage = "framebuffer_alloc";
+      gxm->framebuffers[i] = framebuffer_alloc(&gxm->framebuffer_uids[i]);
+      if (!gxm->framebuffers[i])
+        return -1;
+      gxm->last_stage = "sceGxmSyncObjectCreate";
+      if ((res = sceGxmSyncObjectCreate(&gxm->display_sync[i])) < 0)
+        return res;
+      gxm->last_stage = "sceGxmColorSurfaceInit";
+      if ((res = sceGxmColorSurfaceInit(
+               &gxm->surfaces[i], SCE_GXM_COLOR_FORMAT_A8B8G8R8,
+               SCE_GXM_COLOR_SURFACE_LINEAR, SCE_GXM_COLOR_SURFACE_SCALE_NONE,
+               SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT, VITAMIPS_GXM_WIDTH,
+               VITAMIPS_GXM_HEIGHT, VITAMIPS_GXM_STRIDE,
+               gxm->framebuffers[i])) < 0)
+        return res;
+    }
+  }
+  gxm->back = 0;
+  gxm->front = 1;
   {
     void *depth = mapped_alloc(VITAMIPS_GXM_WIDTH * VITAMIPS_GXM_HEIGHT * 4,
                                SCE_GXM_MEMORY_ATTRIB_READ |
@@ -423,12 +432,16 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
   mapped_free(gxm->vertex_uid);
   mapped_free(gxm->ge_vertex_uid);
   mapped_free(gxm->ge_texture_uid);
-  if (gxm->display_sync) {
-    /* Drain pending flips before the framebuffer they reference is freed. */
+  if (gxm->display_sync[0] || gxm->display_sync[1]) {
+    uint32_t i;
+    /* Drain pending flips before the framebuffers they reference are freed. */
     sceGxmDisplayQueueFinish();
-    sceGxmSyncObjectDestroy(gxm->display_sync);
+    for (i = 0; i < VITAMIPS_GXM_BUFFER_COUNT; i++)
+      if (gxm->display_sync[i])
+        sceGxmSyncObjectDestroy(gxm->display_sync[i]);
   }
-  mapped_free(gxm->framebuffer_uid);
+  mapped_free(gxm->framebuffer_uids[0]);
+  mapped_free(gxm->framebuffer_uids[1]);
   mapped_free(gxm->stencil_uid);
   mapped_free(gxm->depth_uid);
   sceGxmDestroyRenderTarget(gxm->target);

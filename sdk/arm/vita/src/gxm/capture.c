@@ -44,7 +44,8 @@ int vitamips_vita_gxm_capture_ppm(VitaMipsVitaGxm *gxm, const char *path)
     result = write_all(fd, header, (uint32_t)header_size);
   for (y = 0; result >= 0 && y < VITAMIPS_GXM_HEIGHT; y++) {
     for (x = 0; x < VITAMIPS_GXM_WIDTH; x++) {
-      uint32_t pixel = gxm->framebuffer[y * VITAMIPS_GXM_STRIDE + x];
+      uint32_t pixel =
+          gxm->framebuffers[gxm->front][y * VITAMIPS_GXM_STRIDE + x];
       row[x * 3u] = (uint8_t)pixel;
       row[x * 3u + 1u] = (uint8_t)(pixel >> 8);
       row[x * 3u + 2u] = (uint8_t)(pixel >> 16);

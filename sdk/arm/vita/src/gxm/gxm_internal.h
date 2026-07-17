@@ -12,6 +12,7 @@
 #define VITAMIPS_GXM_WIDTH 960u
 #define VITAMIPS_GXM_HEIGHT 544u
 #define VITAMIPS_GXM_STRIDE 960u
+#define VITAMIPS_GXM_BUFFER_COUNT 2u
 #define VITAMIPS_GXM_FRAMEBUFFER_BYTES \
   (VITAMIPS_GXM_STRIDE * VITAMIPS_GXM_HEIGHT * 4u)
 #define VITAMIPS_GXM_MAX_VERTICES 96u
@@ -50,17 +51,19 @@ struct VitaMipsVitaGxm {
   int ge_scene_active;
   int shark_initialized;
   int display_result;
-  /* Bound to beginScene as the fragment sync object and to display-queue
-     entries, so the queue thread flips only after the GPU finishes the
-     scene that rendered into the framebuffer. */
-  SceGxmSyncObject *display_sync;
+  /* Double-buffered swapchain. Scenes render into framebuffers[back] with
+     display_sync[back] as their fragment sync object; presenting queues a
+     flip against display_sync[front] (the buffer being displaced) and swaps
+     the indices. capture reads framebuffers[front], the last presented
+     frame. */
+  SceGxmSyncObject *display_sync[VITAMIPS_GXM_BUFFER_COUNT];
   SceUID mutex;
   const char *last_stage;
   void *context_host;
   SceGxmContext *context;
   SceGxmRenderTarget *target;
   SceGxmShaderPatcher *patcher;
-  SceGxmColorSurface surface;
+  SceGxmColorSurface surfaces[VITAMIPS_GXM_BUFFER_COUNT];
   SceGxmDepthStencilSurface depth_surface;
   SceGxmShaderPatcherId vertex_id;
   SceGxmShaderPatcherId fragment_id;
@@ -125,7 +128,7 @@ struct VitaMipsVitaGxm {
   SceUID patcher_uid;
   SceUID patcher_vertex_usse_uid;
   SceUID patcher_fragment_usse_uid;
-  SceUID framebuffer_uid;
+  SceUID framebuffer_uids[VITAMIPS_GXM_BUFFER_COUNT];
   SceUID depth_uid;
   SceUID stencil_uid;
   SceUID vertex_uid;
@@ -135,7 +138,9 @@ struct VitaMipsVitaGxm {
   void *fragment_usse;
   void *patcher_vertex_usse;
   void *patcher_fragment_usse;
-  uint32_t *framebuffer;
+  uint32_t *framebuffers[VITAMIPS_GXM_BUFFER_COUNT];
+  uint32_t back;
+  uint32_t front;
   VitaMipsGxmLegacyVertex *vertices;
   uint16_t *indices;
   VitaMipsGeVertex *ge_vertices;
@@ -162,6 +167,8 @@ void *vitamips_vita_gxm_alloc(uint32_t size, uint32_t attributes,
                               SceUID *uid);
 int vitamips_vita_gxm_present_surface(VitaMipsVitaGxm *gxm,
                                       const char *complete_stage);
+int vitamips_vita_gxm_present_locked(VitaMipsVitaGxm *gxm,
+                                     const char *complete_stage);
 int vitamips_vita_gxm_ge_stage_texture(
     VitaMipsVitaGxm *gxm, const VitaMipsGeTextureState *state,
     const void *const pixels[8], const void *clut_pixels,

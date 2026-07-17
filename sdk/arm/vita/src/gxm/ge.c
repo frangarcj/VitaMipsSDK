@@ -521,8 +521,8 @@ static int ge_begin_scene(VitaMipsVitaGxm *gxm)
     return 0;
   gxm->last_stage = "GE beginScene";
   result = sceGxmBeginScene(gxm->context, 0, gxm->target, NULL, NULL,
-                            gxm->display_sync,
-                            &gxm->surface, &gxm->depth_surface);
+                            gxm->display_sync[gxm->back],
+                            &gxm->surfaces[gxm->back], &gxm->depth_surface);
   if (result >= 0)
     gxm->ge_scene_active = 1;
   return result;

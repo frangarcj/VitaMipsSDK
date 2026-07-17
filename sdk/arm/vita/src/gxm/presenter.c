@@ -1,25 +1,29 @@
 #include "gxm_internal.h"
 
-#include <psp2/display.h>
 
-#include <string.h>
-
+/* Queue a flip of the back buffer and swap the swapchain indices. The queue
+   thread waits on display_sync[back] (the scene's fragmentSyncObject) and
+   flips in the callback, so no sceGxmFinish is needed on the render path. */
+int vitamips_vita_gxm_present_locked(VitaMipsVitaGxm *gxm,
+                                     const char *complete_stage)
+{
+  uint32_t base = (uint32_t)(uintptr_t)gxm->framebuffers[gxm->back];
+  gxm->display_result = sceGxmDisplayQueueAddEntry(
+      gxm->display_sync[gxm->front], gxm->display_sync[gxm->back], &base);
+  gxm->front = gxm->back;
+  gxm->back ^= 1u;
+  gxm->last_stage = complete_stage;
+  return gxm->display_result;
+}
 
 int vitamips_vita_gxm_present_surface(VitaMipsVitaGxm *gxm,
                                       const char *complete_stage)
 {
-  uint32_t base;
   int result;
 
   if ((result = sceGxmEndScene(gxm->context, NULL, NULL)) < 0)
     return result;
-  /* The queue thread waits on display_sync (the scene's fragmentSyncObject)
-     and flips in the callback, so no sceGxmFinish is needed here. */
-  base = (uint32_t)(uintptr_t)gxm->framebuffer;
-  gxm->display_result = sceGxmDisplayQueueAddEntry(
-      gxm->display_sync, gxm->display_sync, &base);
-  gxm->last_stage = complete_stage;
-  return gxm->display_result;
+  return vitamips_vita_gxm_present_locked(gxm, complete_stage);
 }
 
 static void unpack_rgba(uint32_t rgba, float out[4]) {
@@ -33,7 +37,6 @@ static void unpack_rgba(uint32_t rgba, float out[4]) {
 static int draw_legacy_locked(VitaMipsVitaGxm *gxm,
                               const int32_t *coords, uint32_t vcount,
                               uint32_t flat_color) {
-  SceDisplayFrameBuf fb;
   float bg[4];
   float col[4];
   void *uniforms;
@@ -62,8 +65,10 @@ static int draw_legacy_locked(VitaMipsVitaGxm *gxm,
   }
 
   gxm->last_stage = "draw_list beginScene";
-  if ((res = sceGxmBeginScene(gxm->context, 0, gxm->target, NULL, NULL, NULL,
-                              &gxm->surface, &gxm->depth_surface)) < 0)
+  if ((res = sceGxmBeginScene(gxm->context, 0, gxm->target, NULL, NULL,
+                              gxm->display_sync[gxm->back],
+                              &gxm->surfaces[gxm->back],
+                              &gxm->depth_surface)) < 0)
     return res;
 
   sceGxmSetFrontDepthFunc(gxm->context, SCE_GXM_DEPTH_FUNC_ALWAYS);
@@ -96,19 +101,8 @@ static int draw_legacy_locked(VitaMipsVitaGxm *gxm,
   gxm->last_stage = "draw_list endScene";
   if ((res = sceGxmEndScene(gxm->context, NULL, NULL)) < 0)
     return res;
-  sceGxmFinish(gxm->context);
-
-  memset(&fb, 0, sizeof(fb));
-  fb.size = sizeof(fb);
-  fb.base = gxm->framebuffer;
-  fb.pitch = VITAMIPS_GXM_STRIDE;
-  fb.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
-  fb.width = VITAMIPS_GXM_WIDTH;
-  fb.height = VITAMIPS_GXM_HEIGHT;
-  gxm->last_stage = "draw_list setFrameBuf";
-  gxm->display_result = sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
-  gxm->last_stage = "draw_list complete";
-  return 0;
+  res = vitamips_vita_gxm_present_locked(gxm, "draw_list complete");
+  return res < 0 ? res : 0;
 }
 
 int vitamips_vita_gxm_draw_legacy(VitaMipsVitaGxm *gxm,
@@ -156,15 +150,20 @@ static uint32_t psp_pixel(const void *pixels, uint32_t index, uint32_t format) {
 static int blit_locked(VitaMipsVitaGxm *gxm, const void *pixels,
                        uint32_t width, uint32_t height, uint32_t stride,
                        uint32_t pixel_format) {
-  SceDisplayFrameBuf fb;
+  uint32_t *target;
   uint32_t x, y, scale;
   if (!gxm->initialized || !pixels || stride < width || pixel_format > 3 ||
       !((width == 480 && height == 272) ||
         (width == VITAMIPS_GXM_WIDTH && height == VITAMIPS_GXM_HEIGHT)))
     return -1;
+  /* CPU writes have no scene whose sync object orders them against the
+     pending flip, so drain the queue: afterwards the back buffer is
+     guaranteed off-screen. */
+  sceGxmDisplayQueueFinish();
+  target = gxm->framebuffers[gxm->back];
   scale = width == 480 ? 2u : 1u;
   for (y = 0; y < height; y++) {
-    uint32_t *line0 = gxm->framebuffer + (y * scale) * VITAMIPS_GXM_STRIDE;
+    uint32_t *line0 = target + (y * scale) * VITAMIPS_GXM_STRIDE;
     uint32_t *line1 = line0 + VITAMIPS_GXM_STRIDE;
     for (x = 0; x < width; x++) {
       uint32_t color = psp_pixel(pixels, y * stride + x, pixel_format);
@@ -176,15 +175,7 @@ static int blit_locked(VitaMipsVitaGxm *gxm, const void *pixels,
       }
     }
   }
-  memset(&fb, 0, sizeof(fb));
-  fb.size = sizeof(fb);
-  fb.base = gxm->framebuffer;
-  fb.pitch = VITAMIPS_GXM_STRIDE;
-  fb.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
-  fb.width = VITAMIPS_GXM_WIDTH;
-  fb.height = VITAMIPS_GXM_HEIGHT;
-  gxm->display_result = sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
-  return gxm->display_result;
+  return vitamips_vita_gxm_present_locked(gxm, "blit complete");
 }
 
 int vitamips_vita_gxm_blit(VitaMipsVitaGxm *gxm, const void *pixels,
