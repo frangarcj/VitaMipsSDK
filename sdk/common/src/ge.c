@@ -138,7 +138,7 @@ typedef struct VitaMipsGeSegment {
 
 /* Route a flow-control target either back into the submitted root range or,
    through the resolver, to any other executable GE address. */
-static int flow_switch(const VitaMipsGeSegment *root,
+static int flow_switch(VitaMipsGeState *state, const VitaMipsGeSegment *root,
                        const VitaMipsGeExec *exec, uint32_t target,
                        VitaMipsGeSegment *segment, uint32_t *pc, int *in_root)
 {
@@ -150,6 +150,16 @@ static int flow_switch(const VitaMipsGeSegment *root,
     *pc = (target - root->address) / 4u;
     *in_root = 1;
     return VITAMIPS_GE_DECODE_OK;
+  }
+  /* A flow target exactly one-past the granted root range is the producer's
+     stall address: sceGuGetMemory records BASE+JUMP over its inline block
+     and moves the stall to the jump target, so the hardware GE lands on the
+     stall and pauses until more of the list is granted. Resolving it as
+     foreign memory instead would run the decoder ahead of the producer into
+     whatever CDRAM happened to hold there (the previous sample's list). */
+  if (root->address != 0u && target == root->address + root->limit * 4u) {
+    state->stall_pc = target;
+    return VITAMIPS_GE_DECODE_STALLED;
   }
   if (exec && exec->resolve) {
     uint32_t limit = 0;
@@ -218,8 +228,8 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
   root.limit = word_count;
   segment = root;
   if (exec && exec->resume_pc != 0u) {
-    int result = flow_switch(&root, exec, exec->resume_pc, &segment, &pc,
-                             &in_root);
+    int result = flow_switch(state, &root, exec, exec->resume_pc,
+                             &segment, &pc, &in_root);
     if (result != VITAMIPS_GE_DECODE_OK)
       return result;
   }
@@ -519,7 +529,8 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
         result = resolve_address(state, argument, &target);
         if (result != VITAMIPS_GE_DECODE_OK)
           return result;
-        result = flow_switch(&root, exec, target, &segment, &pc, &in_root);
+        result = flow_switch(state, &root, exec, target, &segment, &pc,
+                             &in_root);
         if (result != VITAMIPS_GE_DECODE_OK)
           return result;
         continue;
@@ -536,7 +547,8 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
             segment.address + (pc + 1u) * 4u;
         state->call_offset[state->call_depth] = state->offset;
         state->call_depth++;
-        result = flow_switch(&root, exec, target, &segment, &pc, &in_root);
+        result = flow_switch(state, &root, exec, target, &segment, &pc,
+                             &in_root);
         if (result != VITAMIPS_GE_DECODE_OK)
           return result;
         continue;
@@ -549,7 +561,7 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
         /* Hardware RET restores the origin register pair with the return
            address, so a callee OFFSET does not leak into the caller. */
         state->offset = state->call_offset[state->call_depth];
-        result = flow_switch(&root, exec,
+        result = flow_switch(state, &root, exec,
                              state->call_return[state->call_depth],
                              &segment, &pc, &in_root);
         if (result != VITAMIPS_GE_DECODE_OK)
