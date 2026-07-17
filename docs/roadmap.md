@@ -755,8 +755,21 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         entre spans (cian = streaming fiel, magenta = batch), `sync=0`,
         señal `0x66`, finish `0x88`, ≥3 spans, y fijar su captura con
         `verify-signal-stream-frame.sh`. VPK compilado; pendiente hardware.
-  - [ ] `sceGeBreak`/`sceGeContinue`, `ENQUEUE_HEAD` y timing CONTINUE
-        (handler tras reanudar) con semántica Sony.
+  - [x] Timing exacto de SUSPEND con `break_on_suspend`: el segmento se
+        corta justo tras la pareja SIGNAL/END aunque el grant continúe, el
+        handler corre y el mismo grant se reanuda; CONTINUE sigue dentro del
+        segmento (Sony reanuda antes de llamar al handler). Reanudar en la
+        frontera exacta del stall devuelve STALLED, no memoria ajena.
+  - [x] `sceGeBreak(0/1)`, `sceGeContinue` y `sceGeListEnQueueHead` con el
+        contrato de uofw: pausa/reset con códigos SCE exactos, head sólo
+        sobre cabeza pausada (nueva lista pausada, la anterior re-encolada),
+        rechazo de direcciones duplicadas pendientes, y scan de listas sin
+        stall que salta parejas SIGNAL/END (sólo un END desnudo termina).
+  - [ ] Validar en Vita `37-ge-queue`: códigos de error, nada ejecuta en
+        pausa, y orden de callbacks `B1,B2,A1,A2` (head antes que la lista
+        anterior). VPK compilado; pendiente hardware.
+  - [ ] Timing CONTINUE asíncrono real (handler concurrente tras reanudar)
+        y contextos GE (`PspGeContext`) cuando un sample real lo exija.
 - [ ] Fase 8.7 — segmentos Allegrex, protección y base de fastmem software.
   - [x] Confirmar en Vita `Config.M=0`: Allegrex no anuncia Config1 ni tiene
         TLB programable; prohibir `tlbr/tlbwi/tlbwr` en el probe.

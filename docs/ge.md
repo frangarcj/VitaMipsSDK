@@ -723,6 +723,43 @@ segments may still be in flight) and forbids texture-cache eviction for the
 remainder of the list. Consecutive scenes on the same surface preserve its
 contents, and the single present still happens at list end.
 
+A resumable client additionally sets `break_on_suspend`: the decoder stops
+the segment right after a `SUSPEND` SIGNAL/END pair and returns
+`SUSPENDED`, the MIPS queue runs the handler and immediately resumes the
+same grant. This preserves Sony's exact ordering — the handler runs before
+any word after the pair executes — even for signals in the middle of a
+fully granted list, not only at GU's stall boundaries. `CONTINUE` signals
+keep executing within the segment, matching the driver, which resumes
+execution before invoking the handler. Resuming exactly at the stall
+boundary reports the stall instead of resolving one-past-the-end memory.
+
+## Queue control
+
+Sony's `sceGeBreak`/`sceGeContinue`/`sceGeListEnQueueHead` contract (uofw
+`ge.c`): `sceGeBreak(0)` pauses the active list and returns its id, twice
+returns `SCE_ERROR_ALREADY`, mode 2 returns `SCE_ERROR_INVALID_MODE`, and
+`sceGeBreak(1)` resets the whole queue. `sceGeContinue` resumes a paused
+head, returns `SCE_ERROR_ALREADY` when it is not paused and 0 on an empty
+queue. `sceGeListEnQueueHead` requires the active head to be paused
+(otherwise `SCE_ERROR_INVALID_VALUE`), inserts the new list at the head in
+the paused state and requeues the previously paused head behind it — so a
+`sceGeContinue` is always needed to release a head-inserted list. Enqueuing
+a list address that is already pending fails with `SCE_ERROR_BUSY`.
+
+VitaMips implements this on the MIPS queue: a paused list refuses spans and
+blocks the strict enqueue order behind it, head insertion takes an order
+key below the paused head, and stall grants to a paused list accumulate
+without executing until continue. The unstalled (`stall == NULL`) list scan
+now also skips SIGNAL/END pairs, because only a bare `END` terminates a
+list; an END paired with a SIGNAL resumes execution.
+
+`37-ge-queue` validates the contract headless with hand-built arena lists
+(SIGNAL CONTINUE + FINISH + END each): break/continue/head return codes,
+no execution while paused, duplicate-address rejection, and the callback
+order `B1,B2,A1,A2` proving that the head-inserted list B runs before the
+earlier-enqueued A after continue. Hardware validation is pending the next
+Vita session.
+
 `36-gu-signal-stream` proves the ordering end to end with unmodified PSPSDK
 GU: the first segment draws a red triangle and raises `SIGNAL SUSPEND
 0x66`; the handler rewrites a `.bss` vertex buffer from magenta to cyan and
