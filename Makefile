@@ -1,6 +1,6 @@
 SDK_ROOT := $(abspath .)
 
-.PHONY: all mips test hello-libc libc-heap timer-probe mmu-probe ku1-fault-probe memory-alias-probe cdram-region-lifecycle pspsdk-template controller display-vblank vita-native-display msfs kermit-basic upstream-interrupt gu-triangle gum-indexed gum-perspective gu-primitives gum-screen-primitives gu-composite-layout gu-texture gu-texture-formats gu-lena gu-texture-extended gu-texture-swizzle gu-texture-mipmap gum-texture-3d \
+.PHONY: all mips test hello-libc libc-heap timer-probe mmu-probe ku1-fault-probe memory-alias-probe cdram-region-lifecycle pspsdk-template controller display-vblank vita-native-display msfs kermit-basic upstream-interrupt gu-triangle gum-indexed gum-perspective gu-primitives gum-screen-primitives gu-composite-layout gu-texture gu-texture-formats gu-lena gu-texture-extended gu-texture-swizzle gu-texture-mipmap gum-texture-3d gu-call-list \
         regression-mips clean
 
 all: test mips
@@ -101,6 +101,9 @@ gu-alpha-mask: mips
 gu-stencil: mips
 	$(MAKE) -C samples/34-gu-stencil
 
+gu-call-list: mips
+	$(MAKE) -C samples/35-gu-call-list
+
 regression-mips: mips
 	$(MAKE) -C runner/mips clean all SAMPLE=triangle
 
@@ -130,5 +133,6 @@ clean:
 	$(MAKE) -C samples/32-gu-alpha-blend clean
 	$(MAKE) -C samples/33-gu-alpha-mask clean
 	$(MAKE) -C samples/34-gu-stencil clean
+	$(MAKE) -C samples/35-gu-call-list clean
 	$(MAKE) -C runner/mips clean
 	$(MAKE) -C tests clean

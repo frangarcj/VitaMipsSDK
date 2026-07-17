@@ -131,6 +131,10 @@ else ifeq ($(SAMPLE),34-gu-stencil)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/34-gu-stencil/main.c
 PSPCOMPAT_LIBS = -lvitamips_pspcompat
 SAMPLE_LIBS = -lpspgu
+else ifeq ($(SAMPLE),35-gu-call-list)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/35-gu-call-list/main.c
+PSPCOMPAT_LIBS = -lvitamips_pspcompat
+SAMPLE_LIBS = -lpspgu
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else
