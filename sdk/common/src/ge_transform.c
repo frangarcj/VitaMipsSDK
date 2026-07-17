@@ -50,9 +50,13 @@ int vitamips_ge_project_to_screen(
     multiply(model_position, position, model);
     multiply(view_position, model_position, view);
     multiply(clip, view_position, state->projection_matrix);
+    /* A vertex at or behind the eye (w <= 0) must never divide: the old
+       absolute-value check let negative w through and projected mirrored
+       geometry. Real GE per-primitive culling still needs a hardware
+       probe; until then the draw fails loudly. */
     if (!isfinite(clip[0]) || !isfinite(clip[1]) ||
         !isfinite(clip[2]) || !isfinite(clip[3]) ||
-        fabsf(clip[3]) < 1.0e-8f)
+        clip[3] < 1.0e-8f)
       return -1;
     reciprocal_w = 1.0f / clip[3];
     output[index] = input[index];

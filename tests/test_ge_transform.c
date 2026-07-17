@@ -66,11 +66,29 @@ static void test_zero_w_rejected(void)
   assert(vitamips_ge_project_to_screen(&state, &input, 1u, &output) < 0);
 }
 
+/* A vertex behind the eye has negative clip w. The old absolute-value
+   check divided by it and projected mirrored geometry. */
+static void test_negative_w_rejected(void)
+{
+  VitaMipsGeState state;
+  VitaMipsGeVertex input = {
+    0xffffffffu, 0.0f, 0.0f, -2.0f, 0.0f, 0.0f
+  };
+  VitaMipsGeVertex output;
+
+  vitamips_ge_state_init(&state);
+  /* w = z: the vertex at z = -2 lands at clip w = -2. */
+  state.projection_matrix[11] = 1.0f;
+  state.projection_matrix[15] = 0.0f;
+  assert(vitamips_ge_project_to_screen(&state, &input, 1u, &output) < 0);
+}
+
 int main(void)
 {
   test_default_viewport();
   test_affine_and_perspective_divide();
   test_zero_w_rejected();
+  test_negative_w_rejected();
   puts("ge transform tests: PASS");
   return 0;
 }

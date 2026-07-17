@@ -236,6 +236,15 @@ int main(void)
     0x0c000000u,             /* signal END */
     0x0b000000u              /* RET restores the caller OFFSET */
   };
+  /* The exact words sceGuFog(near=6, far=10, 0x181008) plus GU_FOG emit:
+     color 0xCF, far 0xCD (float24 10.0), slope 0xCE (float24 0.25). */
+  static const uint32_t fog_list[] = {
+    0x1f000001u,
+    0xcf181008u,
+    0xcd412000u,
+    0xce3e8000u,
+    0x0f000000u, 0x0c000000u
+  };
   static const uint32_t stream_list[] = {
     0x10080000u,             /* BASE */
     0x01040100u,             /* VADDR */
@@ -521,6 +530,17 @@ int main(void)
   CHECK(vitamips_ge_decode(&state, list, 5u, capture_draw, &capture) ==
         VITAMIPS_GE_DECODE_STALLED);
   CHECK(!state.saw_finish && !state.saw_end && state.words_consumed == 5u);
+
+  /* Fog state reversed from sceGuFog and the sceGuEnable table. */
+  vitamips_ge_state_init(&state);
+  CHECK(vitamips_ge_decode(
+            &state, fog_list,
+            (uint32_t)(sizeof(fog_list) / sizeof(fog_list[0])),
+            0, 0) == VITAMIPS_GE_DECODE_OK);
+  CHECK(state.raster.fog_enabled == 1u);
+  CHECK(state.raster.fog_color == 0x181008u);
+  CHECK(state.raster.fog_far == 10.0f);
+  CHECK(state.raster.fog_slope == 0.25f);
 
   /* CALL without a root address or resolver has no legal target. */
   vitamips_ge_state_init(&state);

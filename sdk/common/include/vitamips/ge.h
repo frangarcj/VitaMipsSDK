@@ -62,6 +62,7 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_LIGHTING_ENABLE = 0x17,
   VITAMIPS_GE_CMD_CULL_ENABLE = 0x1D,
   VITAMIPS_GE_CMD_TEXTURE_ENABLE = 0x1E,
+  VITAMIPS_GE_CMD_FOG_ENABLE = 0x1F,
   VITAMIPS_GE_CMD_BLEND_ENABLE = 0x21,
   VITAMIPS_GE_CMD_ALPHA_TEST_ENABLE = 0x22,
   VITAMIPS_GE_CMD_DEPTH_TEST_ENABLE = 0x23,
@@ -102,6 +103,10 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_TEXTURE_LEVEL = 0xC8,
   VITAMIPS_GE_CMD_TEXTURE_FUNCTION = 0xC9,
   VITAMIPS_GE_CMD_TEXTURE_FLUSH = 0xCB,
+  /* sceGuFog(near, far, color) emits far, 1/(far-near) and the color. */
+  VITAMIPS_GE_CMD_FOG_FAR = 0xCD,
+  VITAMIPS_GE_CMD_FOG_SLOPE = 0xCE,
+  VITAMIPS_GE_CMD_FOG_COLOR = 0xCF,
   VITAMIPS_GE_CMD_TEXTURE_SLOPE = 0xD0,
   VITAMIPS_GE_CMD_CULL_DIRECTION = 0x9B,
   VITAMIPS_GE_CMD_CLEAR_MODE = 0xD3,
@@ -161,6 +166,9 @@ typedef struct VitaMipsGeRasterState {
   float viewport_x_center;
   float viewport_y_center;
   float viewport_z_center;
+  float fog_far;
+  float fog_slope;
+  uint32_t fog_color;
   uint32_t blend_fixed_src;
   uint32_t blend_fixed_dst;
   uint16_t offset_x;
@@ -197,9 +205,10 @@ typedef struct VitaMipsGeRasterState {
   uint8_t blend_dst;
   uint8_t texture_enabled;
   uint8_t lighting_enabled;
+  uint8_t fog_enabled;
   uint8_t clear_enabled;
   uint8_t clear_flags;
-  uint8_t reserved[3];
+  uint8_t reserved[2];
 } VitaMipsGeRasterState;
 
 typedef struct VitaMipsGeTextureState {

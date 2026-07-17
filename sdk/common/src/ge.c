@@ -383,6 +383,18 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
     case VITAMIPS_GE_CMD_LIGHTING_ENABLE:
       state->raster.lighting_enabled = (uint8_t)(argument & 1u);
       break;
+    case VITAMIPS_GE_CMD_FOG_ENABLE:
+      state->raster.fog_enabled = (uint8_t)(argument & 1u);
+      break;
+    case VITAMIPS_GE_CMD_FOG_FAR:
+      state->raster.fog_far = decode_float24(argument);
+      break;
+    case VITAMIPS_GE_CMD_FOG_SLOPE:
+      state->raster.fog_slope = decode_float24(argument);
+      break;
+    case VITAMIPS_GE_CMD_FOG_COLOR:
+      state->raster.fog_color = argument;
+      break;
     case VITAMIPS_GE_CMD_CULL_DIRECTION:
       state->raster.cull_direction = (uint8_t)(argument & 1u);
       break;
