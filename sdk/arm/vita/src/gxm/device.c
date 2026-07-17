@@ -1,5 +1,6 @@
 #include "gxm_internal.h"
 
+#include <psp2/display.h>
 #include <psp2/kernel/sysmem.h>
 
 #include <stdlib.h>
@@ -18,7 +19,23 @@ extern int sceClibPrintf(const char *format, ...);
 extern const SceGxmProgram _binary_shaders_clear_v_gxp_start;
 extern const SceGxmProgram _binary_shaders_clear_f_gxp_start;
 
-static void noop_display_callback(const void *data) { (void)data; }
+/* Runs on the GXM display-queue thread once the GPU finishes the scene the
+   entry's sync object guards (beginScene's fragmentSyncObject). Flips to the
+   buffer base carried in the entry data, paced to vblank — the same
+   queue-driven present ScePspemu uses (reversed FUN_810144d0). */
+static void display_flip_callback(const void *data)
+{
+  SceDisplayFrameBuf fb;
+  memset(&fb, 0, sizeof(fb));
+  fb.size = sizeof(fb);
+  fb.base = (void *)(uintptr_t)(*(const uint32_t *)data);
+  fb.pitch = VITAMIPS_GXM_STRIDE;
+  fb.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
+  fb.width = VITAMIPS_GXM_WIDTH;
+  fb.height = VITAMIPS_GXM_HEIGHT;
+  sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
+  sceDisplayWaitVblankStart();
+}
 static void *host_alloc(void *u, SceSize s) { (void)u; return malloc(s); }
 static void host_free(void *u, void *m) { (void)u; free(m); }
 
@@ -149,7 +166,7 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
    * capability to be selected before sceGxmInitialize. */
   init.flags = SCE_GXM_INITIALIZE_FLAG_EXTENDED_FORMAT;
   init.displayQueueMaxPendingCount = 1;
-  init.displayQueueCallback = noop_display_callback;
+  init.displayQueueCallback = display_flip_callback;
   init.displayQueueCallbackDataSize = sizeof(uint32_t);
   init.parameterBufferSize = SCE_GXM_DEFAULT_PARAMETER_BUFFER_SIZE;
   gxm->last_stage = "sceGxmVshInitialize";
@@ -201,6 +218,9 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
   gxm->framebuffer = framebuffer_alloc(&gxm->framebuffer_uid);
   if (!gxm->framebuffer)
     return -1;
+  gxm->last_stage = "sceGxmSyncObjectCreate";
+  if ((res = sceGxmSyncObjectCreate(&gxm->display_sync)) < 0)
+    return res;
   gxm->last_stage = "sceGxmColorSurfaceInit";
   if ((res = sceGxmColorSurfaceInit(
            &gxm->surface, SCE_GXM_COLOR_FORMAT_A8B8G8R8,
@@ -403,6 +423,11 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
   mapped_free(gxm->vertex_uid);
   mapped_free(gxm->ge_vertex_uid);
   mapped_free(gxm->ge_texture_uid);
+  if (gxm->display_sync) {
+    /* Drain pending flips before the framebuffer they reference is freed. */
+    sceGxmDisplayQueueFinish();
+    sceGxmSyncObjectDestroy(gxm->display_sync);
+  }
   mapped_free(gxm->framebuffer_uid);
   mapped_free(gxm->stencil_uid);
   mapped_free(gxm->depth_uid);

@@ -8,21 +8,16 @@
 int vitamips_vita_gxm_present_surface(VitaMipsVitaGxm *gxm,
                                       const char *complete_stage)
 {
-  SceDisplayFrameBuf framebuffer;
+  uint32_t base;
   int result;
 
   if ((result = sceGxmEndScene(gxm->context, NULL, NULL)) < 0)
     return result;
-  sceGxmFinish(gxm->context);
-  memset(&framebuffer, 0, sizeof(framebuffer));
-  framebuffer.size = sizeof(framebuffer);
-  framebuffer.base = gxm->framebuffer;
-  framebuffer.pitch = VITAMIPS_GXM_STRIDE;
-  framebuffer.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
-  framebuffer.width = VITAMIPS_GXM_WIDTH;
-  framebuffer.height = VITAMIPS_GXM_HEIGHT;
-  gxm->display_result = sceDisplaySetFrameBuf(
-      &framebuffer, SCE_DISPLAY_SETBUF_NEXTFRAME);
+  /* The queue thread waits on display_sync (the scene's fragmentSyncObject)
+     and flips in the callback, so no sceGxmFinish is needed here. */
+  base = (uint32_t)(uintptr_t)gxm->framebuffer;
+  gxm->display_result = sceGxmDisplayQueueAddEntry(
+      gxm->display_sync, gxm->display_sync, &base);
   gxm->last_stage = complete_stage;
   return gxm->display_result;
 }

@@ -50,6 +50,10 @@ struct VitaMipsVitaGxm {
   int ge_scene_active;
   int shark_initialized;
   int display_result;
+  /* Bound to beginScene as the fragment sync object and to display-queue
+     entries, so the queue thread flips only after the GPU finishes the
+     scene that rendered into the framebuffer. */
+  SceGxmSyncObject *display_sync;
   SceUID mutex;
   const char *last_stage;
   void *context_host;
