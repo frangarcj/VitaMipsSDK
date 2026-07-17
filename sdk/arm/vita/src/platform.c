@@ -70,6 +70,7 @@ int vitamips_vita_platform_start(VitaMipsVitaPlatform *platform,
   if (result < 0)
     goto fail;
   platform->shared = (volatile VitaMipsShared *)platform->cdram.uncached_cdram;
+  vitamips_lifecycle_init(vitamips_lifecycle_from_shared(platform->shared));
   vitamips_vita_platform_publish_clock(platform);
   platform->last_stage = "running";
   return 0;
@@ -102,15 +103,75 @@ void vitamips_vita_platform_publish_clock(VitaMipsVitaPlatform *platform)
 {
   SceDateTime date;
   time_t seconds;
+  uint64_t raw;
   if (!platform || !platform->shared)
     return;
-  vitamips_arm_clock_publish_monotonic(platform->shared,
-                                       sceKernelGetSystemTimeWide());
+  /* Monotonic time hides the suspended interval so MIPS timers do not fire
+     in a burst on resume; realtime tracks the raw wall clock. */
+  raw = (uint64_t)sceKernelGetSystemTimeWide();
+  vitamips_arm_clock_publish_monotonic(
+      platform->shared,
+      vitamips_lifecycle_monotonic(
+          vitamips_lifecycle_from_shared(platform->shared), raw));
   if (sceRtcGetCurrentClock(&date, 0) >= 0 &&
       sceRtcGetTime_t(&date, &seconds) >= 0) {
     uint64_t realtime = (uint64_t)seconds * 1000000ull + date.microsecond;
     vitamips_arm_clock_publish_realtime(platform->shared, realtime);
   }
+}
+
+int vitamips_vita_platform_suspend(VitaMipsVitaPlatform *platform)
+{
+  if (!platform || !platform->shared)
+    return -1;
+  /* Record the suspend instant and freeze monotonic time. The caller
+     quiesces the transport before the kernel actually freezes us. */
+  if (vitamips_lifecycle_begin_suspend(
+          vitamips_lifecycle_from_shared(platform->shared),
+          (uint64_t)sceKernelGetSystemTimeWide()) < 0)
+    return -1;
+  return vitamips_lifecycle_confirm_suspended(
+      vitamips_lifecycle_from_shared(platform->shared));
+}
+
+int vitamips_vita_platform_resume(VitaMipsVitaPlatform *platform)
+{
+  if (!platform || !platform->shared)
+    return -1;
+  if (vitamips_lifecycle_begin_resume(
+          vitamips_lifecycle_from_shared(platform->shared),
+          (uint64_t)sceKernelGetSystemTimeWide()) < 0)
+    return -1;
+  /* Republish the corrected monotonic base before completing so the first
+     post-resume MIPS read is already continuous. */
+  vitamips_vita_platform_publish_clock(platform);
+  return vitamips_lifecycle_complete_resume(
+      vitamips_lifecycle_from_shared(platform->shared));
+}
+
+int vitamips_vita_platform_note_gap(VitaMipsVitaPlatform *platform,
+                                    uint64_t previous_raw,
+                                    uint64_t current_raw, uint64_t threshold)
+{
+  VitaMipsLifecycle *lifecycle;
+  if (!platform || !platform->shared)
+    return 0;
+  /* The main loop iterates far faster than the threshold, so a jump this
+     large means the kernel froze the whole process: a suspend that has
+     already ended. Credit the interval as one atomic suspend/resume so the
+     monotonic clock never exposes it. This needs no reversing and cannot
+     miss a resume the way a semaphore handshake could. */
+  if (current_raw <= previous_raw ||
+      current_raw - previous_raw < threshold)
+    return 0;
+  lifecycle = vitamips_lifecycle_from_shared(platform->shared);
+  if (vitamips_lifecycle_begin_suspend(lifecycle, previous_raw) < 0)
+    return 0;
+  vitamips_lifecycle_confirm_suspended(lifecycle);
+  vitamips_lifecycle_begin_resume(lifecycle, current_raw);
+  vitamips_vita_platform_publish_clock(platform);
+  vitamips_lifecycle_complete_resume(lifecycle);
+  return 1;
 }
 
 void *vitamips_vita_map_token(VitaMipsVitaPlatform *platform, int token)

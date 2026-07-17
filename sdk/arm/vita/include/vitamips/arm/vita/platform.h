@@ -28,6 +28,15 @@ int vitamips_vita_platform_start(VitaMipsVitaPlatform *platform,
 void vitamips_vita_platform_stop(VitaMipsVitaPlatform *platform);
 void vitamips_vita_platform_finish(VitaMipsVitaPlatform *platform);
 void vitamips_vita_platform_publish_clock(VitaMipsVitaPlatform *platform);
+/* Drive the power lifecycle: suspend freezes monotonic time after quiesce,
+   resume credits the suspended interval and republishes the clock. */
+int vitamips_vita_platform_suspend(VitaMipsVitaPlatform *platform);
+int vitamips_vita_platform_resume(VitaMipsVitaPlatform *platform);
+/* Detect a suspend from a wall-clock jump between two loop iterations and
+   credit it atomically. Returns 1 when a resume was recorded. */
+int vitamips_vita_platform_note_gap(VitaMipsVitaPlatform *platform,
+                                    uint64_t previous_raw,
+                                    uint64_t current_raw, uint64_t threshold);
 void *vitamips_vita_map_token(VitaMipsVitaPlatform *platform, int token);
 void *vitamips_vita_map_mips(VitaMipsVitaPlatform *platform,
                              uint32_t address, uint32_t size);

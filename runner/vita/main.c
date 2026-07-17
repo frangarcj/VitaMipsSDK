@@ -449,9 +449,35 @@ int main(void)
   }
   next_clock = now;
   next_input = now;
-  stop_at = now + 9000000ull;
-  while ((now = sceKernelGetSystemTimeWide()) < stop_at) {
-    uint32_t vblank = (uint32_t)sceDisplayGetVcount();
+  /* The run window is measured in monotonic time so a suspend does not cut
+     the session short: a wall-clock jump is credited to the lifecycle and
+     excluded from the deadline. */
+  {
+    uint64_t last_tick = now;
+    uint32_t resume_epoch = 0;
+    uint64_t stop_after = 9000000ull;
+#ifdef VITAMIPS_SUSPEND_SAMPLE
+    /* Long enough for a person to press the power button and wake again. */
+    stop_after = 120000000ull;
+#endif
+    stop_at = vitamips_lifecycle_monotonic(
+                  vitamips_lifecycle_from_shared(platform.shared),
+                  now) +
+              stop_after;
+  while (vitamips_lifecycle_monotonic(
+             vitamips_lifecycle_from_shared(platform.shared),
+             (now = (uint64_t)sceKernelGetSystemTimeWide())) < stop_at) {
+    uint32_t vblank;
+    if (vitamips_vita_platform_note_gap(&platform, last_tick, now,
+                                        2000000ull)) {
+      resume_epoch = vitamips_lifecycle_from_shared(platform.shared)->epoch;
+      sceClibPrintf("[VitaMips] resume: epoch=%u suspended_us=%llu\n",
+                    (unsigned)resume_epoch,
+                    (unsigned long long)vitamips_lifecycle_accumulator(
+                        vitamips_lifecycle_from_shared(platform.shared)));
+    }
+    last_tick = now;
+    vblank = (uint32_t)sceDisplayGetVcount();
     if (now >= next_clock) {
       vitamips_vita_platform_publish_clock(&platform);
       /* kermit_display exposes scanline phase, so the MIPS monotonic clock
@@ -513,6 +539,7 @@ int main(void)
     if (pad.buttons & SCE_CTRL_START)
       break;
     sceKernelDelayThread(1000);
+  }
   }
 
   {
