@@ -523,8 +523,10 @@ static int ge_begin_scene(VitaMipsVitaGxm *gxm)
   result = sceGxmBeginScene(gxm->context, 0, gxm->target, NULL, NULL,
                             gxm->display_sync[gxm->back],
                             &gxm->surfaces[gxm->back], &gxm->depth_surface);
-  if (result >= 0)
+  if (result >= 0) {
     gxm->ge_scene_active = 1;
+    gxm->ge_frame_dirty = 1;
+  }
   return result;
 }
 
@@ -535,6 +537,11 @@ int vitamips_vita_gxm_ge_end_list(VitaMipsVitaGxm *gxm)
     return -1;
   if (gxm->ge_scene_active)
     result = vitamips_vita_gxm_present_surface(
+        gxm, "GE list present complete");
+  else if (gxm->ge_frame_dirty)
+    /* The final span carried no draws, so no scene is open, but earlier
+       spans rendered into the back buffer; present it. */
+    result = vitamips_vita_gxm_present_locked(
         gxm, "GE list present complete");
   gxm->ge_scene_active = 0;
   gxm->ge_list_active = 0;

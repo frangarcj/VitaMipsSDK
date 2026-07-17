@@ -49,6 +49,10 @@ struct VitaMipsVitaGxm {
   int ge_initialized;
   int ge_list_active;
   int ge_scene_active;
+  /* Set when a GE scene has rendered into framebuffers[back] since the last
+     present, so a list whose final span carries no draws (scene closed at the
+     last stall) still presents the accumulated frame at end_list. */
+  int ge_frame_dirty;
   int shark_initialized;
   int display_result;
   /* Double-buffered swapchain. Scenes render into framebuffers[back] with
