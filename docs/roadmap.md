@@ -86,12 +86,25 @@ selección viven en `docs/scecompat-contracts.md`.
 - [ ] Interrupts: catalogar códigos de `Interrupt`/`WaitIntr` y ownership.
 - [ ] Shared32: catalogar locations conocidas y sus efectos laterales.
 - [ ] Power/peripherals y suspend: fijar semántica y lifecycle.
-- [ ] Implementar suspend/resume end-to-end antes de considerar estable el
-      runner: pausar producers y workers, drenar/cancelar Kermit, detener
-      audio y escenas GXM, liberar o reconstruir mappings/recursos Vita,
-      conservar o rehidratar estado MIPS/GE y reaplicar con ownership exacto
-      las regiones KU. Añadir ciclos repetidos de hardware y recovery ante
-      suspensión durante una request, una lista GE y un bloque de audio.
+  - [x] Máquina de estados portable de lifecycle (RUNNING/QUIESCING/
+        SUSPENDED/RESUMING) con época y acumulador, reloj monotónico
+        corregido que congela el intervalo suspendido, y regresiones host.
+        Ver `docs/suspend-resume.md`.
+  - [x] Detección por salto de reloj en el runner (no necesita reversing y
+        no pierde resumes): un salto de pared >2 s se acredita como
+        suspend/resume atómico; la ventana del runner se mide en tiempo
+        monotónico para que un suspend no la corte.
+  - [x] Lado MIPS: la monotónica corregida hace los timers a prueba de
+        suspend sin cambios; accesores de época y notificación de power
+        cooperativa (`RESUME_COMPLETE`) para código de aplicación.
+  - [x] Sample manual `40-suspend-resume` (invariante monotónica + resume
+        con botón power). VPK compilado; pendiente hardware.
+  - [ ] Confirmar en hardware la dirección de `SetSuspendSema` y, si aporta,
+        quiesce limpio del transporte antes del freeze (drenar/cancelar
+        Kermit, parar audio y escenas GXM) para no congelar con una request
+        a medias. Re-armar GXM/display en resume si el smoke lo exige.
+  - [ ] Ciclos repetidos de hardware y recovery ante suspensión durante una
+        request, una lista GE y un bloque de audio.
 - [ ] Audio, filesystem y cualquier servicio nuevo: completar su fila de
       auditoría antes de diseñar ABI propio.
 
