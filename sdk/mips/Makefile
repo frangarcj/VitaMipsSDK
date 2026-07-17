@@ -10,7 +10,9 @@ OBJS := $(BUILD_DIR)/runtime.o $(BUILD_DIR)/interrupt.o \
         $(BUILD_DIR)/timer.o $(BUILD_DIR)/mmu.o $(BUILD_DIR)/cdram.o \
         $(BUILD_DIR)/module.o \
         $(BUILD_DIR)/msfs.o \
-        $(BUILD_DIR)/service.o
+        $(BUILD_DIR)/service.o \
+        $(BUILD_DIR)/lifecycle.o \
+        $(BUILD_DIR)/common_lifecycle.o
 OBJS += $(BUILD_DIR)/audio.o
 PSPCOMPAT_OBJS := $(BUILD_DIR)/pspcompat_debug.o \
                   $(BUILD_DIR)/pspdebug_font.o \
@@ -88,6 +90,17 @@ $(BUILD_DIR)/msfs.o: src/msfs.c include/vitamips/mips/msfs.h \
 
 $(BUILD_DIR)/service.o: src/service.c include/vitamips/mips/service.h \
                         $(COMMON_INCLUDE)/vitamips/service_registry.h
+	@mkdir -p $(BUILD_DIR)
+	$(MIPS_CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/lifecycle.o: src/lifecycle.c \
+                          include/vitamips/mips/lifecycle.h \
+                          $(COMMON_INCLUDE)/vitamips/lifecycle.h
+	@mkdir -p $(BUILD_DIR)
+	$(MIPS_CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/common_lifecycle.o: $(SDK_ROOT)/sdk/common/src/lifecycle.c \
+                                 $(COMMON_INCLUDE)/vitamips/lifecycle.h
 	@mkdir -p $(BUILD_DIR)
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
 
