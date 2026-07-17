@@ -102,6 +102,8 @@ void vitamips_ge_state_begin_list(VitaMipsGeState *state)
   state->finish_id = 0;
   state->saw_finish = 0;
   state->saw_end = 0;
+  state->call_depth = 0;
+  state->signal_count = 0;
 }
 
 void vitamips_ge_alpha_mask_weights(uint8_t mask, float weights[8])
@@ -119,31 +121,121 @@ uint8_t vitamips_ge_alpha_mask_reference(uint8_t reference, uint8_t mask)
   return reference & mask;
 }
 
+typedef struct VitaMipsGeSegment {
+  const uint32_t *words;
+  uint32_t address;
+  uint32_t limit;
+} VitaMipsGeSegment;
+
+/* Route a flow-control target either back into the submitted root range or,
+   through the resolver, to any other executable GE address. */
+static int flow_switch(const VitaMipsGeSegment *root,
+                       const VitaMipsGeExec *exec, uint32_t target,
+                       VitaMipsGeSegment *segment, uint32_t *pc, int *in_root)
+{
+  if ((target & 3u) != 0u)
+    return VITAMIPS_GE_DECODE_BAD_FLOW_TARGET;
+  if (root->address != 0u && target >= root->address &&
+      target - root->address < root->limit * 4u) {
+    *segment = *root;
+    *pc = (target - root->address) / 4u;
+    *in_root = 1;
+    return VITAMIPS_GE_DECODE_OK;
+  }
+  if (exec && exec->resolve) {
+    uint32_t limit = 0;
+    const uint32_t *words =
+        exec->resolve(exec->resolve_context, target, &limit);
+    if (!words || limit == 0u)
+      return VITAMIPS_GE_DECODE_BAD_FLOW_TARGET;
+    segment->words = words;
+    segment->address = target;
+    segment->limit = limit;
+    *pc = 0;
+    *in_root = 0;
+    return VITAMIPS_GE_DECODE_OK;
+  }
+  return VITAMIPS_GE_DECODE_BAD_FLOW_TARGET;
+}
+
+/* A resolved window may end before the running list does; continue it with a
+   fresh window at the first unconsumed word. */
+static int segment_refresh(const VitaMipsGeExec *exec,
+                           VitaMipsGeSegment *segment, uint32_t *pc)
+{
+  uint32_t address = segment->address + *pc * 4u;
+  uint32_t limit = 0;
+  const uint32_t *words;
+  if (!exec || !exec->resolve)
+    return VITAMIPS_GE_DECODE_BAD_FLOW_TARGET;
+  words = exec->resolve(exec->resolve_context, address, &limit);
+  if (!words || limit == 0u)
+    return VITAMIPS_GE_DECODE_BAD_FLOW_TARGET;
+  segment->words = words;
+  segment->address = address;
+  segment->limit = limit;
+  *pc = 0;
+  return VITAMIPS_GE_DECODE_OK;
+}
+
 int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
                        uint32_t word_count, VitaMipsGeDrawCallback draw,
                        void *draw_context)
 {
-  uint32_t cursor = 0;
-  uint32_t steps;
+  return vitamips_ge_decode_exec(state, words, word_count, draw,
+                                 draw_context, 0);
+}
+
+int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
+                            uint32_t word_count, VitaMipsGeDrawCallback draw,
+                            void *draw_context, const VitaMipsGeExec *exec)
+{
+  VitaMipsGeSegment root;
+  VitaMipsGeSegment segment;
+  uint32_t pc = 0;
+  uint32_t steps = 0;
+  uint32_t budget;
+  int in_root = 1;
   if (!state || !words || word_count == 0u ||
       word_count > VITAMIPS_GE_MAX_LIST_WORDS)
     return VITAMIPS_GE_DECODE_INVALID;
 
-  for (steps = 0; steps < word_count * 2u && cursor < word_count; steps++) {
+  /* The stall bounds only the root list; called lists add words, so the
+     runaway budget widens to the global list-size contract. */
+  budget = exec && exec->resolve ? VITAMIPS_GE_MAX_LIST_WORDS * 2u
+                                 : word_count * 2u;
+  root.words = words;
+  root.address = state->list_address;
+  root.limit = word_count;
+  segment = root;
+
+  while (steps < budget) {
     VitaMipsGePrimitive primitive;
-    uint32_t word = words[cursor];
-    uint32_t command = word >> 24;
-    uint32_t argument = word & 0x00ffffffu;
+    uint32_t word;
+    uint32_t command;
+    uint32_t argument;
     int result;
 
+    if (pc >= segment.limit) {
+      if (in_root)
+        return VITAMIPS_GE_DECODE_STALLED;
+      result = segment_refresh(exec, &segment, &pc);
+      if (result != VITAMIPS_GE_DECODE_OK)
+        return result;
+    }
+    word = segment.words[pc];
+    command = word >> 24;
+    argument = word & 0x00ffffffu;
+    steps++;
+
     state->command[command] = word;
-    state->words_consumed = steps + 1u;
+    state->words_consumed++;
     if (command >= VITAMIPS_GE_CMD_TEXTURE_ADDRESS_0 &&
         command < VITAMIPS_GE_CMD_TEXTURE_ADDRESS_0 + 8u) {
       uint32_t level = command - VITAMIPS_GE_CMD_TEXTURE_ADDRESS_0;
       state->texture.address[level] =
           (state->texture.address[level] & 0x0f000000u) | argument;
-      cursor++;
+      pc++;
       continue;
     }
     if (command >= VITAMIPS_GE_CMD_TEXTURE_BUFFER_WIDTH_0 &&
@@ -153,7 +245,7 @@ int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
           (state->texture.address[level] & 0x00ffffffu) |
           ((argument & 0x000f0000u) << 8);
       state->texture.buffer_width[level] = (uint16_t)(argument & 0xffffu);
-      cursor++;
+      pc++;
       continue;
     }
     if (command >= VITAMIPS_GE_CMD_TEXTURE_SIZE_0 &&
@@ -163,7 +255,7 @@ int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
       uint32_t height_log2 = argument & 0x0fu;
       state->texture.width[level] = (uint16_t)(1u << width_log2);
       state->texture.height[level] = (uint16_t)(1u << height_log2);
-      cursor++;
+      pc++;
       continue;
     }
     switch (command) {
@@ -407,27 +499,84 @@ int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
     case VITAMIPS_GE_CMD_JUMP:
       {
         uint32_t target;
-        uint32_t end;
         result = resolve_address(state, argument, &target);
         if (result != VITAMIPS_GE_DECODE_OK)
           return result;
-        if (word_count > (UINT32_MAX - state->list_address) / 4u)
-          return VITAMIPS_GE_DECODE_BAD_FLOW_TARGET;
-        end = state->list_address + word_count * 4u;
-        if (!state->list_address || target < state->list_address ||
-            target >= end || ((target - state->list_address) & 3u) != 0u)
-          return VITAMIPS_GE_DECODE_BAD_FLOW_TARGET;
-        cursor = (target - state->list_address) / 4u;
+        result = flow_switch(&root, exec, target, &segment, &pc, &in_root);
+        if (result != VITAMIPS_GE_DECODE_OK)
+          return result;
+        continue;
+      }
+    case VITAMIPS_GE_CMD_CALL:
+      {
+        uint32_t target;
+        result = resolve_address(state, argument, &target);
+        if (result != VITAMIPS_GE_DECODE_OK)
+          return result;
+        if (state->call_depth >= VITAMIPS_GE_CALL_STACK_DEPTH)
+          return VITAMIPS_GE_DECODE_CALL_OVERFLOW;
+        state->call_return[state->call_depth] =
+            segment.address + (pc + 1u) * 4u;
+        state->call_offset[state->call_depth] = state->offset;
+        state->call_depth++;
+        result = flow_switch(&root, exec, target, &segment, &pc, &in_root);
+        if (result != VITAMIPS_GE_DECODE_OK)
+          return result;
+        continue;
+      }
+    case VITAMIPS_GE_CMD_RET:
+      {
+        if (state->call_depth == 0u)
+          return VITAMIPS_GE_DECODE_CALL_UNDERFLOW;
+        state->call_depth--;
+        /* Hardware RET restores the origin register pair with the return
+           address, so a callee OFFSET does not leak into the caller. */
+        state->offset = state->call_offset[state->call_depth];
+        result = flow_switch(&root, exec,
+                             state->call_return[state->call_depth],
+                             &segment, &pc, &in_root);
+        if (result != VITAMIPS_GE_DECODE_OK)
+          return result;
+        continue;
+      }
+    case VITAMIPS_GE_CMD_SIGNAL:
+      {
+        uint32_t behavior = (argument >> 16) & 0xffu;
+        uint32_t end_word;
+        if (pc + 1u >= segment.limit) {
+          if (in_root) {
+            /* The END half of the pair is beyond the stall; the SIGNAL has
+               not executed yet. */
+            state->words_consumed--;
+            return VITAMIPS_GE_DECODE_STALLED;
+          }
+          result = segment_refresh(exec, &segment, &pc);
+          if (result != VITAMIPS_GE_DECODE_OK)
+            return result;
+          if (segment.limit < 2u)
+            return VITAMIPS_GE_DECODE_BAD_SIGNAL;
+        }
+        end_word = segment.words[pc + 1u];
+        if (end_word >> 24 != VITAMIPS_GE_CMD_END)
+          return VITAMIPS_GE_DECODE_BAD_SIGNAL;
+        if (behavior != VITAMIPS_GE_SIGNAL_SUSPEND &&
+            behavior != VITAMIPS_GE_SIGNAL_CONTINUE)
+          return VITAMIPS_GE_DECODE_UNSUPPORTED_FLOW;
+        if (state->signal_count >= VITAMIPS_GE_MAX_SIGNALS)
+          return VITAMIPS_GE_DECODE_BAD_SIGNAL;
+        state->signal_events[state->signal_count++] = argument;
+        state->command[VITAMIPS_GE_CMD_END] = end_word;
+        state->words_consumed++;
+        steps++;
+        pc += 2u;
         continue;
       }
     case VITAMIPS_GE_CMD_BJUMP:
-    case VITAMIPS_GE_CMD_CALL:
-    case VITAMIPS_GE_CMD_RET:
       return VITAMIPS_GE_DECODE_UNSUPPORTED_FLOW;
     default:
       break;
     }
-    cursor++;
+    pc++;
   }
   return VITAMIPS_GE_DECODE_STALLED;
 }

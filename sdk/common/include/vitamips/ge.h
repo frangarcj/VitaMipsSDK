@@ -11,6 +11,12 @@
 #define VITAMIPS_GE_LIST_ARENA_ADDR  0x08040000u
 #define VITAMIPS_GE_LIST_ARENA_SIZE  0x00080000u
 
+/* The GE core has exactly two return-address registers (RADR1/RADR2 at
+   0xBD400110/0xBD400114); deeper nesting requires the driver's software
+   stack behind SIGNAL_CALL, which is a separate contract. */
+#define VITAMIPS_GE_CALL_STACK_DEPTH 2u
+#define VITAMIPS_GE_MAX_SIGNALS      16u
+
 #define VITAMIPS_GE_VTYPE_TEXTURE_MASK (3u << 0)
 #define VITAMIPS_GE_VTYPE_COLOR_5650   (4u << 2)
 #define VITAMIPS_GE_VTYPE_COLOR_5551   (5u << 2)
@@ -119,6 +125,19 @@ enum VitaMipsGeClearFlag {
   VITAMIPS_GE_CLEAR_DEPTH = 4u
 };
 
+/* SIGNAL argument: behavior selector in bits 16..23, callback payload in
+   bits 0..15. Sony's _sceGeListInterrupt dispatches on the selector and
+   passes the low 16 bits to the registered signal handler. */
+enum VitaMipsGeSignalBehavior {
+  VITAMIPS_GE_SIGNAL_SUSPEND = 0x01,
+  VITAMIPS_GE_SIGNAL_CONTINUE = 0x02,
+  VITAMIPS_GE_SIGNAL_PAUSE = 0x03,
+  VITAMIPS_GE_SIGNAL_SYNC = 0x08,
+  VITAMIPS_GE_SIGNAL_JUMP = 0x10,
+  VITAMIPS_GE_SIGNAL_CALL = 0x11,
+  VITAMIPS_GE_SIGNAL_RET = 0x12
+};
+
 enum VitaMipsGeDecodeResult {
   VITAMIPS_GE_DECODE_OK = 0,
   VITAMIPS_GE_DECODE_STALLED = 1,
@@ -126,7 +145,10 @@ enum VitaMipsGeDecodeResult {
   VITAMIPS_GE_DECODE_UNSUPPORTED_FLOW = -2,
   VITAMIPS_GE_DECODE_ADDRESS_OVERFLOW = -3,
   VITAMIPS_GE_DECODE_DRAW_FAILED = -4,
-  VITAMIPS_GE_DECODE_BAD_FLOW_TARGET = -5
+  VITAMIPS_GE_DECODE_BAD_FLOW_TARGET = -5,
+  VITAMIPS_GE_DECODE_CALL_OVERFLOW = -6,
+  VITAMIPS_GE_DECODE_CALL_UNDERFLOW = -7,
+  VITAMIPS_GE_DECODE_BAD_SIGNAL = -8
 };
 
 typedef struct VitaMipsGeRasterState {
@@ -231,10 +253,17 @@ typedef struct VitaMipsGeState {
   uint32_t primitive_count;
   VitaMipsGeRasterState raster;
   VitaMipsGeTextureState texture;
+  /* Execution-local flow state: two hardware return-address/origin pairs
+     (RADR1/OADR1, RADR2/OADR2) and the SIGNAL events raised by this list. */
+  uint32_t call_return[VITAMIPS_GE_CALL_STACK_DEPTH];
+  uint32_t call_offset[VITAMIPS_GE_CALL_STACK_DEPTH];
+  uint32_t signal_events[VITAMIPS_GE_MAX_SIGNALS];
+  uint32_t signal_count;
+  uint8_t call_depth;
   uint8_t matrix_cursor[4];
   uint8_t saw_finish;
   uint8_t saw_end;
-  uint8_t reserved[2];
+  uint8_t reserved;
 } VitaMipsGeState;
 
 typedef struct VitaMipsGePrimitive {
@@ -274,6 +303,40 @@ typedef int (*VitaMipsGeDrawCallback)(void *context,
                                      const VitaMipsGeState *state,
                                      const VitaMipsGePrimitive *primitive);
 
+/* Resolve a GE address that leaves the submitted list range (CALL, RET and
+   JUMP targets). Returns a readable window of at least one word and stores
+   its word count in word_limit, or NULL when the address is not executable
+   memory. The window may be shorter than the flow target's list; the decoder
+   re-resolves at the consumed position when it runs off the window. */
+typedef const uint32_t *(*VitaMipsGeResolve)(void *context, uint32_t address,
+                                             uint32_t *word_limit);
+
+typedef struct VitaMipsGeExec {
+  VitaMipsGeResolve resolve;
+  void *resolve_context;
+} VitaMipsGeExec;
+
+/* Execution report shared MIPS<->ARM: one 32-bit word per SIGNAL argument
+   (behavior in bits 16..23, callback payload in bits 0..15) plus the FINISH
+   state, so the MIPS queue can run PSP callbacks without rescanning lists. */
+typedef struct VitaMipsGeEventBlock {
+  uint32_t signal_count;
+  uint32_t finish_id;
+  uint32_t saw_finish;
+  uint32_t reserved;
+  uint32_t signals[VITAMIPS_GE_MAX_SIGNALS];
+} VitaMipsGeEventBlock;
+
+static inline uint32_t vitamips_ge_signal_behavior(uint32_t event)
+{
+  return (event >> 16) & 0xffu;
+}
+
+static inline uint32_t vitamips_ge_signal_id(uint32_t event)
+{
+  return event & 0xffffu;
+}
+
 void vitamips_ge_state_init(VitaMipsGeState *state);
 void vitamips_ge_state_begin_list(VitaMipsGeState *state);
 void vitamips_ge_alpha_mask_weights(uint8_t mask, float weights[8]);
@@ -281,6 +344,9 @@ uint8_t vitamips_ge_alpha_mask_reference(uint8_t reference, uint8_t mask);
 int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
                        uint32_t word_count, VitaMipsGeDrawCallback draw,
                        void *draw_context);
+int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
+                            uint32_t word_count, VitaMipsGeDrawCallback draw,
+                            void *draw_context, const VitaMipsGeExec *exec);
 
 static inline uint32_t vitamips_ge_make_command(uint32_t command,
                                                 uint32_t argument)
@@ -328,5 +394,7 @@ _Static_assert(sizeof(VitaMipsGeVertex) == 24,
                "canonical GE vertex layout");
 _Static_assert(sizeof(VitaMipsGeVertexClear2D) == 12,
                "PSPSDK GU clear vertex layout");
+_Static_assert(sizeof(VitaMipsGeEventBlock) == 80,
+               "GE event block wire layout");
 
 #endif

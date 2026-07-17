@@ -67,6 +67,73 @@ static void *map_offset(void *context, uint32_t offset, uint32_t size)
   return capture->mapped;
 }
 
+typedef struct ResolveHarness {
+  const uint32_t *words;
+  uint32_t address;
+  uint32_t count;
+  uint32_t window;
+  uint32_t calls;
+} ResolveHarness;
+
+static const uint32_t *harness_resolve(void *context, uint32_t address,
+                                       uint32_t *limit)
+{
+  ResolveHarness *harness = context;
+  uint32_t index;
+  uint32_t remaining;
+  harness->calls++;
+  if (address < harness->address || ((address - harness->address) & 3u) != 0u)
+    return 0;
+  index = (address - harness->address) / 4u;
+  if (index >= harness->count)
+    return 0;
+  remaining = harness->count - index;
+  *limit = remaining > harness->window ? harness->window : remaining;
+  return harness->words + index;
+}
+
+typedef struct FakeCdram {
+  uint8_t *bytes;
+  uint32_t size;
+  uint32_t draws;
+  uint32_t invalidates;
+  uint32_t writebacks;
+} FakeCdram;
+
+static void *fake_map(void *context, uint32_t offset, uint32_t size)
+{
+  FakeCdram *cdram = context;
+  if (offset > cdram->size || size > cdram->size - offset)
+    return 0;
+  return cdram->bytes + offset;
+}
+
+static void fake_invalidate(void *context, void *address, uint32_t size)
+{
+  FakeCdram *cdram = context;
+  (void)address;
+  (void)size;
+  cdram->invalidates++;
+}
+
+static void fake_writeback(void *context, void *address, uint32_t size)
+{
+  FakeCdram *cdram = context;
+  (void)address;
+  (void)size;
+  cdram->writebacks++;
+}
+
+static int fake_draw(void *context, const VitaMipsGeState *state,
+                     const VitaMipsGePrimitive *primitive)
+{
+  FakeCdram *cdram = context;
+  (void)state;
+  (void)primitive;
+  cdram->draws++;
+  return 0;
+}
+
 static void invalidate(void *context, void *address, uint32_t size)
 {
   DrawCapture *capture = context;
@@ -90,6 +157,57 @@ int main(void)
     0x0c000000u
   };
   static const uint32_t flow[] = { 0x0a000000u };
+  static const uint32_t bjump[] = { 0x09000000u };
+  static const uint32_t call_list[] = {
+    0x10080000u,             /* BASE -> 0x08000000 */
+    0x0a040020u,             /* CALL -> 0x08040020 (index 8) */
+    0x01040100u,             /* VADDR resumed after RET */
+    0x1280019cu,
+    0x04030003u,
+    0x0f000000u,
+    0x0c000000u,
+    0x00000000u,             /* never executed */
+    0x0e0100aau,             /* SIGNAL SUSPEND id 0xaa */
+    0x0c000000u,             /* signal END */
+    0x0b000000u              /* RET */
+  };
+  static const uint32_t call_overflow[] = {
+    0x10080000u,             /* BASE */
+    0x0a04000cu,             /* CALL -> index 3 */
+    0x0c000000u,
+    0x0a040014u,             /* CALL -> index 5 */
+    0x0c000000u,
+    0x0a04001cu,             /* CALL -> index 7: hardware has RADR1/RADR2 */
+    0x0c000000u,
+    0x0b000000u
+  };
+  static const uint32_t ret_underflow[] = { 0x0b000000u };
+  static const uint32_t signal_continue[] = {
+    0x0e0200bbu, 0x0c000000u, 0x0f000000u, 0x0c000000u
+  };
+  static const uint32_t signal_bad_pair[] = {
+    0x0e0100aau, 0x00000000u, 0x0c000000u
+  };
+  static const uint32_t signal_pause[] = {
+    0x0e0300ccu, 0x0c000000u
+  };
+  static const uint32_t root_call_out[] = {
+    0x10080000u,             /* BASE */
+    0x0a050000u,             /* CALL -> 0x08050000 (resolver) */
+    0x01040100u,             /* VADDR resumed after RET */
+    0x1280019cu,
+    0x04030003u,
+    0x0f000000u,
+    0x0c000000u
+  };
+  static const uint32_t resolved_sub[] = {
+    0x00000000u,             /* NOP */
+    0x00000000u,             /* NOP: forces a window refresh at index 2 */
+    0x13000100u,             /* OFFSET 0x10000 inside the callee */
+    0x0e020007u,             /* SIGNAL CONTINUE id 7 */
+    0x0c000000u,             /* signal END */
+    0x0b000000u              /* RET restores the caller OFFSET */
+  };
   static const uint32_t jumped[] = {
     0x10080000u, 0x08040010u, 0xdeadbeefu, 0xcafebabeu,
     0x01040100u, 0x1280019cu, 0x04030003u, 0x0f000000u,
@@ -365,9 +483,106 @@ int main(void)
         VITAMIPS_GE_DECODE_STALLED);
   CHECK(!state.saw_finish && !state.saw_end && state.words_consumed == 5u);
 
+  /* CALL without a root address or resolver has no legal target. */
   vitamips_ge_state_init(&state);
   CHECK(vitamips_ge_decode(&state, flow, 1u, 0, 0) ==
+        VITAMIPS_GE_DECODE_BAD_FLOW_TARGET);
+  /* BJUMP needs bounding-box state that does not exist yet. */
+  vitamips_ge_state_init(&state);
+  CHECK(vitamips_ge_decode(&state, bjump, 1u, 0, 0) ==
         VITAMIPS_GE_DECODE_UNSUPPORTED_FLOW);
+
+  /* CALL/RET inside the submitted range, with a SUSPEND signal pair in the
+     called span. */
+  memset(&capture, 0, sizeof(capture));
+  vitamips_ge_state_init(&state);
+  state.list_address = 0x08040000u;
+  CHECK(vitamips_ge_decode(
+            &state, call_list,
+            (uint32_t)(sizeof(call_list) / sizeof(call_list[0])),
+            capture_draw, &capture) == VITAMIPS_GE_DECODE_OK);
+  CHECK(capture.calls == 1u &&
+        capture.primitive.vertex_address == 0x08040100u);
+  CHECK(state.call_depth == 0u && state.signal_count == 1u);
+  CHECK(state.signal_events[0] == 0x0100aau);
+  CHECK(vitamips_ge_signal_behavior(state.signal_events[0]) ==
+        VITAMIPS_GE_SIGNAL_SUSPEND);
+  CHECK(vitamips_ge_signal_id(state.signal_events[0]) == 0xaau);
+  CHECK(state.saw_finish && state.saw_end && state.words_consumed == 10u);
+
+  /* The hardware stack is RADR1/RADR2: a third nested CALL must fail. */
+  vitamips_ge_state_init(&state);
+  state.list_address = 0x08040000u;
+  CHECK(vitamips_ge_decode(
+            &state, call_overflow,
+            (uint32_t)(sizeof(call_overflow) / sizeof(call_overflow[0])),
+            0, 0) == VITAMIPS_GE_DECODE_CALL_OVERFLOW);
+  vitamips_ge_state_init(&state);
+  state.list_address = 0x08040000u;
+  CHECK(vitamips_ge_decode(&state, ret_underflow, 1u, 0, 0) ==
+        VITAMIPS_GE_DECODE_CALL_UNDERFLOW);
+
+  /* SIGNAL pairs: CONTINUE is recorded, execution continues to FINISH/END. */
+  vitamips_ge_state_init(&state);
+  CHECK(vitamips_ge_decode(
+            &state, signal_continue,
+            (uint32_t)(sizeof(signal_continue) / sizeof(signal_continue[0])),
+            0, 0) == VITAMIPS_GE_DECODE_OK);
+  CHECK(state.signal_count == 1u &&
+        state.signal_events[0] == 0x0200bbu && state.saw_finish);
+  CHECK(state.words_consumed == 4u);
+  vitamips_ge_state_init(&state);
+  CHECK(vitamips_ge_decode(
+            &state, signal_bad_pair,
+            (uint32_t)(sizeof(signal_bad_pair) / sizeof(signal_bad_pair[0])),
+            0, 0) == VITAMIPS_GE_DECODE_BAD_SIGNAL);
+  vitamips_ge_state_init(&state);
+  CHECK(vitamips_ge_decode(
+            &state, signal_pause,
+            (uint32_t)(sizeof(signal_pause) / sizeof(signal_pause[0])),
+            0, 0) == VITAMIPS_GE_DECODE_UNSUPPORTED_FLOW);
+  /* A stall between SIGNAL and its END leaves the SIGNAL unexecuted. */
+  vitamips_ge_state_init(&state);
+  state.list_address = 0x08040000u;
+  CHECK(vitamips_ge_decode(&state, signal_continue, 1u, 0, 0) ==
+        VITAMIPS_GE_DECODE_STALLED);
+  CHECK(state.words_consumed == 0u && state.signal_count == 0u);
+
+  /* CALL outside the submitted range goes through the resolver; a short
+     window forces continuation refreshes and RET restores OFFSET. */
+  {
+    ResolveHarness harness;
+    VitaMipsGeExec exec;
+    memset(&harness, 0, sizeof(harness));
+    harness.words = resolved_sub;
+    harness.address = 0x08050000u;
+    harness.count = (uint32_t)(sizeof(resolved_sub) / sizeof(resolved_sub[0]));
+    harness.window = 2u;
+    exec.resolve = harness_resolve;
+    exec.resolve_context = &harness;
+    memset(&capture, 0, sizeof(capture));
+    vitamips_ge_state_init(&state);
+    state.list_address = 0x08040000u;
+    CHECK(vitamips_ge_decode_exec(
+              &state, root_call_out,
+              (uint32_t)(sizeof(root_call_out) / sizeof(root_call_out[0])),
+              capture_draw, &capture, &exec) == VITAMIPS_GE_DECODE_OK);
+    CHECK(capture.calls == 1u &&
+          capture.primitive.vertex_address == 0x08040100u);
+    CHECK(harness.calls >= 3u);
+    CHECK(state.signal_count == 1u && state.signal_events[0] == 0x020007u);
+    CHECK(state.offset == 0u && state.call_depth == 0u);
+    CHECK(state.saw_finish && state.saw_end);
+
+    /* Without the resolver the same list must fail, not draw. */
+    vitamips_ge_state_init(&state);
+    state.list_address = 0x08040000u;
+    CHECK(vitamips_ge_decode(
+              &state, root_call_out,
+              (uint32_t)(sizeof(root_call_out) / sizeof(root_call_out[0])),
+              0, 0) == VITAMIPS_GE_DECODE_BAD_FLOW_TARGET);
+  }
+
   vitamips_ge_state_init(&state);
   CHECK(vitamips_ge_decode(&state, overflow, 3u, 0, 0) ==
         VITAMIPS_GE_DECODE_ADDRESS_OVERFLOW);
@@ -430,6 +645,60 @@ int main(void)
   request.command = VITAMIPS_GE_SUBMIT + 1u;
   CHECK(vitamips_arm_ge_handle(&service, &request, &response) == 0 &&
         (int32_t)response == VITAMIPS_GE_DECODE_INVALID);
+
+  /* Service-level flow: signals before and inside a resolved CALL, plus the
+     event block the MIPS queue consumes for its PSP callbacks. */
+  {
+    static uint32_t cdram_words[0x1000];
+    static const uint32_t service_root[] = {
+      0x10080000u,           /* BASE */
+      0x0e010011u,           /* SIGNAL SUSPEND id 0x11 */
+      0x0c000000u,
+      0x0a002000u,           /* CALL -> 0x08002000 */
+      0x01001800u,           /* VADDR resumed after RET */
+      0x1280019cu,
+      0x04030003u,
+      0x0f000077u,           /* FINISH id 0x77 */
+      0x0c000000u
+    };
+    static const uint32_t service_sub[] = {
+      0x0e020022u,           /* SIGNAL CONTINUE id 0x22 */
+      0x0c000000u,
+      0x0b000000u            /* RET */
+    };
+    FakeCdram cdram;
+    VitaMipsArmGeService flow_service;
+    VitaMipsKermitRequest flow_request;
+    const VitaMipsGeEventBlock *events;
+    memset(&cdram, 0, sizeof(cdram));
+    cdram.bytes = (uint8_t *)cdram_words;
+    cdram.size = (uint32_t)sizeof(cdram_words);
+    memcpy(cdram.bytes + 0x1000, service_root, sizeof(service_root));
+    memcpy(cdram.bytes + 0x2000, service_sub, sizeof(service_sub));
+    memset(&flow_service, 0, sizeof(flow_service));
+    flow_service.map_offset = fake_map;
+    flow_service.invalidate = fake_invalidate;
+    flow_service.writeback = fake_writeback;
+    flow_service.draw = fake_draw;
+    flow_service.backend_context = &cdram;
+    memset(&flow_request, 0, sizeof(flow_request));
+    flow_request.command = VITAMIPS_GE_SUBMIT;
+    flow_request.args[0] = vitamips_ge_submit_metadata(11u, 0x1000u);
+    flow_request.args[1] = sizeof(service_root) / sizeof(service_root[0]);
+    flow_request.args[3] = 0x3000u;
+    CHECK(vitamips_arm_ge_handle(&flow_service, &flow_request,
+                                 &response) == 0);
+    CHECK((int32_t)response == VITAMIPS_GE_DECODE_OK);
+    CHECK(cdram.draws == 1u);
+    CHECK(flow_service.last_signal_count == 2u);
+    events = (const VitaMipsGeEventBlock *)(void *)(cdram.bytes + 0x3000);
+    CHECK(events->signal_count == 2u);
+    CHECK(events->signals[0] == 0x010011u &&
+          events->signals[1] == 0x020022u);
+    CHECK(events->saw_finish == 1u && events->finish_id == 0x77u);
+    CHECK(cdram.writebacks == 1u);
+    CHECK(cdram.invalidates >= 2u);
+  }
 
   {
     uint32_t mask;

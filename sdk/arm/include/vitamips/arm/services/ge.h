@@ -15,6 +15,8 @@ typedef int (*VitaMipsArmGeListBoundary)(void *context);
 typedef struct VitaMipsArmGeService {
   VitaMipsArmGeMapOffset map_offset;
   VitaMipsArmGeInvalidate invalidate;
+  /* Publishes ARM-written shared data (the event block) back to CDRAM. */
+  VitaMipsArmGeInvalidate writeback;
   VitaMipsArmGeListBoundary begin_list;
   VitaMipsArmGeListBoundary end_list;
   VitaMipsGeDrawCallback draw;
@@ -24,6 +26,7 @@ typedef struct VitaMipsArmGeService {
   uint32_t last_word_count;
   uint32_t last_words_consumed;
   uint32_t last_primitive_count;
+  uint32_t last_signal_count;
   uint8_t state_initialized;
 } VitaMipsArmGeService;
 

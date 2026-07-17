@@ -69,6 +69,14 @@ static void invalidate(void *context, void *address, uint32_t size)
   vitamips_vita_cache_invalidate(address, size);
 }
 
+#ifdef VITAMIPS_GE_SAMPLE
+static void writeback(void *context, void *address, uint32_t size)
+{
+  (void)context;
+  vitamips_vita_cache_writeback(address, size);
+}
+#endif
+
 static int draw(void *context, const int32_t *coords, uint32_t vertex_count,
                 uint32_t color)
 {
@@ -229,6 +237,7 @@ int main(void)
   vitamips_vita_ge_gxm_init(&ge_gxm, &platform, gxm);
   ge.map_offset = map_offset;
   ge.invalidate = invalidate;
+  ge.writeback = writeback;
   ge.begin_list = vitamips_vita_ge_gxm_begin_list;
   ge.end_list = vitamips_vita_ge_gxm_end_list;
   ge.draw = vitamips_vita_ge_gxm_draw;
