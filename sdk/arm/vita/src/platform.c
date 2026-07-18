@@ -149,6 +149,61 @@ int vitamips_vita_platform_resume(VitaMipsVitaPlatform *platform)
       vitamips_lifecycle_from_shared(platform->shared));
 }
 
+static struct {
+  void (*quiesce)(void *context);
+  void *context;
+} g_suspend_ack;
+
+extern int sceClibPrintf(const char *format, ...);
+
+/* Mirror ScePspemuPrepareSuspend (FUN_8100465c, reversed): register the sema
+   pair so the kernel raises `prepare` on a power event and then blocks the
+   whole transition on our `prepared` ack before it freezes the process. The
+   thread's only job is that ack (plus the display quiesce on a real
+   suspend); the clock correction stays in the main loop's gap detector, so
+   a spurious wake can never freeze the monotonic clock. */
+static int vitamips_suspend_thread(SceSize args, void *argp)
+{
+  SceUID prepare;
+  SceUID prepared;
+  (void)args;
+  (void)argp;
+  prepare = sceKernelCreateSema("VitaMipsPrepareSuspend", 0, 0, 1, 0);
+  prepared = sceKernelCreateSema("VitaMipsPreparedSuspend", 0, 0, 1, 0);
+  if (prepare < 0 || prepared < 0)
+    return -1;
+  sceCompatSetSuspendSema(prepare, prepared);
+  for (;;) {
+    int status;
+    if (sceKernelWaitSema(prepare, 1, 0) != 0)
+      break;
+    status = sceCompatGetStatus();
+    if (status == 2 && g_suspend_ack.quiesce)
+      g_suspend_ack.quiesce(g_suspend_ack.context);
+    sceClibPrintf("[VitaMips] suspend ack: status=%d\n", status);
+    sceKernelSignalSema(prepared, 1);
+  }
+  return 0;
+}
+
+int vitamips_vita_platform_start_suspend_ack(void (*quiesce)(void *context),
+                                             void *context)
+{
+  SceUID thread;
+  int result;
+  g_suspend_ack.quiesce = quiesce;
+  g_suspend_ack.context = context;
+  thread = sceKernelCreateThread("VitaMipsSuspendAck",
+                                 vitamips_suspend_thread, 0x5F, 0x1000,
+                                 0, 0, 0);
+  if (thread < 0)
+    return thread;
+  result = sceKernelStartThread(thread, 0, 0);
+  if (result < 0)
+    sceKernelDeleteThread(thread);
+  return result;
+}
+
 int vitamips_vita_platform_note_gap(VitaMipsVitaPlatform *platform,
                                     uint64_t previous_raw,
                                     uint64_t current_raw, uint64_t threshold)

@@ -37,6 +37,14 @@ int vitamips_vita_platform_resume(VitaMipsVitaPlatform *platform);
 int vitamips_vita_platform_note_gap(VitaMipsVitaPlatform *platform,
                                     uint64_t previous_raw,
                                     uint64_t current_raw, uint64_t threshold);
+/* Register the SceCompat suspend semaphore pair and start the ack thread
+   (ScePspemu's ScePspemuPrepareSuspend, reversed): the kernel raises
+   `prepare` on a power event and blocks the transition until our `prepared`
+   ack - without it the console hangs with the LED blinking. `quiesce` runs
+   before the ack only for a real suspend (sceCompatGetStatus() == 2). Call
+   after GXM/GE init so the boot wake cannot race them. */
+int vitamips_vita_platform_start_suspend_ack(void (*quiesce)(void *context),
+                                             void *context);
 void *vitamips_vita_map_token(VitaMipsVitaPlatform *platform, int token);
 void *vitamips_vita_map_mips(VitaMipsVitaPlatform *platform,
                              uint32_t address, uint32_t size);

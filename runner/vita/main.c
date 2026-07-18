@@ -101,6 +101,11 @@ static void log_sink(void *context, const char *data, size_t size)
   }
 }
 
+static void suspend_quiesce(void *context)
+{
+  vitamips_vita_gxm_drain_presents(context);
+}
+
 static void reset_arm_metrics(volatile VitaMipsShared *shared)
 {
   uint32_t channel;
@@ -420,6 +425,9 @@ int main(void)
     return result;
   }
   platform.shared->arm_ready = 1;
+  result = vitamips_vita_platform_start_suspend_ack(suspend_quiesce, gxm);
+  if (result < 0)
+    sceClibPrintf("[VitaMips] suspend ack thread failed: %d\n", result);
 #ifdef VITAMIPS_UPSTREAM_INTERRUPT_SAMPLE
   /* Exact direction exercised by the upstream VitaMips sample: ARM raises
      virtual interrupt 1 and bare-metal MIPS handles it. Keep this separate
@@ -470,11 +478,17 @@ int main(void)
     uint32_t vblank;
     if (vitamips_vita_platform_note_gap(&platform, last_tick, now,
                                         2000000ull)) {
+      /* ScePspemu issues this from its own resume path (reversed
+         FUN_810053f8, arg literal 1); Adrenaline's hook on it re-locks the
+         shell state, so real software depends on the call firing. */
+      result = sceCompatSuspendResume(1);
       resume_epoch = vitamips_lifecycle_from_shared(platform.shared)->epoch;
-      sceClibPrintf("[VitaMips] resume: epoch=%u suspended_us=%llu\n",
+      sceClibPrintf("[VitaMips] resume: epoch=%u suspended_us=%llu "
+                    "compat_resume=%d\n",
                     (unsigned)resume_epoch,
                     (unsigned long long)vitamips_lifecycle_accumulator(
-                        vitamips_lifecycle_from_shared(platform.shared)));
+                        vitamips_lifecycle_from_shared(platform.shared)),
+                    result);
     }
     last_tick = now;
     vblank = (uint32_t)sceDisplayGetVcount();

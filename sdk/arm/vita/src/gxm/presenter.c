@@ -191,6 +191,14 @@ int vitamips_vita_gxm_blit(VitaMipsVitaGxm *gxm, const void *pixels,
   return result;
 }
 
+int vitamips_vita_gxm_drain_presents(VitaMipsVitaGxm *gxm)
+{
+  if (!gxm || !gxm->initialized)
+    return -1;
+  sceGxmDisplayQueueFinish();
+  return 0;
+}
+
 const char *vitamips_vita_gxm_last_stage(const VitaMipsVitaGxm *gxm)
 {
   return gxm && gxm->last_stage ? gxm->last_stage : "not started";
