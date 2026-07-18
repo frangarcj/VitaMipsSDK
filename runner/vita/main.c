@@ -430,7 +430,12 @@ int main(void)
     if (platform.shared->exception_count != 0u)
       break;
 #ifdef VITAMIPS_GE_SAMPLE
-    if (!frame_capture_attempted && ge.last_primitive_count >= 2u) {
+    /* Capture only once a list has fully completed (OK, no continuation
+       pending): a capture between spans would miss the draws of the later
+       spans, and the multi-second ux0 write blocks the dispatcher, timing
+       out any Kermit request the MIPS issues meanwhile. */
+    if (!frame_capture_attempted && ge.last_primitive_count >= 2u &&
+        ge.last_result == VITAMIPS_GE_DECODE_OK && !ge.contexts[0].active) {
       frame_capture_attempted = 1;
       sceIoMkdir("ux0:data/VitaMips", 0777);
       result = vitamips_vita_gxm_capture_ppm(
