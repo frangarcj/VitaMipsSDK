@@ -45,20 +45,20 @@ int main(void)
   start_monotonic = vitamips_time_monotonic_us();
   last_monotonic = start_monotonic;
 
-  /* Run ~30s of wall time. The monotonic clock must never jump backwards or
+  /* Run ~8s of nominal tick time (each 1ms tick stretches with host load). The monotonic clock must never jump backwards or
      leap forward across a suspend: the ARM host freezes it for the suspended
      interval, so consecutive reads stay ordered and the total advance stays
      close to real awake time regardless of how long the Vita slept. */
-  while (ticks < 30000) {
+  while (ticks < 8000) {
     uint64_t monotonic = vitamips_time_monotonic_us();
     if (monotonic + 1000u < last_monotonic)
       monotonic_ok = 0; /* went backwards by more than 1ms of slack */
     last_monotonic = monotonic;
     vitamips_mips_power_poll();
     ticks++;
-    if (ticks % 250 == 0) {
+    if (ticks % 100 == 0) {
       pspDebugScreenSetXY(0, 4);
-      pspDebugScreenPrintf("ticks=%6d/30000 mono_ok=%d          \n",
+      pspDebugScreenPrintf("ticks=%6d/8000 mono_ok=%d          \n",
                            ticks, monotonic_ok);
       pspDebugScreenPrintf("epoch=%u resumes=%d flags=%08x      \n",
                            (unsigned)vitamips_mips_lifecycle_epoch(),

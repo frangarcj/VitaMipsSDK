@@ -169,6 +169,7 @@ int main(void)
   uint64_t now;
   uint64_t next_clock;
   uint64_t next_input;
+  uint64_t next_blit;
   uint64_t stop_at;
   uint32_t last_vblank;
   volatile VitaMipsDisplayState *psp_display;
@@ -456,6 +457,7 @@ int main(void)
     vitamips_display_publish_vblank(psp_display, last_vblank, now);
   }
   next_clock = now;
+  next_blit = now;
   next_input = now;
   /* The run window is measured in monotonic time so a suspend does not cut
      the session short: a wall-clock jump is credited to the lifecycle and
@@ -509,7 +511,13 @@ int main(void)
       VitaMipsDisplayConfig config_display;
       last_vblank = vblank;
       vitamips_display_publish_vblank(psp_display, vblank, now);
-      if (vitamips_display_read(psp_display, &config_display) &&
+      /* The blit path drains the display queue, which waits out the pending
+         flip - up to a whole frame. Blitting every vblank therefore pins the
+         loop to 60Hz and starves the 1ms clock publish, stretching MIPS
+         sceKernelDelayThread(1000) to ~17ms. ~10Hz is plenty for the PSP
+         framebuffer view and keeps the loop fast between blits. */
+      if (now >= next_blit &&
+          vitamips_display_read(psp_display, &config_display) &&
           config_display.framebuffer &&
           (int32_t)(vblank - config_display.activate_vcount) >= 0 &&
           ((config_display.width == VITAMIPS_DISPLAY_WIDTH &&
@@ -529,6 +537,7 @@ int main(void)
                                  config_display.height,
                                  config_display.buffer_width,
                                  config_display.pixel_format);
+          next_blit = now + 100000u;
         }
       }
     }
