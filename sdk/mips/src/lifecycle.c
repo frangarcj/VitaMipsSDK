@@ -12,6 +12,10 @@ static void *g_power_argument;
 static uint32_t g_last_epoch;
 static int g_epoch_primed;
 
+/* Internal cold-suspend worker. VIRQ 10 merely wakes it so the saved context
+   belongs to the application rather than the exception dispatcher. */
+extern void vitamips_mips_power_service(void);
+
 static const volatile VitaMipsLifecycle *lifecycle(void)
 {
   return (const volatile VitaMipsLifecycle *)(uintptr_t)
@@ -40,7 +44,10 @@ void vitamips_mips_power_register(VitaMipsPowerCallback callback,
 
 int vitamips_mips_power_poll(void)
 {
-  uint32_t epoch = vitamips_mips_lifecycle_epoch();
+  uint32_t epoch;
+
+  vitamips_mips_power_service();
+  epoch = vitamips_mips_lifecycle_epoch();
   if (!g_epoch_primed) {
     g_last_epoch = epoch;
     g_epoch_primed = 1;

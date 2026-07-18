@@ -140,6 +140,7 @@ if(VITAMIPS_SAMPLE STREQUAL "15-gu-triangle" OR
 endif()
 
 target_link_libraries(VitaMipsRunner
+  SceAppMgr_stub
   SceCompat_stub
   SceCtrl_stub
   SceGxm_stub

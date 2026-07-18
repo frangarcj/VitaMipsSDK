@@ -90,19 +90,29 @@ selección viven en `docs/scecompat-contracts.md`.
         SUSPENDED/RESUMING) con época y acumulador, reloj monotónico
         corregido que congela el intervalo suspendido, y regresiones host.
         Ver `docs/suspend-resume.md`.
-  - [x] Detección por salto de reloj en el runner (no necesita reversing y
-        no pierde resumes): un salto de pared >2 s se acredita como
-        suspend/resume atómico; la ventana del runner se mide en tiempo
-        monotónico para que un suspend no la corte.
-  - [x] Lado MIPS: la monotónica corregida hace los timers a prueba de
-        suspend sin cambios; accesores de época y notificación de power
-        cooperativa (`RESUME_COMPLETE`) para código de aplicación.
-  - [x] Sample manual `40-suspend-resume` (invariante monotónica + resume
-        con botón power). VPK compilado; pendiente hardware.
-  - [ ] Confirmar en hardware la dirección de `SetSuspendSema` y, si aporta,
-        quiesce limpio del transporte antes del freeze (drenar/cancelar
-        Kermit, parar audio y escenas GXM) para no congelar con una request
-        a medias. Re-armar GXM/display en resume si el smoke lo exige.
+  - [x] Handshake `SetSuspendSema(prepare, prepared)` en hilo dedicado,
+        status 1 transitorio y quiesce de la display queue antes del ACK,
+        siguiendo el hilo `ScePspemuPrepareSuspend` desensamblado.
+  - [x] Ruta ARM de resume reproducida sin heurística: el runner drena la cola
+        AppMgr real; `0x10000001`/`ON_RESUME (0x10000003)` más status 1
+        conducen `sceCompatSuspendResume(1)` y el commit del epoch.
+  - [x] Monotónica ARM→MIPS basada en process-time, como ScePspemu, y misma
+        base para todos los timestamps compartidos; los timers no saltan.
+  - [x] Lado MIPS: accesores de época y notificación de power cooperativa
+        (`RESUME_COMPLETE`) para código de aplicación.
+  - [x] Ruta cold-resume MIPS portada de pcff/sysmem: descriptor firmado por
+        ciclo, imagen BFC, contexto Allegrex completo de 1024 bytes y retorno
+        no local desde el callback frío. VIRQ10 sólo despierta al worker; el
+        contexto se guarda desde `vitamips_mips_power_poll`, como el thread
+        Sony y no desde el dispatcher IRQ.
+  - [x] Tres cold resumes consecutivos del sample 40 verificados en la misma
+        sesión: `epoch=3`, `irq=3`; en el veredicto de `epoch=2`,
+        `resumes=2`, flags `0x40000`, PASS, marcador e input vivos. Además del
+        worker fuera de VIRQ, `SuspendIntc/ResumeIntc` conservan
+        `BC300008/018/028` y rearman `PSP_MECODEC_INT` en cada ciclo.
+  - [ ] Extender el quiesce previo al ACK a transporte, audio y escenas GE
+        cuando existan primitivas de drain/cancel seguras. Re-armar
+        GXM/display en resume sólo si ciclos repetidos muestran que hace falta.
   - [ ] Ciclos repetidos de hardware y recovery ante suspensión durante una
         request, una lista GE y un bloque de audio.
 - [ ] Audio, filesystem y cualquier servicio nuevo: completar su fila de

@@ -2,6 +2,7 @@
 #include <psp2/ctrl.h>
 #include <psp2/display.h>
 #include <psp2/io/stat.h>
+#include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
 
 #include <stdint.h>
@@ -103,7 +104,12 @@ static void log_sink(void *context, const char *data, size_t size)
 
 static void suspend_quiesce(void *context)
 {
-  vitamips_vita_gxm_drain_presents(context);
+  int drain_result = vitamips_vita_gxm_drain_presents(context);
+  /* ScePspemu calls LCDCSync only for its Compat-owned framebuffer. VitaMips
+     presents through native GXM; draining that queue is its matching
+     producer boundary, and its CDRAM scanout is retained across the freeze. */
+  sceClibPrintf("[VitaMips] suspend display quiesce: drain=%d\n",
+                drain_result);
 }
 
 static void reset_arm_metrics(volatile VitaMipsShared *shared)
@@ -426,7 +432,8 @@ int main(void)
     return result;
   }
   platform.shared->arm_ready = 1;
-  result = vitamips_vita_platform_start_suspend_ack(suspend_quiesce, gxm);
+  result = vitamips_vita_platform_start_suspend_ack(&platform,
+                                                    suspend_quiesce, gxm);
   if (result < 0)
     sceClibPrintf("[VitaMips] suspend ack thread failed: %d\n", result);
 #ifdef VITAMIPS_UPSTREAM_INTERRUPT_SAMPLE
@@ -444,7 +451,7 @@ int main(void)
   result = vitamips_vita_controller_publish(&input);
   if (result < 0)
     sceClibPrintf("[VitaMips] initial controller publish failed: %d\n", result);
-  now = sceKernelGetSystemTimeWide();
+  now = (uint64_t)sceKernelGetProcessTimeWide();
   psp_display = (volatile VitaMipsDisplayState *)
       vitamips_vita_map_mips_uncached(&platform, VITAMIPS_DISPLAY_STATE_ADDR,
                                       sizeof(*psp_display));
@@ -459,40 +466,22 @@ int main(void)
   next_clock = now;
   next_blit = now;
   next_input = now;
-  /* The run window is measured in monotonic time so a suspend does not cut
-     the session short: a wall-clock jump is credited to the lifecycle and
-     excluded from the deadline. */
+  /* Process time is the clock shared with MIPS and stops during suspend, so
+     neither PSP timers nor this deadline consume the sleeping interval. */
   {
-    uint64_t last_tick = now;
-    uint32_t resume_epoch = 0;
     uint64_t stop_after = 9000000ull;
 #ifdef VITAMIPS_SUSPEND_SAMPLE
     /* Long enough for a person to press the power button and wake again. */
     stop_after = 120000000ull;
 #endif
-    stop_at = vitamips_lifecycle_monotonic(
-                  vitamips_lifecycle_from_shared(platform.shared),
-                  now) +
-              stop_after;
-  while (vitamips_lifecycle_monotonic(
-             vitamips_lifecycle_from_shared(platform.shared),
-             (now = (uint64_t)sceKernelGetSystemTimeWide())) < stop_at) {
+    stop_at = now + stop_after;
+  while ((now = (uint64_t)sceKernelGetProcessTimeWide()) < stop_at) {
     uint32_t vblank;
-    if (vitamips_vita_platform_note_gap(&platform, last_tick, now,
-                                        2000000ull)) {
-      /* ScePspemu issues this from its own resume path (reversed
-         FUN_810053f8, arg literal 1); Adrenaline's hook on it re-locks the
-         shell state, so real software depends on the call firing. */
-      result = sceCompatSuspendResume(1);
-      resume_epoch = vitamips_lifecycle_from_shared(platform.shared)->epoch;
-      sceClibPrintf("[VitaMips] resume: epoch=%u suspended_us=%llu "
-                    "compat_resume=%d\n",
-                    (unsigned)resume_epoch,
-                    (unsigned long long)vitamips_lifecycle_accumulator(
-                        vitamips_lifecycle_from_shared(platform.shared)),
-                    result);
+    result = vitamips_vita_platform_poll_power(&platform);
+    if (result < 0) {
+      sceClibPrintf("[VitaMips] compat resume failed\n");
+      break;
     }
-    last_tick = now;
     vblank = (uint32_t)sceDisplayGetVcount();
     if (now >= next_clock) {
       vitamips_vita_platform_publish_clock(&platform);

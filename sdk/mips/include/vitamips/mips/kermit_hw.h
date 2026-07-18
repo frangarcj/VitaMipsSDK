@@ -8,6 +8,8 @@
    table, so only this required mask is invariant; the full register value is
    deliberately not a constant. */
 #define VITAMIPS_INTC_ENABLE0_ADDR 0xbc300008u
+#define VITAMIPS_INTC_ROUTE_ADDR 0xbc300018u
+#define VITAMIPS_INTC_PRIORITY_ADDR 0xbc300028u
 #define VITAMIPS_INTC_SYSTEM_ENABLE0 0x2000000fu
 #define VITAMIPS_INTC_KERMIT_INTERRUPT 31u
 #define VITAMIPS_INTC_KERMIT_REQUIRED \

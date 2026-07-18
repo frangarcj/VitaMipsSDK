@@ -20,6 +20,8 @@ typedef struct VitaMipsVitaPlatform {
   volatile VitaMipsShared *shared;
   int compat_initialized;
   int compat_started;
+  volatile int suspend_acked;
+  int last_compat_status;
   const char *last_stage;
 } VitaMipsVitaPlatform;
 
@@ -28,22 +30,22 @@ int vitamips_vita_platform_start(VitaMipsVitaPlatform *platform,
 void vitamips_vita_platform_stop(VitaMipsVitaPlatform *platform);
 void vitamips_vita_platform_finish(VitaMipsVitaPlatform *platform);
 void vitamips_vita_platform_publish_clock(VitaMipsVitaPlatform *platform);
-/* Drive the power lifecycle: suspend freezes monotonic time after quiesce,
-   resume credits the suspended interval and republishes the clock. */
+/* Mirror ScePspemu's main-thread half of the power protocol. Only an AppMgr
+   lifecycle event (0x10000001/ON_RESUME) followed by Compat status 1 selects
+   SuspendResume(1); status transitions alone are not lifecycle events. */
+int vitamips_vita_platform_poll_power(VitaMipsVitaPlatform *platform);
+/* Drive the shared lifecycle state around the real Compat transition. The
+   public monotonic is process-time and therefore freezes by itself. */
 int vitamips_vita_platform_suspend(VitaMipsVitaPlatform *platform);
 int vitamips_vita_platform_resume(VitaMipsVitaPlatform *platform);
-/* Detect a suspend from a wall-clock jump between two loop iterations and
-   credit it atomically. Returns 1 when a resume was recorded. */
-int vitamips_vita_platform_note_gap(VitaMipsVitaPlatform *platform,
-                                    uint64_t previous_raw,
-                                    uint64_t current_raw, uint64_t threshold);
 /* Register the SceCompat suspend semaphore pair and start the ack thread
    (ScePspemu's ScePspemuPrepareSuspend, reversed): the kernel raises
    `prepare` on a power event and blocks the transition until our `prepared`
    ack - without it the console hangs with the LED blinking. `quiesce` runs
-   before the ack only for a real suspend (sceCompatGetStatus() == 2). Call
-   after GXM/GE init so the boot wake cannot race them. */
-int vitamips_vita_platform_start_suspend_ack(void (*quiesce)(void *context),
+   before the ack only when sceCompatGetStatus() reaches 2. Call after GXM/GE
+   init so the boot wake cannot race them. */
+int vitamips_vita_platform_start_suspend_ack(VitaMipsVitaPlatform *platform,
+                                             void (*quiesce)(void *context),
                                              void *context);
 void *vitamips_vita_map_token(VitaMipsVitaPlatform *platform, int token);
 void *vitamips_vita_map_mips(VitaMipsVitaPlatform *platform,

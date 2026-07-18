@@ -10,7 +10,7 @@ PSP_READELF ?= psp-readelf
 
 .PHONY: check-payload check-runtime-codegen check-threadman-codegen \
 	check-cache-codegen check-kermit-codegen check-mmu-probe-codegen \
-	check-exception-codegen check-cdram-codegen
+	check-exception-codegen check-cdram-codegen check-power-codegen
 
 ifeq ($(SAMPLE),01-hello-libc)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/01-hello-libc/main.c
@@ -179,7 +179,8 @@ main.o: $(SAMPLE_SOURCE) $(SAMPLE_GENERATED)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 check-payload: payload.elf check-runtime-codegen check-threadman-codegen \
-	check-cache-codegen check-exception-codegen check-cdram-codegen
+	check-cache-codegen check-exception-codegen check-cdram-codegen \
+	check-power-codegen
 	@if $(PSP_NM) -u $< | grep -q .; then \
 		$(PSP_NM) -u $< >&2; exit 1; \
 	fi
@@ -266,6 +267,30 @@ check-cdram-codegen: payload.elf
 		sed -n '/<vitamips_mips_exit>:/,/^$$/p' | \
 		grep -q 'jal.*<vitamips_cdram_user_region_release_all>'
 	@echo "ok: reference-counted CDRAM protection and CRT rollback retained"
+
+# Cold resume enters this payload outside the normal CRT, so a partial
+# setjmp-style save is not sufficient: enforce the sysmem-sized image, the
+# last VFPU row in both directions, and the C restore trampoline in the final
+# linked ELF rather than trusting that archive extraction kept them.
+check-power-codegen: payload.elf
+	@$(PSP_NM) -S $< | \
+		grep -Eq '[[:xdigit:]]+[[:space:]]+00000400[[:space:]]+[Bb][[:space:]]+vitamips_power_context$$'
+	@$(PSP_OBJDUMP) -dr $< | \
+		sed -n '/<vitamips_power_context_save_to>:/,/<vitamips_power_context_store8>:/p' | \
+		grep -q 'sv.q.*C730'
+	@$(PSP_OBJDUMP) -dr $< | \
+		sed -n '/<vitamips_power_context_restore_to>:/,/<vitamips_power_context_load8>:/p' | \
+		grep -q 'lv.q.*C730'
+	@$(PSP_OBJDUMP) -dr $< | \
+		sed -n '/<vitamips_power_resume_entry>:/,/^$$/p' | \
+		grep -q 'jal.*<vitamips_power_cold_resume>'
+	@$(PSP_OBJDUMP) -dr $< | \
+		sed -n '/<vitamips_mips_power_service>:/,/^$$/p' | \
+		grep -q 'sw.*508('
+	@$(PSP_OBJDUMP) -dr $< | \
+		sed -n '/<vitamips_mips_power_service>:/,/^$$/p' | \
+		grep -q 'jal.*<restore_bfc>'
+	@echo "ok: complete pcff/sysmem cold-resume context retained"
 
 # The hardware accepts the Sony-shaped out-of-line BC300050 edge and rejected
 # an otherwise equivalent generation after GCC inlined it.  Check the linked

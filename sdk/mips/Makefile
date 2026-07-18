@@ -6,11 +6,12 @@ PSPSDK := $(shell psp-config --pspsdk-path)
 TARGET := $(BUILD_DIR)/libvitamips_mips.a
 PSPCOMPAT_TARGET := $(BUILD_DIR)/libvitamips_pspcompat.a
 OBJS := $(BUILD_DIR)/runtime.o $(BUILD_DIR)/interrupt.o \
+        $(BUILD_DIR)/power.o $(BUILD_DIR)/power_context.o \
         $(BUILD_DIR)/crt0.o $(BUILD_DIR)/libcglue.o $(BUILD_DIR)/time.o \
         $(BUILD_DIR)/timer.o $(BUILD_DIR)/mmu.o $(BUILD_DIR)/cdram.o \
         $(BUILD_DIR)/module.o \
         $(BUILD_DIR)/msfs.o \
-        $(BUILD_DIR)/service.o \
+        $(BUILD_DIR)/service.o $(BUILD_DIR)/common_power_protocol.o \
         $(BUILD_DIR)/lifecycle.o \
         $(BUILD_DIR)/common_lifecycle.o
 OBJS += $(BUILD_DIR)/audio.o
@@ -53,6 +54,15 @@ $(BUILD_DIR)/interrupt.o: src/interrupt.S
 	@mkdir -p $(BUILD_DIR)
 	$(MIPS_CC) $(ASFLAGS) -c $< -o $@
 
+$(BUILD_DIR)/power.o: src/power.c include/vitamips/mips/runtime.h \
+                      $(COMMON_INCLUDE)/vitamips/power_protocol.h
+	@mkdir -p $(BUILD_DIR)
+	$(MIPS_CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/power_context.o: src/power_context.S
+	@mkdir -p $(BUILD_DIR)
+	$(MIPS_CC) $(ASFLAGS) -c $< -o $@
+
 $(BUILD_DIR)/crt0.o: crt/crt0.c include/vitamips/mips/runtime.h \
                      include/vitamips/mips/cdram.h
 	@mkdir -p $(BUILD_DIR)
@@ -90,6 +100,12 @@ $(BUILD_DIR)/msfs.o: src/msfs.c include/vitamips/mips/msfs.h \
 
 $(BUILD_DIR)/service.o: src/service.c include/vitamips/mips/service.h \
                         $(COMMON_INCLUDE)/vitamips/service_registry.h
+	@mkdir -p $(BUILD_DIR)
+	$(MIPS_CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/common_power_protocol.o: \
+        $(SDK_ROOT)/sdk/common/src/power_protocol.c \
+        $(COMMON_INCLUDE)/vitamips/power_protocol.h
 	@mkdir -p $(BUILD_DIR)
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
 

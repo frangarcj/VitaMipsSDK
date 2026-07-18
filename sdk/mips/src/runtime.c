@@ -40,6 +40,7 @@ static volatile VitaMipsKermitTrace *const g_trace =
     (volatile VitaMipsKermitTrace *)VITAMIPS_KERMIT_TRACE_ADDR;
 
 extern void mips_interrupt_entry(void);
+extern int vitamips_mips_power_bootstrap_init(void);
 
 void vitamips_cache_invalidate_instruction_all(void)
 {
@@ -473,6 +474,8 @@ int vitamips_mips_init(const VitaMipsMipsConfig *config)
   }
   g_shared->last_error = 1;
   init_compat_interrupts();
+  if (vitamips_mips_power_bootstrap_init() < 0)
+    return VITAMIPS_MIPS_ERR_ARGUMENT;
   g_shared->last_error = 2;
   install_interrupt_vector();
   g_shared->last_error = 4;
