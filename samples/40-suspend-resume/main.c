@@ -1,3 +1,4 @@
+#include <pspdebug.h>
 #include <pspdisplay.h>
 #include <psploadexec.h>
 #include <pspthreadman.h>
@@ -30,6 +31,12 @@ int main(void)
   int monotonic_ok = 1;
   int ticks = 0;
 
+  /* Everything is mirrored on the debug screen: the CatLog TCP stream dies
+     across a suspend, so the panel is the only reliable place to read the
+     live state and the final verdict during a manual power test. */
+  pspDebugScreenInit();
+  pspDebugScreenPrintf("VitaMips suspend/resume test\n");
+  pspDebugScreenPrintf("Press POWER to suspend, then wake the Vita.\n");
   printf("VitaMips suspend/resume test\n");
   printf("Press the POWER button to suspend, then wake the Vita.\n");
 
@@ -49,6 +56,20 @@ int main(void)
     last_monotonic = monotonic;
     vitamips_mips_power_poll();
     ticks++;
+    if (ticks % 250 == 0) {
+      pspDebugScreenSetXY(0, 4);
+      pspDebugScreenPrintf("ticks=%6d/30000 mono_ok=%d          \n",
+                           ticks, monotonic_ok);
+      pspDebugScreenPrintf("epoch=%u resumes=%d flags=%08x      \n",
+                           (unsigned)vitamips_mips_lifecycle_epoch(),
+                           g_resume_count, (unsigned)g_resume_flags);
+      pspDebugScreenPrintf("suspended_us=%llu                   \n",
+                           (unsigned long long)
+                               vitamips_mips_lifecycle_suspended_us());
+      pspDebugScreenPrintf("awake_us=%llu                       \n",
+                           (unsigned long long)
+                               (monotonic - start_monotonic));
+    }
     sceKernelDelayThread(1000);
   }
 
@@ -70,6 +91,14 @@ int main(void)
            (unsigned)g_resume_flags, (unsigned long long)suspended,
            (unsigned long long)awake, monotonic_ok,
            pass ? "PASS" : "FAIL");
+    pspDebugScreenSetXY(0, 10);
+    pspDebugScreenPrintf("epoch=%u->%u resumes=%d flags=%x\n",
+                         (unsigned)start_epoch, (unsigned)epoch,
+                         g_resume_count, (unsigned)g_resume_flags);
+    pspDebugScreenPrintf("suspended_us=%llu awake_us=%llu\n",
+                         (unsigned long long)suspended,
+                         (unsigned long long)awake);
+    pspDebugScreenPrintf("verdict: %s\n", pass ? "PASS" : "FAIL");
   }
   for (;;)
     sceDisplayWaitVblankStart();
