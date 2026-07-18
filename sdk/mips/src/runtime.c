@@ -320,8 +320,13 @@ int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
 
   g_trace->sequence++;
   g_trace->phase = VITAMIPS_KERMIT_TRACE_WAIT_ARM;
+  /* ARM boot (GXM init, Cg shader compilation, service registration) takes
+     whole seconds before arm_ready is raised; a payload that issues its
+     first request immediately would time out against the per-request bound.
+     This wait tracks boot progress, not a wedged host, so it gets a far
+     larger allowance. */
   for (spin = 0; !g_shared->arm_ready; spin++) {
-    if (spin > g_timeout_spins)
+    if (spin > g_timeout_spins * 64u)
       return VITAMIPS_MIPS_ERR_TIMEOUT;
     __asm__ volatile ("nop");
   }
