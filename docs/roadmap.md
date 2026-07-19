@@ -1,9 +1,9 @@
 # Plan vivo de VitaMips SDK
 
-Estado: hoja de ruta activa. Marcar aquí cada tarea al completarla y registrar
-la evidencia (test offline, build o prueba en Vita). La visión de arquitectura
-está en `future-framework.md`; los límites del entorno están en
-`baremetal-boundary.md`.
+Estado: hoja de ruta activa, revisada el 2026-07-19. Marcar aquí cada tarea al
+completarla y registrar la evidencia (test offline, build o prueba en Vita). La
+visión de arquitectura está en `future-framework.md`; los límites del entorno
+están en `baremetal-boundary.md`.
 
 ## Objetivo
 
@@ -21,6 +21,26 @@ La experiencia MIPS debe parecerse a PSPSDK siempre que sea razonable:
 Los headers y tipos pueden proceder de PSPSDK, pero las implementaciones serán
 locales o proxies de servicios ARM. No se enlazarán stubs de syscalls del kernel
 PSP.
+
+## Ruta crítica actual hacia POPS/PSX en alta resolución
+
+1. Construir la base de ejecución PSX: mapa fastmem software, publicación
+   segura del code cache, tests CPU/GTE headless y DRC R3000A→Allegrex
+   (fases 8.7 y 9).
+2. Completar sólo el GE que exijan cargas reales: clipping homogéneo,
+   normales/pesos/iluminación, coherencia alpha/stencil, fog y los casos de
+   textura/LOD aún rechazados (fases 8.3–8.5).
+3. Conectar el frontend GPU del emulador al renderer GE/GXM y añadir la
+   extensión explícita 960x544, manteniendo 480x272 como contrato PSP.
+4. Integrar input, audio SPU, filesystem/ROM y medir el pipeline N/N-1 antes
+   del primer arranque ZN-1 (fase 9).
+5. Endurecer suspend/resume durante trabajo en vuelo: request Kermit, lista GE
+   y bloque de audio. El cold resume repetible ya está cerrado; esto es estrés
+   y quiesce de subsistemas, no una nueva implementación del flujo base.
+
+La reproducción completa de contratos Sony de controller/display y las
+ampliaciones generales de ThreadMan quedan como compatibilidad bajo demanda:
+no bloquean por sí solas el primer camino POPS.
 
 ## Decisiones fijadas
 
@@ -245,7 +265,7 @@ igual que `09`: publica requests sin despertar `sceCompatWaitAndGetRequest`.
 
 - [x] Elegir nombre y versión inicial: VitaMipsSDK `0.1.0-dev`.
 - [x] Crear el árbol `sdk/{common,mips,arm}`, `samples`, `tests` y `tools`.
-- [ ] Mover código del PoC sin cambiar comportamiento:
+- [x] Mover código del PoC sin cambiar comportamiento:
   - [x] CRT y linker a `sdk/mips/crt`.
   - [x] IRQ, caché y MMIO a `sdk/mips/runtime`.
   - [x] Kermit request/response a `libvitamips_mips.a`.
@@ -274,10 +294,12 @@ Fuente de referencia:
 `$PSPDEV/psp/sdk/samples/libcglue/light_elf/main.c`.
 
 - [x] Importar una copia funcionalmente intacta para conformance.
-- [ ] Crear una variante temporal `bringup` solo si resulta imprescindible.
-- [ ] Completar CRT:
+- [x] No fue necesaria una variante temporal `bringup`; el source de
+      conformance compila por la ruta final.
+- [x] Completar CRT:
   - [x] poner a cero `.bss`;
-  - [ ] copiar/inicializar `.data` si el formato final lo requiere;
+  - [x] conservar `.data` inicializada en su dirección final dentro del flat
+        binary; este formato no requiere copia en runtime;
   - [x] alinear pila y reservar 128 KiB de guard;
   - [x] llamar `main(0, NULL)`;
   - [x] definir comportamiento al retornar de `main` mediante `_exit`.
@@ -571,8 +593,8 @@ Base ME antes de exponer servicios nuevos:
       El generador declarativo sigue abierto en la deuda.
 - [x] Registro de IDs sin colisiones: enum append-only compartido y rechazo
       de duplicados en la tabla.
-- [ ] Validar `39-service-echo` en Vita (negociación, 8 RPCs exactas y
-      rechazo de id inexistente). VPK compilado; pendiente hardware.
+- [x] Validar `39-service-echo` en Vita: negociación dinámica, `calls=8/8`,
+      rechazo de id inexistente `reject=1` y PASS.
 
 Hecho cuando: un tercero puede añadir un servicio sin modificar el núcleo del
 runtime ni conocer los registros Kermit.
@@ -751,9 +773,11 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         puro y replace), con la caché de blend keyed por factores GXM.
         Constantes arbitrarias, factores 2x y `GU_ABS` siguen fallando el
         draw hasta que exista un camino de shader.
-  - [ ] Validar en Vita `38-gu-blend-fix` (cian aditivo exacto, franja azul
-        intacta, replace rojo) con `verify-blend-fix-frame.sh`. VPK
-        compilado; pendiente hardware.
+  - [x] Validar en Vita `38-gu-blend-fix`: `bytes=244`, `sync=0`, cuatro
+        primitivas, present completo y PASS visual (cian aditivo, franja azul
+        intacta y replace rojo).
+  - [ ] Archivar la comprobación por píxel de `38-gu-blend-fix` con
+        `verify-blend-fix-frame.sh`.
   - [x] Revertir el contrato de fog: `sceGuFog` emite `0xCF` color, `0xCD`
         far float24 y `0xCE` slope `1/(far-near)`; `GU_FOG` habilita `0x1F`.
         Persistido en el decoder con regresión host; los draws 3D con fog
@@ -788,9 +812,10 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
   - [x] Regresiones host: CALL/RET en rango y por resolver, overflow y
         underflow de pila, parejas SIGNAL malformadas/estancadas y bloque de
         eventos a nivel de servicio.
-  - [ ] Validar en Vita `35-gu-call-list` (señales `0x51/0x52`, finish
-        `0x77`, `sync=0`) y fijar su captura con
-        `verify-call-list-frame.sh`. VPK compilado; pendiente de hardware.
+  - [x] Validar en Vita `35-gu-call-list`: señales `0x51/0x52`, finish
+        `0x77`, `sync=0`, PASS y present visible.
+  - [ ] Archivar su comprobación por píxel con
+        `verify-call-list-frame.sh`.
   - [x] Ejecución incremental del stall sin re-decodificar: el decoder
         registra `stall_pc` y reanuda ahí (`resume_pc`) conservando banco de
         registros, pila CALL y `OFFSET`; ARM mantiene un contexto por cola y
@@ -801,10 +826,11 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         encolado (una lista estancada bloquea las posteriores, como el GE) y
         entregar las señales de cada span exactamente una vez: el handler
         SUSPEND corre tras su span y antes de lo grabado después.
-  - [ ] Validar en Vita `36-gu-signal-stream`: el handler recolorea vértices
+  - [x] Validar en Vita `36-gu-signal-stream`: el handler recolorea vértices
         entre spans (cian = streaming fiel, magenta = batch), `sync=0`,
-        señal `0x66`, finish `0x88`, ≥3 spans, y fijar su captura con
-        `verify-signal-stream-frame.sh`. VPK compilado; pendiente hardware.
+        señal `0x66`, finish `0x88`, ≥3 spans, PASS y present visible.
+  - [ ] Archivar su comprobación por píxel con
+        `verify-signal-stream-frame.sh`.
   - [x] Timing exacto de SUSPEND con `break_on_suspend`: el segmento se
         corta justo tras la pareja SIGNAL/END aunque el grant continúe, el
         handler corre y el mismo grant se reanuda; CONTINUE sigue dentro del
@@ -815,9 +841,9 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         sobre cabeza pausada (nueva lista pausada, la anterior re-encolada),
         rechazo de direcciones duplicadas pendientes, y scan de listas sin
         stall que salta parejas SIGNAL/END (sólo un END desnudo termina).
-  - [ ] Validar en Vita `37-ge-queue`: códigos de error, nada ejecuta en
-        pausa, y orden de callbacks `B1,B2,A1,A2` (head antes que la lista
-        anterior). VPK compilado; pendiente hardware.
+  - [x] Validar en Vita `37-ge-queue`: códigos de error, nada ejecuta en
+        pausa y orden de callbacks `B1,B2,A1,A2` (head antes que la lista
+        anterior). PASS tras ampliar el margen de boot ARM (`dfddae6`).
   - [ ] Timing CONTINUE asíncrono real (handler concurrente tras reanudar)
         y contextos GE (`PspGeContext`) cuando un sample real lo exija.
 - [ ] Fase 8.7 — segmentos Allegrex, protección y base de fastmem software.
@@ -887,7 +913,8 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
 
 ## Validación continua
 
-En cada cambio:
+Estas casillas son gates que se repiten en cada cambio, no trabajo pendiente
+de una sola ejecución; se dejan abiertas deliberadamente:
 
 - [ ] `./test.sh` pasa con ASan y UBSan.
 - [ ] Compila el payload MIPS.

@@ -1,7 +1,7 @@
 # Framework de servicios negociados
 
-Estado: implementado y con regresiones host; validación en hardware pendiente
-(sample `39-service-echo`).
+Estado: implementado, cubierto por regresiones host y validado en hardware con
+el sample `39-service-echo` (`calls=8/8`, `reject=1`, PASS).
 
 ## Objetivo
 
@@ -89,4 +89,3 @@ pasos y nada más — ni el transporte ni el runtime cambian.
   descriptores cuando se migren a negociación.
 - El generador declarativo de clientes/servidores sigue siendo una pregunta
   abierta del roadmap; la plantilla manual es el contrato de momento.
-- Validar `39-service-echo` en hardware.

@@ -638,7 +638,8 @@ programs. Any other fixed constant, the 2x source/destination-alpha factors
 (6..9) and `GU_ABS` still fail the draw rather than approximate; they need
 a shader path. `38-gu-blend-fix` layers an additive ONE/ONE green sprite and
 a ONE/ZERO red sprite over a blue base with exact cyan/blue/red pixel
-checks; hardware validation is pending the next Vita session.
+checks. Its hardware run passes (`bytes=244`, `sync=0`) and presents the
+expected result; archiving the exact verifier capture remains pending.
 
 ## Fog contract
 
@@ -813,8 +814,8 @@ list; an END paired with a SIGNAL resumes execution.
 (SIGNAL CONTINUE + FINISH + END each): break/continue/head return codes,
 no execution while paused, duplicate-address rejection, and the callback
 order `B1,B2,A1,A2` proving that the head-inserted list B runs before the
-earlier-enqueued A after continue. Hardware validation is pending the next
-Vita session.
+earlier-enqueued A after continue. It passes on hardware after the ARM boot
+wait was extended (`dfddae6`).
 
 `36-gu-signal-stream` proves the ordering end to end with unmodified PSPSDK
 GU: the first segment draws a red triangle and raises `SIGNAL SUSPEND
@@ -824,9 +825,9 @@ then draws that buffer and `sceGuFinishId(0x88)` completes the list. A cyan
 triangle in the capture proves the handler ran between the two spans —
 magenta would mean the list executed in one batch after the callback. The
 PASS gate additionally requires `sync=0`, signal id `0x66`, finish id
-`0x88` and at least three Kermit spans (init list plus two segments).
-Hardware validation and `verify-signal-stream-frame.sh` are pending the
-next Vita session.
+`0x88` and at least three Kermit spans (init list plus two segments). The
+hardware run passes and presents the cyan result; archiving the exact
+`verify-signal-stream-frame.sh` capture remains pending.
 
 `35-gu-call-list` records a real `GU_CALL` list once, then submits a direct
 list with clear, a red caller triangle, `SIGNAL SUSPEND 0x51`, the
@@ -835,5 +836,6 @@ blue triangle after the `RET`, and `sceGuFinishId(0x77)`. The PASS gate
 checks both signal ids in order, one finish callback with id `0x77` and
 `sync=0`. Host regressions cover in-root CALL/RET, resolver windows with
 forced refreshes, depth overflow/underflow, malformed and stalled signal
-pairs, and the service-level event block. Hardware validation and its frame
-capture (`verify-call-list-frame.sh`) are pending the next Vita session.
+pairs, and the service-level event block. The hardware run passes and
+presents correctly; archiving its exact frame capture
+(`verify-call-list-frame.sh`) remains pending.
