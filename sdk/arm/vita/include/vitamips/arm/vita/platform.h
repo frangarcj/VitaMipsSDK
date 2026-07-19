@@ -20,7 +20,6 @@ typedef struct VitaMipsVitaPlatform {
   volatile VitaMipsShared *shared;
   int compat_initialized;
   int compat_started;
-  volatile int suspend_acked;
   int last_compat_status;
   const char *last_stage;
 } VitaMipsVitaPlatform;
@@ -34,10 +33,6 @@ void vitamips_vita_platform_publish_clock(VitaMipsVitaPlatform *platform);
    lifecycle event (0x10000001/ON_RESUME) followed by Compat status 1 selects
    SuspendResume(1); status transitions alone are not lifecycle events. */
 int vitamips_vita_platform_poll_power(VitaMipsVitaPlatform *platform);
-/* Drive the shared lifecycle state around the real Compat transition. The
-   public monotonic is process-time and therefore freezes by itself. */
-int vitamips_vita_platform_suspend(VitaMipsVitaPlatform *platform);
-int vitamips_vita_platform_resume(VitaMipsVitaPlatform *platform);
 /* Register the SceCompat suspend semaphore pair and start the ack thread
    (ScePspemu's ScePspemuPrepareSuspend, reversed): the kernel raises
    `prepare` on a power event and blocks the transition until our `prepared`

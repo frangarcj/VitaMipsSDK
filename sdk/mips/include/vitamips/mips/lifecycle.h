@@ -3,16 +3,14 @@
 
 #include <stdint.h>
 
-/* Payload-side view of the power lifecycle. The monotonic clock is already
-   corrected by ARM, so timers are suspend-safe without any action here;
-   these accessors let application code observe that a resume happened. */
+/* Payload-side view of the power lifecycle. The process-time clock published
+   by ARM freezes with SceCompat, so timers are suspend-safe without any gap
+   correction here. */
 
 typedef void (*VitaMipsPowerCallback)(int flags, void *argument);
 
 /* Suspend epoch: incremented once per completed resume. */
 uint32_t vitamips_mips_lifecycle_epoch(void);
-/* Total microseconds the process has spent suspended. */
-uint64_t vitamips_mips_lifecycle_suspended_us(void);
 
 /* Register a cooperative power callback. This is a VitaMips-native notify,
    not the PSP cbid callback subsystem (which the payload does not

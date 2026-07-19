@@ -4,6 +4,8 @@
 #include <vitamips/mips/runtime.h>
 #include <vitamips/rpc.h>
 
+#include "power_internal.h"
+
 /* Mirrors PSP_POWER_CB_RESUME_COMPLETE without pulling in psppower.h. */
 #define VITAMIPS_POWER_RESUME_COMPLETE 0x00040000
 
@@ -11,10 +13,6 @@ static VitaMipsPowerCallback g_power_callback;
 static void *g_power_argument;
 static uint32_t g_last_epoch;
 static int g_epoch_primed;
-
-/* Internal cold-suspend worker. VIRQ 10 merely wakes it so the saved context
-   belongs to the application rather than the exception dispatcher. */
-extern void vitamips_mips_power_service(void);
 
 static const volatile VitaMipsLifecycle *lifecycle(void)
 {
@@ -25,12 +23,6 @@ static const volatile VitaMipsLifecycle *lifecycle(void)
 uint32_t vitamips_mips_lifecycle_epoch(void)
 {
   return lifecycle()->epoch;
-}
-
-uint64_t vitamips_mips_lifecycle_suspended_us(void)
-{
-  const volatile VitaMipsLifecycle *lc = lifecycle();
-  return ((uint64_t)lc->accumulator_hi << 32) | lc->accumulator_lo;
 }
 
 void vitamips_mips_power_register(VitaMipsPowerCallback callback,

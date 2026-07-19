@@ -127,32 +127,30 @@ void vitamips_vita_platform_publish_clock(VitaMipsVitaPlatform *platform)
     vitamips_arm_clock_publish_realtime(platform->shared, realtime);
 }
 
-int vitamips_vita_platform_suspend(VitaMipsVitaPlatform *platform)
+static int begin_suspend(VitaMipsVitaPlatform *platform)
 {
+  VitaMipsLifecycle *lifecycle;
   if (!platform || !platform->shared)
     return -1;
+  lifecycle = vitamips_lifecycle_from_shared(platform->shared);
   /* Record the status-2 edge after the caller has quiesced producers. */
-  if (vitamips_lifecycle_begin_suspend(
-          vitamips_lifecycle_from_shared(platform->shared),
-          (uint64_t)sceKernelGetProcessTimeWide()) < 0)
+  if (vitamips_lifecycle_begin_suspend(lifecycle) < 0)
     return -1;
-  return vitamips_lifecycle_confirm_suspended(
-      vitamips_lifecycle_from_shared(platform->shared));
+  return vitamips_lifecycle_confirm_suspended(lifecycle);
 }
 
-int vitamips_vita_platform_resume(VitaMipsVitaPlatform *platform)
+static int complete_resume(VitaMipsVitaPlatform *platform)
 {
+  VitaMipsLifecycle *lifecycle;
   if (!platform || !platform->shared)
     return -1;
-  if (vitamips_lifecycle_begin_resume(
-          vitamips_lifecycle_from_shared(platform->shared),
-          (uint64_t)sceKernelGetProcessTimeWide()) < 0)
+  lifecycle = vitamips_lifecycle_from_shared(platform->shared);
+  if (vitamips_lifecycle_begin_resume(lifecycle) < 0)
     return -1;
   /* Republish process-time before epoch is committed, so the first MIPS
      poll that observes the new epoch also sees a current clock snapshot. */
   vitamips_vita_platform_publish_clock(platform);
-  return vitamips_lifecycle_complete_resume(
-      vitamips_lifecycle_from_shared(platform->shared));
+  return vitamips_lifecycle_complete_resume(lifecycle);
 }
 
 static struct {
@@ -169,6 +167,8 @@ extern int sceClibPrintf(const char *format, ...);
    pair before checking events 0x10000001 and ON_RESUME (0x10000003). */
 extern int sceAppMgrReceiveEventNum(int *event_count);
 extern int sceAppMgrReceiveEvent(SceAppMgrSystemEvent *event);
+
+#define VITAMIPS_APPMGR_EVENT_RESUME_PREPARE 0x10000001u
 
 /* Mirror ScePspemuPrepareSuspend (FUN_8100465c, reversed): register the sema
    pair so the kernel raises `prepare` on a power event and then blocks the
@@ -205,18 +205,11 @@ static int vitamips_suspend_thread(SceSize args, void *argp)
     }
     if (g_suspend_ack.quiesce)
       g_suspend_ack.quiesce(g_suspend_ack.context);
-    if (g_suspend_ack.platform &&
-        vitamips_vita_platform_suspend(g_suspend_ack.platform) < 0) {
+    if (begin_suspend(g_suspend_ack.platform) < 0) {
       sceClibPrintf("[VitaMips] suspend lifecycle begin failed\n");
       continue;
     }
-    /* Set this before releasing the kernel: the process may be frozen as
-       soon as SignalSema succeeds, leaving no instruction window after it. */
-    if (g_suspend_ack.platform)
-      g_suspend_ack.platform->suspend_acked = 1;
     ack_result = sceKernelSignalSema(prepared, 1);
-    if (ack_result < 0 && g_suspend_ack.platform)
-      g_suspend_ack.platform->suspend_acked = 0;
     sceClibPrintf("[VitaMips] suspend ack: status=%d signal=%d\n",
                   status, ack_result);
   }
@@ -237,9 +230,8 @@ int vitamips_vita_platform_poll_power(VitaMipsVitaPlatform *platform)
 
   status = sceCompatGetStatus();
   if (status != platform->last_compat_status) {
-    sceClibPrintf("[VitaMips] compat status: %d -> %d acked=%d\n",
-                  platform->last_compat_status, status,
-                  platform->suspend_acked);
+    sceClibPrintf("[VitaMips] compat status: %d -> %d\n",
+                  platform->last_compat_status, status);
     platform->last_compat_status = status;
   }
 
@@ -268,10 +260,9 @@ int vitamips_vita_platform_poll_power(VitaMipsVitaPlatform *platform)
       sceClibPrintf("[VitaMips] AppMgr receive failed: %d\n", event_result);
       return -1;
     }
-    sceClibPrintf("[VitaMips] AppMgr event: 0x%08x status=%d acked=%d\n",
-                  (unsigned)event.systemEvent, sceCompatGetStatus(),
-                  platform->suspend_acked);
-    if (event.systemEvent == 0x10000001 ||
+    sceClibPrintf("[VitaMips] AppMgr event: 0x%08x status=%d\n",
+                  (unsigned)event.systemEvent, sceCompatGetStatus());
+    if (event.systemEvent == VITAMIPS_APPMGR_EVENT_RESUME_PREPARE ||
         event.systemEvent == SCE_APPMGR_SYSTEMEVENT_ON_RESUME)
       saw_resume_event = 1;
   }
@@ -282,17 +273,15 @@ int vitamips_vita_platform_poll_power(VitaMipsVitaPlatform *platform)
      1, then pass 1. The MIPS PCFF descriptor/cold callback services the
      internal shared-memory handshake performed by this call. */
   compat_result = sceCompatSuspendResume(1);
-  sceClibPrintf("[VitaMips] compat resume: status=%d result=%d acked=%d\n",
-                sceCompatGetStatus(), compat_result, platform->suspend_acked);
+  sceClibPrintf("[VitaMips] compat resume: status=%d result=%d\n",
+                sceCompatGetStatus(), compat_result);
   if (compat_result != 0) {
     /* ScePspemu treats every nonzero return as fatal instead of reissuing
        SuspendResume on every main-loop iteration. */
-    platform->suspend_acked = 0;
     return -1;
   }
-  platform->suspend_acked = 0;
   lifecycle = vitamips_lifecycle_from_shared(platform->shared);
-  if (vitamips_vita_platform_resume(platform) < 0) {
+  if (complete_resume(platform) < 0) {
     sceClibPrintf("[VitaMips] resume lifecycle commit failed: state=%u\n",
                   (unsigned)lifecycle->state);
     return -1;
@@ -308,6 +297,8 @@ int vitamips_vita_platform_start_suspend_ack(VitaMipsVitaPlatform *platform,
 {
   SceUID thread;
   int result;
+  if (!platform)
+    return -1;
   g_suspend_ack.platform = platform;
   g_suspend_ack.quiesce = quiesce;
   g_suspend_ack.context = context;

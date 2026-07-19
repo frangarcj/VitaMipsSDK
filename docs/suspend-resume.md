@@ -111,8 +111,9 @@ pendientes.
 El sample 40 espera hasta unos 90 s de ticks despiertos para permitir el
 primer ciclo manual. Después conserva el veredicto, sigue llamando al poll y
 mueve un marcador indefinidamente, por lo que permite repetir suspends en la
-misma sesión. El primer ciclo ya demostró que Allegrex, VBlank emulado, input
-y el blit PSP→GXM siguen vivos; una pantalla final estática no habría bastado.
+misma sesión. Los tres ciclos verificados demostraron que Allegrex, VBlank
+emulado, input y el blit PSP→GXM siguen vivos; una pantalla final estática no
+habría bastado.
 
 ## Pendiente
 

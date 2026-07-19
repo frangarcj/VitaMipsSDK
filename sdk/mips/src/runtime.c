@@ -4,6 +4,8 @@
 #include <vitamips/mips/kermit_hw.h>
 #include <vitamips/mips/time.h>
 
+#include "power_internal.h"
+
 #define REG32(address) (*(volatile uint32_t *)(address))
 #define MAX_VIRTUAL_HANDLERS 14u
 
@@ -40,7 +42,6 @@ static volatile VitaMipsKermitTrace *const g_trace =
     (volatile VitaMipsKermitTrace *)VITAMIPS_KERMIT_TRACE_ADDR;
 
 extern void mips_interrupt_entry(void);
-extern int vitamips_mips_power_bootstrap_init(void);
 
 void vitamips_cache_invalidate_instruction_all(void)
 {

@@ -4,6 +4,8 @@
 #include <vitamips/mips/runtime.h>
 #include <vitamips/power_protocol.h>
 
+#include "power_internal.h"
+
 #define REG32(address) (*(volatile uint32_t *)(address))
 
 #define VITAMIPS_POWER_VIRQ             10u
@@ -13,9 +15,15 @@
 #define VITAMIPS_FUSE_ID_WORD0          0xBC100090u
 #define VITAMIPS_FUSE_ID_WORD1          0xBC100094u
 #define VITAMIPS_KERMIT_SUSPEND_REQUEST 0xABD78000u
+#define VITAMIPS_INTC_PACKED_ROUTE_MASK ((3u << 6) | (3u << 14))
 
 extern int vitamips_power_context_save(void);
 extern void vitamips_power_resume_entry(void);
+
+typedef struct VitaMipsIntcState {
+  uint32_t enable0;
+  uint32_t packed_routes;
+} VitaMipsIntcState;
 
 /* pcff's descriptor and BFC snapshot must outlive the interrupted stack and
    remain reachable by physical memory after Compat resets Allegrex. */
@@ -23,7 +31,7 @@ static VitaMipsPowerDescriptor g_power_descriptor
     __attribute__((aligned(128)));
 static uint32_t g_bfc_snapshot[VITAMIPS_BFC_SNAPSHOT_SIZE / sizeof(uint32_t)]
     __attribute__((aligned(64)));
-static uint32_t g_intc_state[2];
+static VitaMipsIntcState g_intc_state;
 static volatile uint32_t g_power_pending;
 
 static void snapshot_bfc(void);
@@ -119,11 +127,11 @@ static void suspend_interrupt_controller(void)
   /* Exact pcff interruptman SuspendIntc/sub_1080 representation. The four
      priority bits live in BC300028 while the remaining routing bits live in
      BC300018, so interruptman packs both into its second saved word. */
-  g_intc_state[0] = REG32(VITAMIPS_INTC_ENABLE0_ADDR);
-  routes = (routes & ~((3u << 6) | (3u << 14))) |
+  g_intc_state.enable0 = REG32(VITAMIPS_INTC_ENABLE0_ADDR);
+  routes = (routes & ~VITAMIPS_INTC_PACKED_ROUTE_MASK) |
            ((priorities & 3u) << 6) |
            (((priorities >> 2) & 3u) << 14);
-  g_intc_state[1] = routes;
+  g_intc_state.packed_routes = routes;
 
   /* sub_10A8 with a zero state still forces the four system sources and
      bit 29, exactly as Sony's suspend handler does. */
@@ -135,16 +143,16 @@ static void suspend_interrupt_controller(void)
 
 static void resume_interrupt_controller(void)
 {
-  uint32_t routes = g_intc_state[1];
+  uint32_t routes = g_intc_state.packed_routes;
   uint32_t priorities = ((routes >> 6) & 3u) |
                         (((routes >> 14) & 3u) << 2);
 
   /* Exact pcff interruptman ResumeIntc/sub_10A8 inverse. In particular this
      restores the saved bit 31 enable instead of manufacturing a new edge or
      assuming the rest of the controller mask. */
-  routes &= ~((3u << 6) | (3u << 14));
+  routes &= ~VITAMIPS_INTC_PACKED_ROUTE_MASK;
   REG32(VITAMIPS_INTC_ENABLE0_ADDR) =
-      g_intc_state[0] | VITAMIPS_INTC_SYSTEM_ENABLE0;
+      g_intc_state.enable0 | VITAMIPS_INTC_SYSTEM_ENABLE0;
   REG32(VITAMIPS_INTC_ROUTE_ADDR) = routes;
   REG32(VITAMIPS_INTC_PRIORITY_ADDR) = priorities;
   __asm__ volatile ("sync" ::: "memory");

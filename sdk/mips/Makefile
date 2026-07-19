@@ -46,6 +46,8 @@ $(PSPCOMPAT_TARGET): $(PSPCOMPAT_OBJS)
 	$(MIPS_AR) rcs $@ $^
 
 $(BUILD_DIR)/runtime.o: src/runtime.c include/vitamips/mips/runtime.h \
+                        include/vitamips/mips/kermit_hw.h \
+                        src/power_internal.h \
                         $(COMMON_INCLUDE)/vitamips/rpc.h
 	@mkdir -p $(BUILD_DIR)
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
@@ -55,6 +57,8 @@ $(BUILD_DIR)/interrupt.o: src/interrupt.S
 	$(MIPS_CC) $(ASFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/power.o: src/power.c include/vitamips/mips/runtime.h \
+                      include/vitamips/mips/kermit_hw.h \
+                      src/power_internal.h \
                       $(COMMON_INCLUDE)/vitamips/power_protocol.h
 	@mkdir -p $(BUILD_DIR)
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
@@ -111,6 +115,7 @@ $(BUILD_DIR)/common_power_protocol.o: \
 
 $(BUILD_DIR)/lifecycle.o: src/lifecycle.c \
                           include/vitamips/mips/lifecycle.h \
+                          src/power_internal.h \
                           $(COMMON_INCLUDE)/vitamips/lifecycle.h
 	@mkdir -p $(BUILD_DIR)
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@

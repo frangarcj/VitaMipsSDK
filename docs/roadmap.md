@@ -87,9 +87,9 @@ selección viven en `docs/scecompat-contracts.md`.
 - [ ] Shared32: catalogar locations conocidas y sus efectos laterales.
 - [ ] Power/peripherals y suspend: fijar semántica y lifecycle.
   - [x] Máquina de estados portable de lifecycle (RUNNING/QUIESCING/
-        SUSPENDED/RESUMING) con época y acumulador, reloj monotónico
-        corregido que congela el intervalo suspendido, y regresiones host.
-        Ver `docs/suspend-resume.md`.
+        SUSPENDED/RESUMING), época de commit y regresiones host. No conserva
+        un falso acumulador de sueño: la monotónica usa process-time y se
+        congela con SceCompat. Ver `docs/suspend-resume.md`.
   - [x] Handshake `SetSuspendSema(prepare, prepared)` en hilo dedicado,
         status 1 transitorio y quiesce de la display queue antes del ACK,
         siguiendo el hilo `ScePspemuPrepareSuspend` desensamblado.
