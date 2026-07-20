@@ -155,6 +155,9 @@ PSPCOMPAT_LIBS = -lvitamips_pspcompat
 else ifeq ($(SAMPLE),41-allegrex-clock)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/41-allegrex-clock/main.c
 PSPCOMPAT_LIBS = -lvitamips_pspcompat
+else ifeq ($(SAMPLE),42-host-contract)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/42-host-contract/main.c
+PSPCOMPAT_LIBS = -lvitamips_pspcompat
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else

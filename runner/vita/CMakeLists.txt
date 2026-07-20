@@ -50,8 +50,16 @@ add_resources(vitamips_resources
   shaders/clear_f.gxp
   shaders/clear_v.gxp)
 
+# Applications own their ARM composition root: samples that demonstrate the
+# host library provide their own main.c and the reference runner steps aside.
+if(VITAMIPS_SAMPLE STREQUAL "42-host-contract")
+  set(VITAMIPS_ARM_MAIN ${SDK_ROOT}/samples/42-host-contract/arm/main.c)
+else()
+  set(VITAMIPS_ARM_MAIN main.c)
+endif()
+
 add_executable(VitaMipsRunner
-  main.c
+  ${VITAMIPS_ARM_MAIN}
   ${SDK_ROOT}/sdk/arm/src/service_ops.c
   ${SDK_ROOT}/sdk/arm/vita/src/host.c
   ${SDK_ROOT}/sdk/arm/vita/src/harness.c
