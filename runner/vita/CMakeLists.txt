@@ -52,6 +52,9 @@ add_resources(vitamips_resources
 
 add_executable(VitaMipsRunner
   main.c
+  ${SDK_ROOT}/sdk/arm/src/service_ops.c
+  ${SDK_ROOT}/sdk/arm/vita/src/host.c
+  ${SDK_ROOT}/sdk/arm/vita/src/harness.c
   ${SDK_ROOT}/sdk/arm/vita/src/gxm/device.c
   ${SDK_ROOT}/sdk/arm/vita/src/gxm/presenter.c
   ${SDK_ROOT}/sdk/arm/vita/src/gxm/capture.c

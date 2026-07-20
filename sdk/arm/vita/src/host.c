@@ -1,0 +1,427 @@
+#include <psp2/ctrl.h>
+#include <psp2/display.h>
+#include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/threadmgr.h>
+
+#include <string.h>
+
+#include <vitamips/arm/services/input.h>
+#include <vitamips/arm/services/log.h>
+#include <vitamips/arm/vita/controller.h>
+#include <vitamips/arm/vita/host.h>
+#include <vitamips/input.h>
+#include <vitamips/rpc_contract.h>
+
+extern int sceClibPrintf(const char *format, ...)
+    __attribute__((format(printf, 1, 2)));
+
+static void host_default_log_sink(void *context, const char *data, size_t size)
+{
+  VitaMipsHost *host = context;
+  while (size) {
+    const char *newline = memchr(data, '\n', size);
+    size_t chunk = newline ? (size_t)(newline - data) + 1u : size;
+    if (host->log_line_start)
+      sceClibPrintf("[MIPS] ");
+    sceClibPrintf("%.*s", (int)chunk, data);
+    host->log_line_start = newline != 0;
+    data += chunk;
+    size -= chunk;
+  }
+}
+
+static void host_suspend_quiesce(void *context)
+{
+  int drain_result = vitamips_vita_gxm_drain_presents(context);
+  /* ScePspemu calls LCDCSync only for its Compat-owned framebuffer. VitaMips
+     presents through native GXM; draining that queue is its matching
+     producer boundary, and its CDRAM scanout is retained across the freeze. */
+  sceClibPrintf("[VitaMips] suspend display quiesce: drain=%d\n",
+                drain_result);
+}
+
+static void host_reset_arm_metrics(volatile VitaMipsShared *shared)
+{
+  uint32_t channel;
+  for (channel = 0; channel < VITAMIPS_NUM_CHANNELS; channel++) {
+    shared->wk_requests[channel] = 0;
+    shared->wk_returns[channel] = 0;
+    shared->wk_bad[channel] = 0;
+    shared->wk_getreq_fail[channel] = 0;
+  }
+}
+
+void *vitamips_host_map_mips(void *context, uint32_t address, uint32_t size)
+{
+  VitaMipsHost *host = context;
+  return vitamips_vita_map_mips(&host->platform, address, size);
+}
+
+void *vitamips_host_map_offset(void *context, uint32_t offset, uint32_t size)
+{
+  VitaMipsHost *host = context;
+  return vitamips_vita_map_offset(&host->platform, offset, size);
+}
+
+void vitamips_host_cache_invalidate(void *context, void *address,
+                                    uint32_t size)
+{
+  (void)context;
+  vitamips_vita_cache_invalidate(address, size);
+}
+
+void vitamips_host_cache_writeback(void *context, void *address,
+                                   uint32_t size)
+{
+  (void)context;
+  vitamips_vita_cache_writeback(address, size);
+}
+
+int vitamips_host_init(VitaMipsHost *host, const VitaMipsHostConfig *config)
+{
+  int result;
+  if (!host || !config)
+    return -1;
+  memset(host, 0, sizeof(*host));
+  host->enable_control = config->enable_control;
+  host->log_sink = config->log_sink ? config->log_sink
+                                    : host_default_log_sink;
+  host->log_sink_context = config->log_sink ? config->log_sink_context
+                                            : host;
+  host->log_line_start = 1;
+  host->platform_config = config->platform;
+  vitamips_vita_transport_init(&host->transport, &host->platform);
+  if (host->enable_control) {
+    static const VitaMipsServiceDescriptor control_descriptor = {
+      VITAMIPS_SERVICE_CONTROL, VITAMIPS_CONTROL_ABI, 0,
+      VITAMIPS_RPC_NEGOTIATE, 0, 0, VITAMIPS_TRANSPORT_RPC,
+      VITAMIPS_CONTROL_MODE, VITAMIPS_CONTROL_CHANNEL, 0
+    };
+    vitamips_arm_service_table_init(&host->table);
+    result = vitamips_arm_service_table_add_static(&host->table,
+                                                   &control_descriptor);
+    if (result < 0)
+      return result;
+    host->control.table = &host->table;
+    host->control.map_offset = vitamips_host_map_offset;
+    host->control.writeback = vitamips_host_cache_writeback;
+    host->control.backend_context = host;
+    host->control_route.name = "vitamips.control";
+    host->control_route.mode = VITAMIPS_CONTROL_MODE;
+    host->control_route.channel = VITAMIPS_CONTROL_CHANNEL;
+    host->control_route.command = VITAMIPS_RPC_NEGOTIATE;
+    host->control_route.handle = vitamips_arm_control_handle;
+    host->control_route.context = &host->control;
+  }
+  return 0;
+}
+
+int vitamips_host_advertise(VitaMipsHost *host,
+                            const VitaMipsServiceDescriptor *descriptor)
+{
+  if (!host || !host->enable_control || host->started)
+    return -1;
+  return vitamips_arm_service_table_add_static(&host->table, descriptor);
+}
+
+int vitamips_host_add_service(VitaMipsHost *host, VitaMipsServiceOps *ops)
+{
+  int expanded;
+  if (!host || !ops || host->started)
+    return -1;
+  if (host->service_count >= VITAMIPS_HOST_MAX_SERVICES)
+    return -2;
+  expanded = vitamips_arm_service_ops_expand(
+      ops, host->enable_control ? &host->table : 0,
+      &host->route_pool[host->route_count],
+      VITAMIPS_ARM_MAX_SERVICES - host->route_count);
+  if (expanded < 0)
+    return expanded;
+  host->route_count += (uint32_t)expanded;
+  host->services[host->service_count++] = ops;
+  return 0;
+}
+
+/* The one teardown path, shared by shutdown and every start failure. The
+   ordering difference is deliberate and hardware-derived: after a clean
+   start, join every Compat producer before Stop so Compat never drops to
+   state 1 mid sceCompatWaitAndGetRequest/sceCompatReturnValueEx
+   (research/pspemu_shutdown_flow.md). When start itself failed, workers may
+   be parked in the scanner with MIPS never driving requests, so Stop first
+   to unblock them, then join. */
+static void host_unwind(VitaMipsHost *host)
+{
+  uint32_t index;
+  if (host->transport_started) {
+    vitamips_vita_transport_request_stop(&host->transport);
+    vitamips_vita_transport_join(&host->transport);
+    vitamips_vita_platform_stop(&host->platform);
+  } else if (host->platform_started) {
+    vitamips_vita_transport_request_stop(&host->transport);
+    vitamips_vita_platform_stop(&host->platform);
+    vitamips_vita_transport_join(&host->transport);
+  }
+  for (index = host->services_started; index-- > 0;) {
+    VitaMipsServiceOps *ops = host->services[index];
+    if (ops->stop)
+      ops->stop(ops->context);
+  }
+  host->services_started = 0;
+  if (host->gxm_created) {
+    vitamips_vita_gxm_destroy(host->gxm);
+    host->gxm = 0;
+  }
+  if (host->platform_started)
+    vitamips_vita_platform_finish(&host->platform);
+  host->transport_started = 0;
+  host->gxm_created = 0;
+  host->platform_started = 0;
+  host->started = 0;
+}
+
+int vitamips_host_start(VitaMipsHost *host)
+{
+  int result;
+  uint32_t index;
+  VitaMipsInputData input;
+  if (!host || host->started)
+    return -1;
+  result = vitamips_vita_platform_start(&host->platform,
+                                        &host->platform_config);
+  if (result < 0) {
+    sceClibPrintf("[VitaMips] platform start failed at %s: %d\n",
+                  vitamips_vita_platform_last_stage(&host->platform), result);
+    return result;
+  }
+  host->platform_started = 1;
+  result = vitamips_vita_gxm_create(&host->gxm);
+  if (result < 0) {
+    sceClibPrintf("[VitaMips] display init failed at %s: %d\n",
+                  vitamips_vita_gxm_last_stage(host->gxm), result);
+    host_unwind(host);
+    return result;
+  }
+  host->gxm_created = 1;
+#ifdef VITAMIPS_GE_SAMPLE
+#ifdef VITAMIPS_GE_ZERO_COPY
+  result = vitamips_vita_gxm_map_shared_cdram(
+      host->gxm, host->platform.cdram.cached_cdram, VITAMIPS_CDRAM_SIZE);
+  sceClibPrintf("[VitaMips] GXM shared CDRAM map: result=%d base=%p\n",
+                result, host->platform.cdram.cached_cdram);
+#ifdef VITAMIPS_GE_FORMAT_PROBE
+  if (result >= 0)
+    vitamips_vita_gxm_probe_palette_formats(
+        (uint8_t *)host->platform.cdram.cached_cdram + 0x100000u,
+        host->platform.cdram.cached_cdram);
+#endif
+#endif
+  result = vitamips_vita_gxm_ge_init(host->gxm);
+  if (result < 0) {
+    sceClibPrintf("[VitaMips] GE shader init failed at %s: %d\n",
+                  vitamips_vita_gxm_last_stage(host->gxm), result);
+    host_unwind(host);
+    return result;
+  }
+  sceClibPrintf("[VitaMips] GE dynamic Cg shader ready\n");
+#endif
+  host_reset_arm_metrics(host->platform.shared);
+  host->kermit_trace = (volatile VitaMipsKermitTrace *)
+      vitamips_vita_map_mips_uncached(&host->platform,
+                                      VITAMIPS_KERMIT_TRACE_ADDR,
+                                      sizeof(*host->kermit_trace));
+  for (index = 0; index < host->service_count; index++) {
+    VitaMipsServiceOps *ops = host->services[index];
+    if (ops->start) {
+      result = ops->start(ops->context);
+      if (result < 0) {
+        sceClibPrintf("[VitaMips] service %s start failed: %d\n",
+                      ops->name ? ops->name : "?", result);
+        host_unwind(host);
+        return result;
+      }
+    }
+    host->services_started = index + 1u;
+  }
+  result = 0;
+  if (host->enable_control)
+    result = vitamips_vita_transport_register(&host->transport,
+                                              &host->control_route);
+  for (index = 0; result >= 0 && index < host->route_count; index++)
+    result = vitamips_vita_transport_register(&host->transport,
+                                              &host->route_pool[index]);
+  if (result >= 0)
+    result = vitamips_vita_transport_start(&host->transport);
+  if (result < 0) {
+    sceClibPrintf("[VitaMips] transport start failed: %d\n", result);
+    host_unwind(host);
+    return result;
+  }
+  host->transport_started = 1;
+  host->platform.shared->arm_ready = 1;
+  result = vitamips_vita_platform_start_suspend_ack(&host->platform,
+                                                    host_suspend_quiesce,
+                                                    host->gxm);
+  if (result < 0)
+    sceClibPrintf("[VitaMips] suspend ack thread failed: %d\n", result);
+  /* A homebrew titleid never receives AppMgr's cooperative close event, so
+     Shell's PS/close gesture would kill the process mid-flight. Lock PS_BTN_2
+     so that gesture cannot act; SELECT+START in the tick is the controlled
+     exit instead (research/pspemu_ps_button_menu.md). */
+  result = vitamips_vita_platform_lock_ps_button();
+  sceClibPrintf("[VitaMips] PS button lock: %d\n", result);
+  memset(&host->pad, 0, sizeof(host->pad));
+  sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
+  sceCtrlPeekBufferPositive(0, &host->pad, 1);
+  vitamips_arm_input_translate(&input, host->pad.timeStamp,
+                               host->pad.buttons, host->pad.lx, host->pad.ly,
+                               host->pad.rx, host->pad.ry);
+  result = vitamips_vita_controller_publish(&input);
+  if (result < 0)
+    sceClibPrintf("[VitaMips] initial controller publish failed: %d\n",
+                  result);
+  host->now = (uint64_t)sceKernelGetProcessTimeWide();
+  host->psp_display = (volatile VitaMipsDisplayState *)
+      vitamips_vita_map_mips_uncached(&host->platform,
+                                      VITAMIPS_DISPLAY_STATE_ADDR,
+                                      sizeof(*host->psp_display));
+  if (!host->psp_display)
+    sceClibPrintf("[VitaMips] display state mapping failed\n");
+  host->last_vblank = (uint32_t)sceDisplayGetVcount();
+  if (host->psp_display) {
+    host->psp_display->vblank_sequence = 0;
+    vitamips_display_publish_vblank(host->psp_display, host->last_vblank,
+                                    host->now);
+  }
+  host->next_clock = host->now;
+  host->next_blit = host->now;
+  host->next_input = host->now;
+  host->started = 1;
+  return 0;
+}
+
+static void host_tick_display(VitaMipsHost *host, uint32_t vblank)
+{
+  VitaMipsDisplayConfig config;
+  host->last_vblank = vblank;
+  vitamips_display_publish_vblank(host->psp_display, vblank, host->now);
+  /* The blit path drains the display queue, which waits out the pending
+     flip - up to a whole frame. Blitting every vblank therefore pins the
+     loop to 60Hz and starves the 1ms clock publish, stretching MIPS
+     sceKernelDelayThread(1000) to ~17ms. ~10Hz is plenty for the PSP
+     framebuffer view and keeps the loop fast between blits. */
+  if (host->now >= host->next_blit &&
+      vitamips_display_read(host->psp_display, &config) &&
+      config.framebuffer &&
+      (int32_t)(vblank - config.activate_vcount) >= 0 &&
+      ((config.width == VITAMIPS_DISPLAY_WIDTH &&
+        config.height == VITAMIPS_DISPLAY_HEIGHT) ||
+       (config.width == VITAMIPS_VITA_WIDTH &&
+        config.height == VITAMIPS_VITA_HEIGHT)) &&
+      config.pixel_format <= 3u) {
+    uint32_t bytes_per_pixel = config.pixel_format == 3u ? 4u : 2u;
+    uint32_t bytes = config.buffer_width * config.height * bytes_per_pixel;
+    void *pixels = vitamips_vita_map_mips(&host->platform,
+                                          config.framebuffer, bytes);
+    if (pixels) {
+      vitamips_vita_cache_invalidate(pixels, bytes);
+      vitamips_vita_gxm_blit(host->gxm, pixels, config.width, config.height,
+                             config.buffer_width, config.pixel_format);
+      host->next_blit = host->now + 100000u;
+    }
+  }
+}
+
+int vitamips_host_tick(VitaMipsHost *host)
+{
+  uint32_t vblank;
+  uint32_t index;
+  int result;
+  if (!host || !host->started)
+    return 0;
+  host->now = (uint64_t)sceKernelGetProcessTimeWide();
+  result = vitamips_vita_platform_poll_power(&host->platform);
+  if (result < 0) {
+    sceClibPrintf("[VitaMips] compat resume failed\n");
+    return 0;
+  }
+  if (result > 0) {
+    /* The PS-button lock does not survive a deep sleep. */
+    vitamips_vita_platform_lock_ps_button();
+    for (index = 0; index < host->service_count; index++) {
+      VitaMipsServiceOps *ops = host->services[index];
+      if (ops->resume)
+        ops->resume(ops->context);
+    }
+  }
+  if (vitamips_vita_platform_exit_requested(&host->platform)) {
+    sceClibPrintf("[VitaMips] exit request received\n");
+    return 0;
+  }
+  vblank = (uint32_t)sceDisplayGetVcount();
+  if (host->now >= host->next_clock) {
+    vitamips_vita_platform_publish_clock(&host->platform);
+    /* kermit_display exposes scanline phase, so the MIPS monotonic clock
+       needs substantially finer granularity than the old libc-only path. */
+    host->next_clock = host->now + 1000u;
+  }
+  if (host->now >= host->next_input) {
+    VitaMipsInputData input;
+    sceCtrlPeekBufferPositive(0, &host->pad, 1);
+    /* Controlled exit combo. The PS button cannot reach a homebrew process
+       without a kernel ctrl bridge (research/pspemu_ps_button_menu.md), so
+       SELECT+START is the user-facing close; poll_power's ordered teardown
+       and exit_to_liveboard then run on the way out. */
+    if ((host->pad.buttons & (SCE_CTRL_SELECT | SCE_CTRL_START)) ==
+        (SCE_CTRL_SELECT | SCE_CTRL_START) &&
+        !host->platform.exit_requested) {
+      host->platform.exit_requested = 1;
+      sceClibPrintf("[VitaMips] SELECT+START: exit requested\n");
+    }
+    vitamips_arm_input_translate(&input, host->pad.timeStamp,
+                                 host->pad.buttons, host->pad.lx,
+                                 host->pad.ly, host->pad.rx, host->pad.ry);
+    vitamips_vita_controller_publish(&input);
+    host->next_input = host->now + VITAMIPS_INPUT_DEFAULT_CYCLE_US;
+  }
+  if (host->psp_display && vblank != host->last_vblank)
+    host_tick_display(host, vblank);
+  vitamips_arm_log_drain(host->platform.shared, host->log_sink,
+                         host->log_sink_context);
+  if (host->platform.shared->exception_count != 0u)
+    return 0;
+  for (index = 0; index < host->service_count; index++) {
+    VitaMipsServiceOps *ops = host->services[index];
+    if (ops->tick)
+      ops->tick(ops->context, host->now);
+  }
+  sceKernelDelayThread(1000);
+  return 1;
+}
+
+void vitamips_host_shutdown(VitaMipsHost *host)
+{
+  if (!host)
+    return;
+  if (!host->platform_started)
+    return;
+  vitamips_vita_platform_unlock_ps_button();
+  host_unwind(host);
+  if (vitamips_vita_platform_exit_requested(&host->platform))
+    vitamips_vita_platform_exit_to_liveboard(&host->platform);
+}
+
+uint64_t vitamips_host_now(const VitaMipsHost *host)
+{
+  return host ? host->now : 0;
+}
+
+uint32_t vitamips_host_buttons(const VitaMipsHost *host)
+{
+  return host ? host->pad.buttons : 0;
+}
+
+void vitamips_host_request_exit(VitaMipsHost *host)
+{
+  if (host)
+    host->platform.exit_requested = 1;
+}

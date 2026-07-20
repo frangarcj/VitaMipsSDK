@@ -1,0 +1,47 @@
+#ifndef VITAMIPS_ARM_VITA_HARNESS_H
+#define VITAMIPS_ARM_VITA_HARNESS_H
+
+#include <stdint.h>
+
+#include <vitamips/arm/services/ge.h>
+#include <vitamips/arm/vita/host.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Test-bench behaviour layered on top of the host as a client: bounded run
+   time, the legacy START debug exit, one-shot GE frame capture and the
+   hardware-log evidence dump. Samples and regression runs link this; real
+   applications do not. */
+typedef struct VitaMipsHarnessConfig {
+  /* 0 disables the timeout. Process time stops during suspend, so the
+     deadline does not consume the sleeping interval. */
+  uint64_t stop_after_us;
+  /* Both must be set to arm the one-shot frame capture. */
+  VitaMipsArmGeService *ge;
+  const char *ge_capture_path;
+} VitaMipsHarnessConfig;
+
+typedef struct VitaMipsHarness {
+  VitaMipsHarnessConfig config;
+  uint64_t stop_at;
+  int frame_capture_attempted;
+} VitaMipsHarness;
+
+/* Call after vitamips_host_start so the deadline anchors to the loop clock. */
+void vitamips_harness_init(VitaMipsHarness *harness, VitaMipsHost *host,
+                           const VitaMipsHarnessConfig *config);
+/* Run once per loop iteration after vitamips_host_tick. Returns nonzero
+   when the bench wants the loop to end (deadline or START). */
+int vitamips_harness_should_stop(VitaMipsHarness *harness, VitaMipsHost *host);
+/* Print the stopping evidence: worker metrics, MIPS exception state, GE
+   statistics when compiled in, and the Kermit trace block. */
+void vitamips_harness_report(const VitaMipsHarness *harness,
+                             VitaMipsHost *host);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
