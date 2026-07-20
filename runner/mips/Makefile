@@ -152,6 +152,9 @@ PSPCOMPAT_LIBS = -lvitamips_pspcompat
 else ifeq ($(SAMPLE),40-suspend-resume)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/40-suspend-resume/main.c
 PSPCOMPAT_LIBS = -lvitamips_pspcompat
+else ifeq ($(SAMPLE),41-allegrex-clock)
+SAMPLE_SOURCE = $(SDK_ROOT)/samples/41-allegrex-clock/main.c
+PSPCOMPAT_LIBS = -lvitamips_pspcompat
 else ifeq ($(SAMPLE),triangle)
 SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
 else

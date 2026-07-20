@@ -28,6 +28,7 @@ PSPCOMPAT_OBJS := $(BUILD_DIR)/pspcompat_debug.o \
                   $(BUILD_DIR)/pspcompat_io.o
 PSPCOMPAT_OBJS += $(BUILD_DIR)/pspcompat_audio.o
 PSPCOMPAT_OBJS += $(BUILD_DIR)/pspcompat_audiolib.o
+PSPCOMPAT_OBJS += $(BUILD_DIR)/pspcompat_power.o
 
 MIPS_CC ?= psp-gcc
 MIPS_AR ?= psp-ar
@@ -194,6 +195,10 @@ $(BUILD_DIR)/pspcompat_audio.o: src/pspcompat_audio.c \
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/pspcompat_audiolib.o: src/pspcompat_audiolib.c
+	@mkdir -p $(BUILD_DIR)
+	$(MIPS_CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/pspcompat_power.o: src/pspcompat_power.c
 	@mkdir -p $(BUILD_DIR)
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
 
