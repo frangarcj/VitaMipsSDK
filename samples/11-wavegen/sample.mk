@@ -1,0 +1,5 @@
+SAMPLE_NAME := VitaMips-wavegen
+SAMPLE_PSPCOMPAT := 1
+SAMPLE_LIBS := -lm
+SAMPLE_FEATURES := audio
+SAMPLE_EXPECTED := \[MIPS\] wavegen audio PASS

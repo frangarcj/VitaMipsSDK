@@ -13,8 +13,12 @@ project(VitaMipsRunner C)
 include("${VITASDK}/share/vita.cmake" REQUIRED)
 
 set(VITAMIPS_SAMPLE "triangle" CACHE STRING "MIPS sample packaged by runner")
+set(VITAMIPS_FEATURES "" CACHE STRING
+    "Space-separated feature list from the sample's sample.mk manifest")
 set(VITAMIPS_MSFS_TRUSTED "0" CACHE STRING
     "Allow trusted MIPS code to use absolute Vita filesystem paths")
+
+string(REPLACE " " ";" VITAMIPS_FEATURE_LIST "${VITAMIPS_FEATURES}")
 
 set(VITA_APP_NAME "VitaMips")
 set(VITA_TITLEID "VITAMIPS0")
@@ -50,10 +54,10 @@ add_resources(vitamips_resources
   shaders/clear_f.gxp
   shaders/clear_v.gxp)
 
-# Applications own their ARM composition root: samples that demonstrate the
-# host library provide their own main.c and the reference runner steps aside.
-if(VITAMIPS_SAMPLE STREQUAL "42-host-contract")
-  set(VITAMIPS_ARM_MAIN ${SDK_ROOT}/samples/42-host-contract/arm/main.c)
+# Applications own their ARM composition root: samples with the host-main
+# feature provide their own arm/main.c and the reference runner steps aside.
+if("host-main" IN_LIST VITAMIPS_FEATURE_LIST)
+  set(VITAMIPS_ARM_MAIN ${SDK_ROOT}/samples/${VITAMIPS_SAMPLE}/arm/main.c)
 else()
   set(VITAMIPS_ARM_MAIN main.c)
 endif()
@@ -92,11 +96,11 @@ add_executable(VitaMipsRunner
   ${SDK_ROOT}/sdk/arm/vita/src/audio.c
   ${vitamips_resources})
 
-if(VITAMIPS_SAMPLE STREQUAL "10-upstream-interrupt")
+if("upstream-interrupt" IN_LIST VITAMIPS_FEATURE_LIST)
   target_compile_definitions(VitaMipsRunner PRIVATE
     VITAMIPS_UPSTREAM_INTERRUPT_SAMPLE=1)
 endif()
-if(VITAMIPS_SAMPLE STREQUAL "40-suspend-resume")
+if("suspend" IN_LIST VITAMIPS_FEATURE_LIST)
   target_compile_definitions(VitaMipsRunner PRIVATE
     VITAMIPS_SUSPEND_SAMPLE=1)
 endif()
@@ -108,7 +112,7 @@ if(VITAMIPS_GE_FORMAT_PROBE STREQUAL "1")
   target_compile_definitions(VitaMipsRunner PRIVATE
     VITAMIPS_GE_FORMAT_PROBE=1)
 endif()
-if(VITAMIPS_SAMPLE STREQUAL "08-msfs")
+if("msfs" IN_LIST VITAMIPS_FEATURE_LIST)
   target_compile_definitions(VitaMipsRunner PRIVATE
     VITAMIPS_MSFS_SAMPLE=1)
   if(VITAMIPS_MSFS_TRUSTED STREQUAL "1")
@@ -116,32 +120,11 @@ if(VITAMIPS_SAMPLE STREQUAL "08-msfs")
       VITAMIPS_MSFS_TRUSTED=1)
   endif()
 endif()
-if(VITAMIPS_SAMPLE STREQUAL "11-wavegen" OR
-   VITAMIPS_SAMPLE STREQUAL "13-audiolib" OR
-   VITAMIPS_SAMPLE STREQUAL "14-audio-audible")
+if("audio" IN_LIST VITAMIPS_FEATURE_LIST)
   target_compile_definitions(VitaMipsRunner PRIVATE
     VITAMIPS_AUDIO_SAMPLE=1)
 endif()
-if(VITAMIPS_SAMPLE STREQUAL "15-gu-triangle" OR
-   VITAMIPS_SAMPLE STREQUAL "16-gum-indexed" OR
-   VITAMIPS_SAMPLE STREQUAL "17-gum-perspective" OR
-   VITAMIPS_SAMPLE STREQUAL "18-gu-primitives" OR
-   VITAMIPS_SAMPLE STREQUAL "19-gum-screen-primitives" OR
-   VITAMIPS_SAMPLE STREQUAL "20-gu-composite-layout" OR
-   VITAMIPS_SAMPLE STREQUAL "21-gu-texture" OR
-   VITAMIPS_SAMPLE STREQUAL "22-gu-texture-formats" OR
-   VITAMIPS_SAMPLE STREQUAL "23-gu-lena" OR
-   VITAMIPS_SAMPLE STREQUAL "24-gu-texture-extended" OR
-   VITAMIPS_SAMPLE STREQUAL "29-gu-texture-swizzle" OR
-   VITAMIPS_SAMPLE STREQUAL "30-gu-texture-mipmap" OR
-   VITAMIPS_SAMPLE STREQUAL "31-gum-texture-3d" OR
-   VITAMIPS_SAMPLE STREQUAL "32-gu-alpha-blend" OR
-   VITAMIPS_SAMPLE STREQUAL "33-gu-alpha-mask" OR
-   VITAMIPS_SAMPLE STREQUAL "34-gu-stencil" OR
-   VITAMIPS_SAMPLE STREQUAL "35-gu-call-list" OR
-   VITAMIPS_SAMPLE STREQUAL "36-gu-signal-stream" OR
-   VITAMIPS_SAMPLE STREQUAL "37-ge-queue" OR
-   VITAMIPS_SAMPLE STREQUAL "38-gu-blend-fix")
+if("ge" IN_LIST VITAMIPS_FEATURE_LIST)
   target_compile_definitions(VitaMipsRunner PRIVATE
     VITAMIPS_GE_SAMPLE=1)
   target_sources(VitaMipsRunner PRIVATE
@@ -161,26 +144,7 @@ target_link_libraries(VitaMipsRunner
   SceAudio_stub
   m)
 
-if(VITAMIPS_SAMPLE STREQUAL "15-gu-triangle" OR
-   VITAMIPS_SAMPLE STREQUAL "16-gum-indexed" OR
-   VITAMIPS_SAMPLE STREQUAL "17-gum-perspective" OR
-   VITAMIPS_SAMPLE STREQUAL "18-gu-primitives" OR
-   VITAMIPS_SAMPLE STREQUAL "19-gum-screen-primitives" OR
-   VITAMIPS_SAMPLE STREQUAL "20-gu-composite-layout" OR
-   VITAMIPS_SAMPLE STREQUAL "21-gu-texture" OR
-   VITAMIPS_SAMPLE STREQUAL "22-gu-texture-formats" OR
-   VITAMIPS_SAMPLE STREQUAL "23-gu-lena" OR
-   VITAMIPS_SAMPLE STREQUAL "24-gu-texture-extended" OR
-   VITAMIPS_SAMPLE STREQUAL "29-gu-texture-swizzle" OR
-   VITAMIPS_SAMPLE STREQUAL "30-gu-texture-mipmap" OR
-   VITAMIPS_SAMPLE STREQUAL "31-gum-texture-3d" OR
-   VITAMIPS_SAMPLE STREQUAL "32-gu-alpha-blend" OR
-   VITAMIPS_SAMPLE STREQUAL "33-gu-alpha-mask" OR
-   VITAMIPS_SAMPLE STREQUAL "34-gu-stencil" OR
-   VITAMIPS_SAMPLE STREQUAL "35-gu-call-list" OR
-   VITAMIPS_SAMPLE STREQUAL "36-gu-signal-stream" OR
-   VITAMIPS_SAMPLE STREQUAL "37-ge-queue" OR
-   VITAMIPS_SAMPLE STREQUAL "38-gu-blend-fix")
+if("ge" IN_LIST VITAMIPS_FEATURE_LIST)
   target_link_libraries(VitaMipsRunner
     vitashark
     SceShaccCgExt

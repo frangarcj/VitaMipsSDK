@@ -28,13 +28,13 @@ if [ "$#" -gt 1 ]; then
   echo "usage: $0 [sample-name]" >&2
   exit 2
 fi
-case "$SAMPLE" in
-  triangle|01-hello-libc|02-libc-heap|03-timer-probe|04-pspsdk-template|05-controller|06-display-vblank|07-vita-native-display|08-msfs|09-kermit-basic|10-upstream-interrupt|11-wavegen|12-threadman|13-audiolib|14-audio-audible|15-gu-triangle|16-gum-indexed|17-gum-perspective|18-gu-primitives|19-gum-screen-primitives|20-gu-composite-layout|21-gu-texture|22-gu-texture-formats|23-gu-lena|24-gu-texture-extended|25-mmu-probe|26-ku1-fault-probe|27-memory-alias-probe|28-cdram-region-lifecycle|29-gu-texture-swizzle|30-gu-texture-mipmap|31-gum-texture-3d|32-gu-alpha-blend|33-gu-alpha-mask|34-gu-stencil|35-gu-call-list|36-gu-signal-stream|37-ge-queue|38-gu-blend-fix|39-service-echo|40-suspend-resume|41-allegrex-clock|42-host-contract) ;;
-  *)
-    echo "Unknown sample '$SAMPLE'; pass a sample name, not a VPK path." >&2
-    exit 2
-    ;;
-esac
+# A sample is valid when its directory carries a sample.mk manifest; the
+# manifest also declares the deterministic hardware assertion checked below.
+MANIFEST="$ROOT/samples/$SAMPLE/sample.mk"
+if [ ! -f "$MANIFEST" ]; then
+  echo "Unknown sample '$SAMPLE'; pass a sample name, not a VPK path." >&2
+  exit 2
+fi
 
 cleanup()
 {
@@ -155,123 +155,9 @@ if ! rg -a '\[VitaMips\]|\[MIPS\]' "$LOG" 2>/dev/null; then
 fi
 
 # Samples with a deterministic hardware assertion must not be reported as a
-# successful deployment merely because the process produced some output.
-case "$SAMPLE" in
-  04-pspsdk-template)
-    EXPECTED='\[MIPS\] Hello World'
-    ;;
-  06-display-vblank)
-    EXPECTED='\[MIPS\] vblank .* PASS'
-    ;;
-  08-msfs)
-    EXPECTED='\[MIPS\] MSFS round trip PASS:'
-    ;;
-  09-kermit-basic)
-    EXPECTED='\[MIPS\] Kermit ping PASS'
-    ;;
-  10-upstream-interrupt)
-    EXPECTED='\[MIPS\] upstream interrupt PASS'
-    ;;
-  11-wavegen)
-    EXPECTED='\[MIPS\] wavegen audio PASS'
-    ;;
-  12-threadman)
-    EXPECTED='\[MIPS\] events=.* PASS'
-    ;;
-  13-audiolib)
-    EXPECTED='\[MIPS\] src=.* PASS'
-    ;;
-  14-audio-audible)
-    EXPECTED='\[MIPS\] callbacks=.* audible audio PASS'
-    ;;
-  15-gu-triangle)
-    EXPECTED='\[MIPS\] GU list bytes=.* PASS'
-    ;;
-  16-gum-indexed)
-    EXPECTED='\[MIPS\] GUM indexed list bytes=.* PASS'
-    ;;
-  17-gum-perspective)
-    EXPECTED='\[MIPS\] GUM perspective list bytes=.* PASS'
-    ;;
-  18-gu-primitives)
-    EXPECTED='\[MIPS\] GU primitive gallery bytes=.* PASS'
-    ;;
-  19-gum-screen-primitives)
-    EXPECTED='\[MIPS\] GUM projected primitives bytes=.* PASS'
-    ;;
-  20-gu-composite-layout)
-    EXPECTED='\[MIPS\] GU composite layout bytes=.* PASS'
-    ;;
-  21-gu-texture)
-    EXPECTED='\[MIPS\] GU texture bytes=.* PASS'
-    ;;
-  22-gu-texture-formats)
-    EXPECTED='\[MIPS\] GU texture formats bytes=.* PASS'
-    ;;
-  23-gu-lena)
-    EXPECTED='\[MIPS\] GU Lena bytes=.* PASS'
-    ;;
-  24-gu-texture-extended)
-    EXPECTED='\[MIPS\] GU extended texture formats bytes=.* PASS'
-    ;;
-  25-mmu-probe)
-    EXPECTED='\[MIPS\] no programmable TLB PASS'
-    ;;
-  26-ku1-fault-probe)
-    EXPECTED='\[VitaMips\] MIPS exception: count=1 code=7 cause=0000001c epc=[0-9a-f]+ badvaddr=[0-9a-f]+'
-    ;;
-  27-memory-alias-probe)
-    EXPECTED='\[MIPS\] memory aliases and rollback PASS'
-    ;;
-  28-cdram-region-lifecycle)
-    EXPECTED='\[MIPS\] CDRAM overlapping region lifecycle PASS'
-    ;;
-  29-gu-texture-swizzle)
-    EXPECTED='\[MIPS\] GU swizzled texture bytes=.* PASS'
-    ;;
-  30-gu-texture-mipmap)
-    EXPECTED='\[MIPS\] GU mipmap bytes=.* PASS'
-    ;;
-  31-gum-texture-3d)
-    EXPECTED='\[MIPS\] GUM 3D texture bytes=.* PASS'
-    ;;
-  32-gu-alpha-blend)
-    EXPECTED='\[MIPS\] GU alpha/blend bytes=.* PASS'
-    ;;
-  33-gu-alpha-mask)
-    EXPECTED='\[MIPS\] GU alpha mask bytes=.* PASS'
-    ;;
-  34-gu-stencil)
-    EXPECTED='\[MIPS\] GU stencil bytes=.* PASS'
-    ;;
-  35-gu-call-list)
-    EXPECTED='\[MIPS\] GU call list bytes=.* PASS'
-    ;;
-  36-gu-signal-stream)
-    EXPECTED='\[MIPS\] GU signal stream bytes=.* PASS'
-    ;;
-  37-ge-queue)
-    EXPECTED='\[MIPS\] GE queue order=.* PASS'
-    ;;
-  38-gu-blend-fix)
-    EXPECTED='\[MIPS\] GU blend fix bytes=.* PASS'
-    ;;
-  39-service-echo)
-    EXPECTED='\[MIPS\] service echo mode=.* PASS'
-    ;;
-  40-suspend-resume)
-    EXPECTED='\[MIPS\] suspend/resume .* PASS'
-    ;;
-  41-allegrex-clock)
-    EXPECTED='\[MIPS\] allegrex clock probe start'
-    ;;
-  42-host-contract)
-    EXPECTED='\[MIPS\] host contract counter mode=.* PASS'
-    ;;
-  *)
-    EXPECTED=
-    ;;
-esac
+# successful deployment merely because the process produced some output. The
+# assertion regex is the sample.mk SAMPLE_EXPECTED value, taken verbatim.
+EXPECTED=$(sed -n 's/^SAMPLE_EXPECTED[[:space:]]*:=[[:space:]]*//p' "$MANIFEST")
 if [ -n "$EXPECTED" ] && ! rg -a "$EXPECTED" "$LOG" >/dev/null; then
   echo "Hardware regression failed for sample $SAMPLE." >&2
   exit 3

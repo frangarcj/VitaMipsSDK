@@ -1,0 +1,4 @@
+SAMPLE_NAME := VitaMips-msfs
+SAMPLE_PSPCOMPAT := 1
+SAMPLE_FEATURES := msfs
+SAMPLE_EXPECTED := \[MIPS\] MSFS round trip PASS:

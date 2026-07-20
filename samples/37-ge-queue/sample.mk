@@ -1,0 +1,4 @@
+SAMPLE_NAME := VitaMips-ge-queue
+SAMPLE_PSPCOMPAT := 1
+SAMPLE_FEATURES := ge
+SAMPLE_EXPECTED := \[MIPS\] GE queue order=.* PASS

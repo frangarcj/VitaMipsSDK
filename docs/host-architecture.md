@@ -127,7 +127,11 @@ always; handlers reject cleanly when the service was not activated.
    selection plus the loop. Steps 1-4 landed 2026-07-20; hardware
    revalidation pending.
 5. [ ] Runtime activation; sample `#ifdef`s die; single runner binary.
-6. [ ] Sample manifests; data-driven `build.sh`.
+6. [x] Sample manifests; data-driven `build.sh`. Each sample declares its
+   dist name, source, libraries, features, extra codegen checks and hardware
+   assertion in `samples/<sample>/sample.mk`, and `build.sh`, `deploy.sh`,
+   `runner/mips/Makefile` and the runner CMake consume that manifest instead
+   of duplicated per-sample lists — adding a sample is one folder.
 7. [ ] Payload from file (emulator/loader flow enabler).
 
 Steps 1-4 fix the architecture; 5-7 turn the tree into the importable SDK.

@@ -1,0 +1,3 @@
+SAMPLE_NAME := VitaMips-threadman
+SAMPLE_PSPCOMPAT := 1
+SAMPLE_EXPECTED := \[MIPS\] events=.* PASS

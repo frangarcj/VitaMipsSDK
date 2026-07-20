@@ -12,156 +12,34 @@ PSP_READELF ?= psp-readelf
 	check-cache-codegen check-kermit-codegen check-mmu-probe-codegen \
 	check-exception-codegen check-cdram-codegen check-power-codegen
 
-ifeq ($(SAMPLE),01-hello-libc)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/01-hello-libc/main.c
-else ifeq ($(SAMPLE),02-libc-heap)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/02-libc-heap/main.c
-else ifeq ($(SAMPLE),03-timer-probe)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/03-timer-probe/main.c
-else ifeq ($(SAMPLE),04-pspsdk-template)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/04-pspsdk-template/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-else ifeq ($(SAMPLE),05-controller)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/05-controller/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-else ifeq ($(SAMPLE),06-display-vblank)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/06-display-vblank/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-else ifeq ($(SAMPLE),07-vita-native-display)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/07-vita-native-display/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-else ifeq ($(SAMPLE),08-msfs)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/08-msfs/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-ifeq ($(MSFS_TRUSTED),1)
-SAMPLE_DEFINES = -DVITAMIPS_MSFS_TRUSTED=1
+# Every sample declares its build inputs in samples/<sample>/sample.mk
+# (SAMPLE_NAME, SAMPLE_SOURCE, SAMPLE_PSPCOMPAT, SAMPLE_LIBS, SAMPLE_FEATURES,
+# SAMPLE_CHECKS, SAMPLE_EXPECTED). Adding a sample is adding a folder with a
+# manifest; no list here to extend.
+SAMPLE_MANIFEST = $(SDK_ROOT)/samples/$(SAMPLE)/sample.mk
+ifeq ($(wildcard $(SAMPLE_MANIFEST)),)
+$(error Unknown SAMPLE '$(SAMPLE)': missing $(SAMPLE_MANIFEST))
 endif
-else ifeq ($(SAMPLE),09-kermit-basic)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/09-kermit-basic/main.c
-else ifeq ($(SAMPLE),10-upstream-interrupt)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/10-upstream-interrupt/main.c
-else ifeq ($(SAMPLE),11-wavegen)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/11-wavegen/main.c
+include $(SAMPLE_MANIFEST)
+
+SAMPLE_SOURCE ?= main.c
+SAMPLE_SOURCE := $(SDK_ROOT)/samples/$(SAMPLE)/$(SAMPLE_SOURCE)
+ifeq ($(SAMPLE_PSPCOMPAT),1)
 PSPCOMPAT_LIBS = -lvitamips_pspcompat
-SAMPLE_LIBS = -lm
-else ifeq ($(SAMPLE),12-threadman)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/12-threadman/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-else ifeq ($(SAMPLE),13-audiolib)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/13-audiolib/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-SAMPLE_LIBS = -lm
-else ifeq ($(SAMPLE),14-audio-audible)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/14-audio-audible/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-SAMPLE_LIBS = -lm
-else ifeq ($(SAMPLE),15-gu-triangle)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/15-gu-triangle/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-SAMPLE_LIBS = -lpspgu
-else ifeq ($(SAMPLE),16-gum-indexed)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/16-gum-indexed/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-SAMPLE_LIBS = -lpspgum -lpspgu -lm
-else ifeq ($(SAMPLE),17-gum-perspective)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/17-gum-perspective/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-SAMPLE_LIBS = -lpspgum -lpspgu -lm
-else ifeq ($(SAMPLE),18-gu-primitives)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/18-gu-primitives/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-SAMPLE_LIBS = -lpspgu
-else ifeq ($(SAMPLE),19-gum-screen-primitives)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/19-gum-screen-primitives/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-SAMPLE_LIBS = -lpspgum -lpspgu -lm
-else ifeq ($(SAMPLE),20-gu-composite-layout)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/20-gu-composite-layout/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-SAMPLE_LIBS = -lpspgu
-else ifeq ($(SAMPLE),21-gu-texture)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/21-gu-texture/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-SAMPLE_LIBS = -lpspgu
-else ifeq ($(SAMPLE),22-gu-texture-formats)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/22-gu-texture-formats/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-SAMPLE_LIBS = -lpspgu
-else ifeq ($(SAMPLE),23-gu-lena)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/23-gu-lena/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-SAMPLE_LIBS = -lpspgu
+endif
+ifneq ($(filter msfs,$(SAMPLE_FEATURES)),)
+ifeq ($(MSFS_TRUSTED),1)
+SAMPLE_DEFINES += -DVITAMIPS_MSFS_TRUSTED=1
+endif
+endif
+
+# 23-gu-lena bakes the adjacent SuperPSX Lena TIM into a generated header at
+# build time; it stays the one special case outside the manifest keys.
+ifeq ($(SAMPLE),23-gu-lena)
 LENA_SOURCE ?= $(SDK_ROOT)/../../ps2/superpsx/tests/gpu/benchmark/lena.h
 LENA_GENERATED = $(SDK_ROOT)/build/generated/23-gu-lena/vitamips_lena_tim.h
 SAMPLE_GENERATED = $(LENA_GENERATED)
-SAMPLE_DEFINES = -I$(dir $(LENA_GENERATED))
-else ifeq ($(SAMPLE),24-gu-texture-extended)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/24-gu-texture-extended/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-SAMPLE_LIBS = -lpspgu
-else ifeq ($(SAMPLE),25-mmu-probe)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/25-mmu-probe/main.c
-else ifeq ($(SAMPLE),26-ku1-fault-probe)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/26-ku1-fault-probe/main.c
-else ifeq ($(SAMPLE),27-memory-alias-probe)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/27-memory-alias-probe/main.c
-else ifeq ($(SAMPLE),28-cdram-region-lifecycle)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/28-cdram-region-lifecycle/main.c
-else ifeq ($(SAMPLE),29-gu-texture-swizzle)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/29-gu-texture-swizzle/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-SAMPLE_LIBS = -lpspgu
-else ifeq ($(SAMPLE),30-gu-texture-mipmap)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/30-gu-texture-mipmap/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-SAMPLE_LIBS = -lpspgu -lm
-else ifeq ($(SAMPLE),31-gum-texture-3d)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/31-gum-texture-3d/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-SAMPLE_LIBS = -lpspgum -lpspgu -lm
-else ifeq ($(SAMPLE),32-gu-alpha-blend)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/32-gu-alpha-blend/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-SAMPLE_LIBS = -lpspgu
-else ifeq ($(SAMPLE),33-gu-alpha-mask)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/33-gu-alpha-mask/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-SAMPLE_LIBS = -lpspgu
-else ifeq ($(SAMPLE),34-gu-stencil)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/34-gu-stencil/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-SAMPLE_LIBS = -lpspgu
-else ifeq ($(SAMPLE),35-gu-call-list)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/35-gu-call-list/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-SAMPLE_LIBS = -lpspgu
-else ifeq ($(SAMPLE),36-gu-signal-stream)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/36-gu-signal-stream/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-SAMPLE_LIBS = -lpspgu
-else ifeq ($(SAMPLE),37-ge-queue)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/37-ge-queue/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-else ifeq ($(SAMPLE),38-gu-blend-fix)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/38-gu-blend-fix/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-SAMPLE_LIBS = -lpspgu
-else ifeq ($(SAMPLE),39-service-echo)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/39-service-echo/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-else ifeq ($(SAMPLE),40-suspend-resume)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/40-suspend-resume/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-else ifeq ($(SAMPLE),41-allegrex-clock)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/41-allegrex-clock/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-else ifeq ($(SAMPLE),42-host-contract)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/42-host-contract/main.c
-PSPCOMPAT_LIBS = -lvitamips_pspcompat
-else ifeq ($(SAMPLE),triangle)
-SAMPLE_SOURCE = $(SDK_ROOT)/samples/triangle/mips/main.c
-else
-$(error Unknown SAMPLE '$(SAMPLE)')
+SAMPLE_DEFINES += -I$(dir $(LENA_GENERATED))
 endif
 
 CFLAGS = -Os -G0 -Wall -fno-pic -ffunction-sections -fdata-sections \
