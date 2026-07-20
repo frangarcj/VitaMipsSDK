@@ -12,6 +12,7 @@ MEMORY_TARGET := $(BUILD_DIR)/test_memory
 MIPS_MEMORY_TARGET := $(BUILD_DIR)/test_mips_memory
 CLOCK_TARGET := $(BUILD_DIR)/test_clock
 SERVICE_TARGET := $(BUILD_DIR)/test_service
+SERVICE_OPS_TARGET := $(BUILD_DIR)/test_service_ops
 CONTROL_TARGET := $(BUILD_DIR)/test_control
 LIFECYCLE_TARGET := $(BUILD_DIR)/test_lifecycle
 POWER_PROTOCOL_TARGET := $(BUILD_DIR)/test_power_protocol
@@ -30,7 +31,8 @@ GE_TRANSFORM_TARGET := $(BUILD_DIR)/test_ge_transform
 GE_TEXTURE_CODEC_TARGET := $(BUILD_DIR)/test_ge_texture_codec
 TARGETS := $(RPC_TARGET) $(DISPATCH_TARGET) $(LOG_TARGET) $(MEMORY_TARGET) \
            $(MIPS_MEMORY_TARGET) \
-           $(CLOCK_TARGET) $(SERVICE_TARGET) $(CONTROL_TARGET) \
+           $(CLOCK_TARGET) $(SERVICE_TARGET) $(SERVICE_OPS_TARGET) \
+           $(CONTROL_TARGET) \
            $(LIFECYCLE_TARGET) $(POWER_PROTOCOL_TARGET) \
            $(TIMER_TARGET) $(MODULE_TARGET) \
            $(INPUT_TARGET) $(DISPLAY_TARGET) $(MSFS_TARGET) $(AUDIOTARGET) \
@@ -81,6 +83,15 @@ $(SERVICE_TARGET): test_service.c ../sdk/arm/src/service.c \
 	$(CC) $(CPPFLAGS) -I../sdk/arm/include $(CFLAGS) $(SANITIZERS) \
 		test_service.c ../sdk/arm/src/service.c \
 		../sdk/arm/src/services/display.c -o $@
+
+$(SERVICE_OPS_TARGET): test_service_ops.c ../sdk/arm/src/service_ops.c \
+                       ../sdk/arm/src/services/control.c \
+                       ../sdk/arm/include/vitamips/arm/service_ops.h \
+                       ../sdk/common/include/vitamips/service_registry.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) -I../sdk/arm/include $(CFLAGS) $(SANITIZERS) \
+		test_service_ops.c ../sdk/arm/src/service_ops.c \
+		../sdk/arm/src/services/control.c -o $@
 
 $(CONTROL_TARGET): test_control.c ../sdk/arm/src/services/control.c \
                    ../sdk/arm/src/services/echo.c \
@@ -204,6 +215,7 @@ test: $(TARGETS)
 	ASAN_OPTIONS=abort_on_error=1 $(MIPS_MEMORY_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(CLOCK_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(SERVICE_TARGET)
+	ASAN_OPTIONS=abort_on_error=1 $(SERVICE_OPS_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(CONTROL_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(LIFECYCLE_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(POWER_PROTOCOL_TARGET)

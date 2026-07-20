@@ -21,6 +21,19 @@ enum VitaMipsServiceId {
   VITAMIPS_SERVICE_ID_LIMIT
 };
 
+/* Application-defined services own a reserved id range far above the
+   built-in ids, so SDK growth and application services never collide.
+   Both ranges are append-only. */
+#define VITAMIPS_SERVICE_APP_BASE  0x1000u
+#define VITAMIPS_SERVICE_APP_LIMIT 0x1100u
+
+static inline int vitamips_service_id_valid(uint32_t service_id)
+{
+  return (service_id > 0u && service_id < VITAMIPS_SERVICE_ID_LIMIT) ||
+         (service_id >= VITAMIPS_SERVICE_APP_BASE &&
+          service_id < VITAMIPS_SERVICE_APP_LIMIT);
+}
+
 /* How a service moves its data. RPC is the Kermit request/response pair;
    RING is a shared-memory ring whose doorbell is an RPC; SNAPSHOT is a
    shared block republished by its producer with no doorbell at all. */

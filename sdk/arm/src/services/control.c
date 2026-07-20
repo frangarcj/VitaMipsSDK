@@ -15,8 +15,8 @@ void vitamips_arm_service_table_init(VitaMipsArmServiceTable *table)
 static int table_validate(const VitaMipsArmServiceTable *table,
                           const VitaMipsServiceDescriptor *descriptor)
 {
-  if (!table || !descriptor || descriptor->service_id == 0u ||
-      descriptor->service_id >= VITAMIPS_SERVICE_ID_LIMIT ||
+  if (!table || !descriptor ||
+      !vitamips_service_id_valid(descriptor->service_id) ||
       descriptor->transport > VITAMIPS_TRANSPORT_SNAPSHOT)
     return -1;
   if (vitamips_arm_service_table_find(table, descriptor->service_id))
