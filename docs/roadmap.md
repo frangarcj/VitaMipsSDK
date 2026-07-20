@@ -130,6 +130,51 @@ selección viven en `docs/scecompat-contracts.md`.
         `resumes=2`, flags `0x40000`, PASS, marcador e input vivos. Además del
         worker fuera de VIRQ, `SuspendIntc/ResumeIntc` conservan
         `BC300008/018/028` y rearman `PSP_MECODEC_INT` en cada ciclo.
+  - [x] Reverse del cierre real: AppMgr `0x20000001` hace retornar
+        `ScePspemuMain`; un hilo dedicado ejecuta drain, `sceCompatStop`,
+        `sceCompatUninit` y `sceAppMgrExitToLiveboardForGameApp`. Stop baja el
+        clock Compat y limpia el provider; Uninit libera el GUID del proceso.
+  - [x] Reverse del menú especial del botón PS: SceShellUtil entrega el evento
+        impose 1 al callback de ScePspemu y éste abre el CommonDialog privado
+        de `SceCompatDialogPlugin`. `button_close_psp_menu` sólo termina ese
+        diálogo; no solicita la salida de la aplicación ni llama a SceCompat.
+  - [x] Propagar la petición AppMgr de cierre sin descartarla: `poll_power`
+        marca `exit_requested` en vez de descartar `0x20000001`, el runner
+        rompe el bucle principal al verlo, y el teardown ahora une los hilos
+        de transporte (`transport_join`) antes de `sceCompatStop`, en vez de
+        parar Compat mientras un worker sigue en
+        `sceCompatWaitAndGetRequest`/`sceCompatReturnValueEx`. Al final llama
+        `sceAppMgrExitToLiveboardForGameApp` sólo si el cierre vino de esa
+        petición real, no de START/timeout.
+  - [x] Validado en Vita (2026-07-19) con `40-suspend-resume`: cerrar por
+        `kill` remoto de VitaCompanion y por el gesto real de Shell/LiveArea
+        dan el mismo resultado — sólo se dispara el semáforo de suspend
+        existente (`suspend ack: status=2`), nunca `exit_requested`. El
+        proceso muere fuera del bucle principal en ambos casos (nunca
+        aparece `runner stopping`). Hipótesis: `0x20000001` sólo lo encola
+        AppMgr para el título privilegiado real de ScePspemu, no para un VPK
+        homebrew genérico; ver research/pspemu_shutdown_flow.md. Reordenar
+        más `poll_power` sin evidencia nueva no tiene sentido.
+  - [x] Investigado vía código fuente de Adrenaline (2026-07-19, no aplica a
+        VitaMipsSDK): confirma la hipótesis de categoría/identidad y añade el
+        matiz — Adrenaline no resuelve esto, lo evita. Se instala bajo el
+        titleid reservado real de Sony `PSPEMUCFW`
+        (`adrenaline_compat.h:31`, `bubble/CMakeLists.txt`), fuerza el tipo
+        de bubble de LSDB de `1` ("normal") a `2` ("pspemu") parcheando
+        `sceLsdbGetType` en el Shell (`vsh/main.c`), y además bloquea el
+        botón PS/Home durante la emulación
+        (`sceShellUtilLock(..., SCE_PS_BTN_2)`) para que el usuario nunca
+        pueda invocar el gesto de Shell que dispara `0x20000001`; su "salida"
+        llama directamente a `ScePspemuErrorExit` del binario real de Sony.
+        No reimplementa el protocolo AppMgr en ningún sitio (grep completo:
+        cero resultados). Ver research/pspemu_shutdown_flow.md. Conclusión
+        para VitaMipsSDK: no hay receta de homebrew para este trato
+        cooperativo sin ocupar/suplantar el titleid de sistema reservado
+        más un parche de kernel al tipo LSDB — fuera de alcance mientras se
+        use un titleid homebrew normal. `exit_requested` queda implementado
+        y correcto para si algún día cambia el empaquetado, pero no se
+        espera que se dispare; el cierre seguirá siendo un kill directo del
+        kernel como se observó en hardware.
   - [ ] Extender el quiesce previo al ACK a transporte, audio y escenas GE
         cuando existan primitivas de drain/cancel seguras. Re-armar
         GXM/display en resume sólo si ciclos repetidos muestran que hace falta.
