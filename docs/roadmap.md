@@ -1,6 +1,6 @@
 # Plan vivo de VitaMips SDK
 
-Estado: hoja de ruta activa, revisada el 2026-07-19. Marcar aquí cada tarea al
+Estado: hoja de ruta activa, revisada el 2026-07-20. Marcar aquí cada tarea al
 completarla y registrar la evidencia (test offline, build o prueba en Vita). La
 visión de arquitectura está en `future-framework.md`; los límites del entorno
 están en `baremetal-boundary.md`.
@@ -640,6 +640,20 @@ Base ME antes de exponer servicios nuevos:
       de duplicados en la tabla.
 - [x] Validar `39-service-echo` en Vita: negociación dinámica, `calls=8/8`,
       rechazo de id inexistente `reject=1` y PASS.
+- [x] Arquitectura host en dos niveles (`docs/host-architecture.md`):
+      `libvitamips_host` con teardown único ordenado y deberes periódicos
+      del bucle, contrato `VitaMipsServiceOps` (bundle con descriptor,
+      comandos y ciclo de vida), harness de banco separado del runner y
+      runner de referencia reducido a composición. Tests offline en
+      `test_service_ops`; builds verificados para triangle/09/08/11/15/39/
+      40/10/42.
+- [x] Rango de IDs de aplicación `0x1000..0x10ff` en el ABI de registro,
+      validado por el control plane, para servicios definidos fuera del SDK.
+- [x] Sample `42-host-contract`: main ARM propio de la aplicación sobre
+      `libvitamips_host`, servicio custom `sample.counter` negociado
+      dinámicamente y payload MIPS que lo verifica junto a echo.
+- [ ] Validar `42-host-contract` en Vita: `adds=8/8 stat=1 echo=1 reject=1`
+      y PASS por el ring de log.
 
 Hecho cuando: un tercero puede añadir un servicio sin modificar el núcleo del
 runtime ni conocer los registros Kermit.

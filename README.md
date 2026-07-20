@@ -16,8 +16,8 @@ sdk/common/include/vitamips/  shared, versioned wire ABI
 sdk/mips/include/vitamips/    Allegrex public API
 sdk/mips/                     CRT, HAL, libc glue and MIPS transport
 sdk/arm/                      portable registry, dispatcher and services
-sdk/arm/vita/                 SceCompat providers and shared GXM subsystem
-runner/vita/                  thin Vita composition root and packaging
+sdk/arm/vita/                 SceCompat providers, host library and GXM subsystem
+runner/vita/                  reference composition root and packaging
 runner/mips/                  sample payload packager
 samples/                      MIPS conformance and regression applications
 tests/                        offline ABI/provider-model tests
@@ -67,7 +67,15 @@ VITAMIPS_SAMPLE=31-gum-texture-3d ./build.sh      # perspective UV + texture mat
 VITAMIPS_SAMPLE=32-gu-alpha-blend ./build.sh      # PSP alpha test + native GXM blend patch
 VITAMIPS_SAMPLE=33-gu-alpha-mask ./build.sh       # arbitrary PSP ATEST mask
 VITAMIPS_SAMPLE=34-gu-stencil ./build.sh          # PSP stencil compare + ops
+VITAMIPS_SAMPLE=42-host-contract ./build.sh       # app-owned ARM main + custom service
 ```
+
+The ARM side is a host library (`vitamips_host_init/add_service/start/tick/
+shutdown`) plus a thin reference runner. Applications register service
+bundles through the `VitaMipsServiceOps` contract — including their own
+services in the reserved app id range — and may replace the runner with
+their own composition root, as `samples/42-host-contract/arm/main.c` does.
+See [`docs/host-architecture.md`](docs/host-architecture.md).
 
 Compatible GE textures use shared CDRAM without a per-draw copy by default.
 Set `VITAMIPS_GE_ZERO_COPY=0` only to force the staging fallback while

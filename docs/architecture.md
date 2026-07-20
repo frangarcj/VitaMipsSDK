@@ -38,10 +38,18 @@ must not contain VitaSDK or PSPSDK platform types.
   sequence; Sony contracts such as MSFS execute every dequeued operation.
 - Services validate their own ABI and use injected backends. Display does not
   poll Kermit and Kermit does not call GXM directly.
-- `runner/vita/main.c` is the composition root. It selects services and owns the
-  application loop, but contains no protocol implementation. Regression
-  runners register only the routes exercised by the selected sample; several
-  commands may share one `(mode, channel)` worker.
+- `sdk/arm/vita/host.c` is the host library: it owns lifecycle order, the
+  transport route table, the control plane and the periodic loop duties
+  (clock, input, vblank/blit pacing, log drain), with one ordered teardown
+  path shared by shutdown and start failures. Applications and the reference
+  runner register `VitaMipsServiceOps` bundles and drive the tick loop; see
+  `host-architecture.md`.
+- `runner/vita/main.c` is the reference composition root. It only selects
+  service bundles and contains no protocol or lifecycle implementation.
+  Regression runners register only the routes exercised by the selected
+  sample; several commands may share one `(mode, channel)` worker. Bench
+  behaviour (run timeout, GE frame capture, evidence dump) lives in the
+  separate harness module, which real applications do not link.
 - `sdk/arm/vita/src/gxm` owns the single GXM context, memory and shader patcher.
   Its presenter serializes PSP framebuffer blits and GE rendering onto the same
   CDRAM scanout surface. The GE adapter owns address mapping and vertex-format
