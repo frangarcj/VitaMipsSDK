@@ -22,6 +22,7 @@ typedef struct VitaMipsVitaPlatform {
   int compat_started;
   int last_compat_status;
   const char *last_stage;
+  int exit_requested;
 } VitaMipsVitaPlatform;
 
 int vitamips_vita_platform_start(VitaMipsVitaPlatform *platform,
@@ -33,6 +34,23 @@ void vitamips_vita_platform_publish_clock(VitaMipsVitaPlatform *platform);
    lifecycle event (0x10000001/ON_RESUME) followed by Compat status 1 selects
    SuspendResume(1); status transitions alone are not lifecycle events. */
 int vitamips_vita_platform_poll_power(VitaMipsVitaPlatform *platform);
+/* True once poll_power latched an exit request. Only records it; the runner
+   main loop decides when and how to unwind, since suspend/resume and
+   termination share the same AppMgr queue but are distinct transitions. The
+   runner also sets it directly on the SELECT+START controlled-exit combo. */
+int vitamips_vita_platform_exit_requested(const VitaMipsVitaPlatform *platform);
+/* Lock PS_BTN_2 (Adrenaline's bit) so Shell's PS/close gesture cannot suspend
+   or kill the process, leaving SELECT+START as the controlled exit. The PS
+   button itself is unreachable to a homebrew process without a resident
+   kernel ctrl bridge (hardware-validated, research/pspemu_ps_button_menu.md).
+   The lock does not survive a deep sleep: re-lock after every resume. */
+int vitamips_vita_platform_lock_ps_button(void);
+int vitamips_vita_platform_unlock_ps_button(void);
+/* Mirror ScePspemuErrDlg's last step after sceCompatUninit(): tell AppMgr
+   the process is done so it can navigate back to LiveArea. Call only once,
+   after the ordered Compat teardown, and only on a genuine user exit
+   request (PS double click or Shell close) - not on a debug/timeout exit. */
+void vitamips_vita_platform_exit_to_liveboard(VitaMipsVitaPlatform *platform);
 /* Register the SceCompat suspend semaphore pair and start the ack thread
    (ScePspemu's ScePspemuPrepareSuspend, reversed): the kernel raises
    `prepare` on a power event and blocks the transition until our `prepared`

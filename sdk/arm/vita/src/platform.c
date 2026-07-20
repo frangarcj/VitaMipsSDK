@@ -4,6 +4,7 @@
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/rtc.h>
+#include <psp2/shellutil.h>
 
 #include <stdio.h>
 #include <string.h>
@@ -169,6 +170,11 @@ extern int sceAppMgrReceiveEventNum(int *event_count);
 extern int sceAppMgrReceiveEvent(SceAppMgrSystemEvent *event);
 
 #define VITAMIPS_APPMGR_EVENT_RESUME_PREPARE 0x10000001u
+/* Shell close/destroy, reversed from ScePspemuMain's event loop at
+   0x81005c62 (see research/pspemu_shutdown_flow.md). AppMgr queues this on
+   the same generic event queue as the resume pair above; it is not a status
+   edge and must not be turned into one. */
+#define VITAMIPS_APPMGR_EVENT_EXIT_REQUEST 0x20000001u
 
 /* Mirror ScePspemuPrepareSuspend (FUN_8100465c, reversed): register the sema
    pair so the kernel raises `prepare` on a power event and then blocks the
@@ -265,6 +271,8 @@ int vitamips_vita_platform_poll_power(VitaMipsVitaPlatform *platform)
     if (event.systemEvent == VITAMIPS_APPMGR_EVENT_RESUME_PREPARE ||
         event.systemEvent == SCE_APPMGR_SYSTEMEVENT_ON_RESUME)
       saw_resume_event = 1;
+    else if (event.systemEvent == VITAMIPS_APPMGR_EVENT_EXIT_REQUEST)
+      platform->exit_requested = 1;
   }
   if (!saw_resume_event || sceCompatGetStatus() != 1)
     return 0;
@@ -289,6 +297,53 @@ int vitamips_vita_platform_poll_power(VitaMipsVitaPlatform *platform)
   sceClibPrintf("[VitaMips] resume: epoch=%u compat_result=%d\n",
                 (unsigned)lifecycle->epoch, compat_result);
   return 1;
+}
+
+int vitamips_vita_platform_exit_requested(const VitaMipsVitaPlatform *platform)
+{
+  return platform ? platform->exit_requested : 0;
+}
+
+/* PS_BTN_2 (Adrenaline's bit) blocks Shell's PS/close gesture so it cannot
+   suspend or kill the process; SELECT+START in the runner is the controlled
+   exit instead. Hardware-validated that the PS button is unreachable to a
+   homebrew process by any userland path (research/pspemu_ps_button_menu.md):
+   locked, the press is stripped from SceCtrl; unlocked, it only arrives as
+   the INTERCEPTED bit while Shell suspends us; the impose route never fires.
+   A real PS close would need a resident kernel ctrl bridge, out of scope. */
+#define VITAMIPS_PS_BUTTON_LOCK \
+  ((SceShellUtilLockType)SCE_SHELL_UTIL_LOCK_TYPE_PS_BTN_2)
+
+int vitamips_vita_platform_lock_ps_button(void)
+{
+  static int events_initialized;
+  if (!events_initialized) {
+    int result = sceShellUtilInitEvents(0);
+    if (result < 0)
+      return result;
+    events_initialized = 1;
+  }
+  return sceShellUtilLock(VITAMIPS_PS_BUTTON_LOCK);
+}
+
+int vitamips_vita_platform_unlock_ps_button(void)
+{
+  return sceShellUtilUnlock(VITAMIPS_PS_BUTTON_LOCK);
+}
+
+/* Reversed from ScePspemuErrDlg's teardown thread (FUN_810043a8 -> call at
+   0x81004410, see research/pspemu_shutdown_flow.md). Not declared in the
+   public VitaSDK appmgr.h, though vita-headers' db lists the NID
+   (0x89D1DA55) under SceAppMgr. */
+extern int sceAppMgrExitToLiveboardForGameApp(void);
+
+void vitamips_vita_platform_exit_to_liveboard(VitaMipsVitaPlatform *platform)
+{
+  int result;
+  if (!platform)
+    return;
+  result = sceAppMgrExitToLiveboardForGameApp();
+  sceClibPrintf("[VitaMips] exit to liveboard: result=%d\n", result);
 }
 
 int vitamips_vita_platform_start_suspend_ack(VitaMipsVitaPlatform *platform,

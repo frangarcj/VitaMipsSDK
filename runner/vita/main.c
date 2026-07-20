@@ -436,6 +436,12 @@ int main(void)
                                                     suspend_quiesce, gxm);
   if (result < 0)
     sceClibPrintf("[VitaMips] suspend ack thread failed: %d\n", result);
+  /* A homebrew titleid never receives AppMgr's cooperative close event, so
+     Shell's PS/close gesture would kill the process mid-flight. Lock PS_BTN_2
+     so that gesture cannot act; SELECT+START in the loop is the controlled
+     exit instead (research/pspemu_ps_button_menu.md). */
+  result = vitamips_vita_platform_lock_ps_button();
+  sceClibPrintf("[VitaMips] PS button lock: %d\n", result);
 #ifdef VITAMIPS_UPSTREAM_INTERRUPT_SAMPLE
   /* Exact direction exercised by the upstream VitaMips sample: ARM raises
      virtual interrupt 1 and bare-metal MIPS handles it. Keep this separate
@@ -482,6 +488,12 @@ int main(void)
       sceClibPrintf("[VitaMips] compat resume failed\n");
       break;
     }
+    if (result > 0)
+      vitamips_vita_platform_lock_ps_button();
+    if (vitamips_vita_platform_exit_requested(&platform)) {
+      sceClibPrintf("[VitaMips] exit request received\n");
+      break;
+    }
     vblank = (uint32_t)sceDisplayGetVcount();
     if (now >= next_clock) {
       vitamips_vita_platform_publish_clock(&platform);
@@ -491,6 +503,15 @@ int main(void)
     }
     if (now >= next_input) {
       sceCtrlPeekBufferPositive(0, &pad, 1);
+      /* Controlled exit combo. The PS button cannot reach a homebrew process
+         without a kernel ctrl bridge (research/pspemu_ps_button_menu.md), so
+         SELECT+START is the user-facing close; poll_power's ordered teardown
+         and exit_to_liveboard then run on the way out. */
+      if ((pad.buttons & (SCE_CTRL_SELECT | SCE_CTRL_START)) ==
+          (SCE_CTRL_SELECT | SCE_CTRL_START) && !platform.exit_requested) {
+        platform.exit_requested = 1;
+        sceClibPrintf("[VitaMips] SELECT+START: exit requested\n");
+      }
       vitamips_arm_input_translate(&input, pad.timeStamp, pad.buttons,
                                    pad.lx, pad.ly, pad.rx, pad.ry);
       result = vitamips_vita_controller_publish(&input);
@@ -553,6 +574,7 @@ int main(void)
     sceKernelDelayThread(1000);
   }
   }
+  vitamips_vita_platform_unlock_ps_button();
 
   {
     sceClibPrintf("[VitaMips] runner stopping: stage=%d arm=%d "
@@ -608,9 +630,13 @@ int main(void)
                     kermit_trace->responses, kermit_trace->reserved);
     }
   }
+  /* Ordered teardown mirroring ScePspemuErrDlg's reversed shutdown path
+     (research/pspemu_shutdown_flow.md): join every Compat producer before
+     Stop, so Compat never drops to state 1 while a transport thread is
+     still mid sceCompatWaitAndGetRequest/sceCompatReturnValueEx. */
   vitamips_vita_transport_request_stop(&transport);
-  vitamips_vita_platform_stop(&platform);
   vitamips_vita_transport_join(&transport);
+  vitamips_vita_platform_stop(&platform);
 #ifdef VITAMIPS_MSFS_SAMPLE
   vitamips_vita_msfs_finish(&msfs);
 #elif defined(VITAMIPS_AUDIO_SAMPLE)
@@ -618,5 +644,7 @@ int main(void)
 #endif
   vitamips_vita_gxm_destroy(gxm);
   vitamips_vita_platform_finish(&platform);
+  if (vitamips_vita_platform_exit_requested(&platform))
+    vitamips_vita_platform_exit_to_liveboard(&platform);
   return 0;
 }
