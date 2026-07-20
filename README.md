@@ -77,6 +77,14 @@ services in the reserved app id range — and may replace the runner with
 their own composition root, as `samples/42-host-contract/arm/main.c` does.
 See [`docs/host-architecture.md`](docs/host-architecture.md).
 
+MIPS iteration does not need a VPK reinstall. Build and install a
+file-loading runner once with `VITAMIPS_PAYLOAD_FROM_FILE=1 ./build.sh`,
+then iterate with `PAYLOAD_ONLY=1 ./deploy.sh <sample>`: it rebuilds and
+pcbctool-encrypts only the MIPS payload, uploads it to
+`ux0:data/VitaMips/payload.bin` and relaunches the title. When that file is
+absent the runner uses its embedded payload; a file that is present but
+invalid fails start loudly instead of silently running the embedded copy.
+
 Compatible GE textures use shared CDRAM without a per-draw copy by default.
 Set `VITAMIPS_GE_ZERO_COPY=0` only to force the staging fallback while
 diagnosing texture or cache-coherency problems.

@@ -15,6 +15,10 @@ POST_UPLOAD_SECONDS=${POST_UPLOAD_SECONDS:-3}
 BUILD=${BUILD:-1}
 LAUNCH=${LAUNCH:-1}
 STOP_FIRST=${STOP_FIRST:-1}
+# PAYLOAD_ONLY=1 uploads only the pcbctool-encrypted MIPS payload to
+# ux0:data/VitaMips/payload.bin and relaunches; it requires a runner already
+# installed from a VITAMIPS_PAYLOAD_FROM_FILE=1 build.
+PAYLOAD_ONLY=${PAYLOAD_ONLY:-0}
 SAMPLE=${1:-${VITAMIPS_SAMPLE:-triangle}}
 EBOOT=${EBOOT:-$ROOT/build/vita/eboot.bin}
 LOG=${LOG:-$ROOT/vita-debug.log}
@@ -71,12 +75,25 @@ if [ "$BUILD" = 1 ]; then
   : "${VITASDK:=/usr/local/vitasdk}"
   : "${PSPDEV:=$HOME/pspdev}"
   export VITASDK PSPDEV
-  echo "Building sample $SAMPLE..."
-  VITAMIPS_SAMPLE="$SAMPLE" "$ROOT/build.sh"
+  if [ "$PAYLOAD_ONLY" = 1 ]; then
+    echo "Building payload for sample $SAMPLE..."
+    VITAMIPS_PAYLOAD_ONLY=1 VITAMIPS_SAMPLE="$SAMPLE" "$ROOT/build.sh"
+  else
+    echo "Building sample $SAMPLE..."
+    VITAMIPS_SAMPLE="$SAMPLE" "$ROOT/build.sh"
+  fi
 fi
 
-if [ ! -f "$EBOOT" ]; then
-  echo "Missing eboot: $EBOOT" >&2
+if [ "$PAYLOAD_ONLY" = 1 ]; then
+  NAME=$(sed -n 's/^SAMPLE_NAME[[:space:]]*:=[[:space:]]*//p' "$MANIFEST")
+  UPLOAD_SRC="$ROOT/dist/$NAME-payload.bin"
+  UPLOAD_DST="ftp://$VITA_IP:$FTP_PORT//ux0:/data/VitaMips/payload.bin"
+else
+  UPLOAD_SRC="$EBOOT"
+  UPLOAD_DST="ftp://$VITA_IP:$FTP_PORT//ux0:/app/$TITLE_ID/eboot.bin"
+fi
+if [ ! -f "$UPLOAD_SRC" ]; then
+  echo "Missing upload artifact: $UPLOAD_SRC" >&2
   exit 1
 fi
 
@@ -95,14 +112,14 @@ if [ "$LAUNCH" = 1 ] && [ "$STOP_FIRST" = 1 ]; then
   sleep "$PRELAUNCH_SECONDS"
 fi
 
-echo "Uploading $(wc -c < "$EBOOT" | tr -d ' ') bytes to $VITA_IP..."
+echo "Uploading $(wc -c < "$UPLOAD_SRC" | tr -d ' ') bytes to $VITA_IP..."
 # One FTP connection only. No probes, listings, downloads, or retries: the
 # Vita FTP service is serial and a stuck auxiliary connection can block it.
 curl --fail --show-error --silent \
   --ftp-method nocwd \
   --connect-timeout 5 --max-time 30 \
-  -T "$EBOOT" \
-  "ftp://$VITA_IP:$FTP_PORT//ux0:/app/$TITLE_ID/eboot.bin" &
+  -T "$UPLOAD_SRC" \
+  "$UPLOAD_DST" &
 FTP_PID=$!
 if ! wait "$FTP_PID"; then
   FTP_PID=

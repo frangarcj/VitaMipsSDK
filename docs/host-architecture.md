@@ -137,7 +137,15 @@ always; handlers reject cleanly when the service was not activated.
    assertion in `samples/<sample>/sample.mk`, and `build.sh`, `deploy.sh`,
    `runner/mips/Makefile` and the runner CMake consume that manifest instead
    of duplicated per-sample lists — adding a sample is one folder.
-7. [ ] Payload from file (emulator/loader flow enabler).
+7. [x] Payload from file (emulator/loader flow enabler). A runner built with
+   the opt-in `VITAMIPS_PAYLOAD_FROM_FILE=1` knob sources the MIPS payload
+   from `ux0:data/VitaMips/payload.bin` when it exists, and a file that is
+   present but invalid (empty, over the 1 MiB limit, or unreadable) fails
+   start loudly instead of falling back to the stale embedded copy.
+   `VITAMIPS_PAYLOAD_ONLY=1 ./build.sh` stops after pcbctool encryption and
+   `PAYLOAD_ONLY=1 ./deploy.sh <sample>` uploads only that file and
+   relaunches, so MIPS iteration is one file copy instead of a VPK
+   rebuild+reinstall.
 
 Steps 1-4 fix the architecture; 5-7 turn the tree into the importable SDK.
 

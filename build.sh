@@ -9,6 +9,8 @@ SAMPLE=${VITAMIPS_SAMPLE:-triangle}
 MSFS_TRUSTED=${VITAMIPS_MSFS_TRUSTED:-0}
 GE_ZERO_COPY=${VITAMIPS_GE_ZERO_COPY:-1}
 GE_FORMAT_PROBE=${VITAMIPS_GE_FORMAT_PROBE:-0}
+PAYLOAD_FROM_FILE=${VITAMIPS_PAYLOAD_FROM_FILE:-0}
+PAYLOAD_ONLY=${VITAMIPS_PAYLOAD_ONLY:-0}
 # Each sample directory carries a sample.mk manifest; its presence is the
 # allowlist and its keys drive the rest of this script.
 MANIFEST="$ROOT/samples/$SAMPLE/sample.mk"
@@ -42,6 +44,14 @@ case "$GE_FORMAT_PROBE" in
   0|1) ;;
   *) echo "VITAMIPS_GE_FORMAT_PROBE must be 0 or 1" >&2; exit 2 ;;
 esac
+case "$PAYLOAD_FROM_FILE" in
+  0|1) ;;
+  *) echo "VITAMIPS_PAYLOAD_FROM_FILE must be 0 or 1" >&2; exit 2 ;;
+esac
+case "$PAYLOAD_ONLY" in
+  0|1) ;;
+  *) echo "VITAMIPS_PAYLOAD_ONLY must be 0 or 1" >&2; exit 2 ;;
+esac
 
 make -C "$ROOT" test mips
 make -C "$ROOT/tools/pcbctool" clean all
@@ -62,13 +72,23 @@ if [ "$PAYLOAD_SIZE" -gt 1048576 ]; then
   exit 1
 fi
 "$ROOT/tools/pcbctool/pcbctool" -e "$PAYLOAD"
+# Payload-only mode: the encrypted artifact is the deliverable. A runner
+# built with VITAMIPS_PAYLOAD_FROM_FILE loads it from ux0:data/VitaMips/,
+# so MIPS iteration needs no CMake/VPK stage at all.
+if [ "$PAYLOAD_ONLY" = 1 ]; then
+  mkdir -p "$ROOT/dist"
+  cp "$PAYLOAD" "$ROOT/dist/$NAME-payload.bin"
+  echo "Built $ROOT/dist/$NAME-payload.bin (sample=$SAMPLE, payload only)"
+  exit 0
+fi
 cp "$PAYLOAD" "$ROOT/runner/vita/res/payload.bin"
 cmake -S "$ROOT/runner/vita" -B "$ROOT/build/vita" \
   -DCMAKE_BUILD_TYPE=Release -DVITAMIPS_SAMPLE="$SAMPLE" \
   -DVITAMIPS_FEATURES="$FEATURES" \
   -DVITAMIPS_MSFS_TRUSTED="$MSFS_TRUSTED" \
   -DVITAMIPS_GE_ZERO_COPY="$GE_ZERO_COPY" \
-  -DVITAMIPS_GE_FORMAT_PROBE="$GE_FORMAT_PROBE"
+  -DVITAMIPS_GE_FORMAT_PROBE="$GE_FORMAT_PROBE" \
+  -DVITAMIPS_PAYLOAD_FROM_FILE="$PAYLOAD_FROM_FILE"
 cmake --build "$ROOT/build/vita" --parallel
 mkdir -p "$ROOT/dist"
 cp "$ROOT/build/vita/VitaMips.vpk" "$ROOT/dist/$NAME.vpk"

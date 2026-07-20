@@ -1,8 +1,11 @@
 #include <psp2/ctrl.h>
 #include <psp2/display.h>
+#include <psp2/io/fcntl.h>
+#include <psp2/io/stat.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
 
+#include <stdlib.h>
 #include <string.h>
 
 #include <vitamips/arm/services/input.h>
@@ -89,6 +92,7 @@ int vitamips_host_init(VitaMipsHost *host, const VitaMipsHostConfig *config)
   host->log_sink_context = config->log_sink ? config->log_sink_context
                                             : host;
   host->log_line_start = 1;
+  host->payload_path = config->payload_path;
   host->platform_config = config->platform;
   vitamips_vita_transport_init(&host->transport, &host->platform);
   if (host->enable_control) {
@@ -179,15 +183,91 @@ static void host_unwind(VitaMipsHost *host)
   host->started = 0;
 }
 
+/* Optional payload override from disk (the pcbctool-encrypted artifact the
+   build already produces). An absent file is the normal embedded case. A
+   present but invalid file is a hard error: the developer who copied a file
+   must never have a stale embedded payload run in its place. On success the
+   platform config points at a malloc'd buffer returned through buffer_out;
+   platform start memcpy's it into CDRAM, so the caller frees it as soon as
+   that call returns. */
+static int host_load_payload_file(VitaMipsHost *host, void **buffer_out)
+{
+  SceIoStat stat;
+  SceUID fd;
+  uint8_t *buffer;
+  size_t size;
+  size_t offset;
+  *buffer_out = 0;
+  memset(&stat, 0, sizeof(stat));
+  if (sceIoGetstat(host->payload_path, &stat) < 0) {
+    sceClibPrintf("[VitaMips] payload source: embedded (no %s)\n",
+                  host->payload_path);
+    return 0;
+  }
+  if (stat.st_size <= 0 || stat.st_size > (SceOff)VITAMIPS_PAYLOAD_LIMIT) {
+    sceClibPrintf("[VitaMips] payload file %s size %lld invalid (1..%u)\n",
+                  host->payload_path, (long long)stat.st_size,
+                  (unsigned)VITAMIPS_PAYLOAD_LIMIT);
+    return -1;
+  }
+  size = (size_t)stat.st_size;
+  buffer = malloc(size);
+  if (!buffer) {
+    sceClibPrintf("[VitaMips] payload file %s: no memory for %u bytes\n",
+                  host->payload_path, (unsigned)size);
+    return -1;
+  }
+  fd = sceIoOpen(host->payload_path, SCE_O_RDONLY, 0);
+  if (fd < 0) {
+    sceClibPrintf("[VitaMips] payload file %s open failed: 0x%08x\n",
+                  host->payload_path, (unsigned)fd);
+    free(buffer);
+    return fd;
+  }
+  for (offset = 0; offset < size;) {
+    int read_bytes = sceIoRead(fd, buffer + offset,
+                               (unsigned)(size - offset));
+    if (read_bytes <= 0) {
+      sceClibPrintf("[VitaMips] payload file %s read failed at %u: %d\n",
+                    host->payload_path, (unsigned)offset, read_bytes);
+      sceIoClose(fd);
+      free(buffer);
+      return read_bytes < 0 ? read_bytes : -1;
+    }
+    offset += (size_t)read_bytes;
+  }
+  sceIoClose(fd);
+  host->platform_config.payload = buffer;
+  host->platform_config.payload_size = size;
+  sceClibPrintf("[VitaMips] payload source: file %s (%u bytes)\n",
+                host->payload_path, (unsigned)size);
+  *buffer_out = buffer;
+  return 0;
+}
+
 int vitamips_host_start(VitaMipsHost *host)
 {
   int result;
   uint32_t index;
   VitaMipsInputData input;
+  void *file_payload = 0;
   if (!host || host->started)
     return -1;
+  if (host->payload_path) {
+    result = host_load_payload_file(host, &file_payload);
+    if (result < 0)
+      return result;
+  }
   result = vitamips_vita_platform_start(&host->platform,
                                         &host->platform_config);
+  /* platform start copied the payload into CDRAM (stage "payload-copy") or
+     failed before needing it again; either way the file buffer is done.
+     Drop the config pointer too so nothing can dangle into freed memory. */
+  if (file_payload) {
+    host->platform_config.payload = 0;
+    host->platform_config.payload_size = 0;
+    free(file_payload);
+  }
   if (result < 0) {
     sceClibPrintf("[VitaMips] platform start failed at %s: %d\n",
                   vitamips_vita_platform_last_stage(&host->platform), result);

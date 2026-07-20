@@ -14,7 +14,6 @@
 #include <vitamips/rpc_contract.h>
 
 #define VITAMIPS_PAYLOAD_OFFSET 0x600000u
-#define VITAMIPS_PAYLOAD_LIMIT 0x100000u
 
 static int write_file(const char *path, const void *data, size_t size)
 {

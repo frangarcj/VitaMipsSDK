@@ -31,6 +31,13 @@ typedef struct VitaMipsHostConfig {
   /* Optional replacement for the default "[MIPS] " sceClibPrintf sink. */
   VitaMipsHostLogSink log_sink;
   void *log_sink_context;
+  /* Optional path to an already-pcbctool-encrypted payload file. When set
+     and the file exists, it replaces the embedded platform payload for this
+     start; when set but absent, the embedded payload is used. A file that
+     is present but invalid (empty, over the platform payload limit, or
+     unreadable) fails start loudly instead of silently falling back to a
+     stale embedded copy. */
+  const char *payload_path;
 } VitaMipsHostConfig;
 
 /* The host owns the composition the old runner main() hand-rolled:
@@ -53,6 +60,7 @@ typedef struct VitaMipsHost {
   int enable_control;
   VitaMipsHostLogSink log_sink;
   void *log_sink_context;
+  const char *payload_path;
   /* Lifecycle flags consumed by the single unwind path. */
   int platform_started;
   int gxm_created;

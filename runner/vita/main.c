@@ -276,6 +276,12 @@ int main(void)
   config.platform.license_size = (size_t)&_binary_res_license_rif_size;
   config.platform.license_name = LICENSE_NAME;
   config.enable_control = 1;
+#ifdef VITAMIPS_PAYLOAD_FROM_FILE
+  /* Opt-in fast iteration: deploy an encrypted payload file instead of
+     rebuilding the VPK. The embedded payload remains the fallback when the
+     file is absent; a present but invalid file fails start loudly. */
+  config.payload_path = "ux0:data/VitaMips/payload.bin";
+#endif
   result = vitamips_host_init(&host, &config);
   if (result >= 0)
     result = register_bundles();

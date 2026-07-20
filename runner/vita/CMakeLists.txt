@@ -17,6 +17,8 @@ set(VITAMIPS_FEATURES "" CACHE STRING
     "Space-separated feature list from the sample's sample.mk manifest")
 set(VITAMIPS_MSFS_TRUSTED "0" CACHE STRING
     "Allow trusted MIPS code to use absolute Vita filesystem paths")
+set(VITAMIPS_PAYLOAD_FROM_FILE "0" CACHE STRING
+    "Load the MIPS payload from ux0:data/VitaMips/payload.bin when present")
 
 string(REPLACE " " ";" VITAMIPS_FEATURE_LIST "${VITAMIPS_FEATURES}")
 
@@ -118,6 +120,10 @@ endif()
 if(VITAMIPS_MSFS_TRUSTED STREQUAL "1")
   target_compile_definitions(VitaMipsRunner PRIVATE
     VITAMIPS_MSFS_TRUSTED=1)
+endif()
+if(VITAMIPS_PAYLOAD_FROM_FILE STREQUAL "1")
+  target_compile_definitions(VitaMipsRunner PRIVATE
+    VITAMIPS_PAYLOAD_FROM_FILE=1)
 endif()
 
 target_link_libraries(VitaMipsRunner

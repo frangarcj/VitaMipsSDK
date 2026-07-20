@@ -7,6 +7,10 @@
 
 #include <vitamips/rpc.h>
 
+/* Hard cap enforced by platform start; the PCBC container and the CDRAM
+   payload window are both 1 MiB. */
+#define VITAMIPS_PAYLOAD_LIMIT 0x100000u
+
 typedef struct VitaMipsVitaPlatformConfig {
   const void *payload;
   size_t payload_size;
