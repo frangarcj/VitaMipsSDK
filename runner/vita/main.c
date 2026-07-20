@@ -30,79 +30,20 @@ extern uint8_t _binary_res_payload_bin_size;
 extern uint8_t _binary_res_license_rif_start;
 extern uint8_t _binary_res_license_rif_size;
 
-/* Reference composition root. It only selects bundles and drives the loop;
-   lifecycle, transport and loop policy live in the host, and bench
-   behaviour (timeout, capture, evidence dump) lives in the harness. */
+/* Reference composition root: one service surface for every sample. All
+   standard bundles compile and register in every build; the payload selects
+   what it actually uses through control-plane negotiation. Lifecycle,
+   transport and loop policy live in the host, bench behaviour (timeout,
+   capture, evidence dump) lives in the harness. */
 static VitaMipsHost host;
-
-#ifdef VITAMIPS_MSFS_SAMPLE
-
-static VitaMipsVitaMsfs msfs;
-
-static int msfs_start(void *context)
-{
-  VitaMipsVitaMsfs *service = context;
-  int result;
-  sceIoMkdir("ux0:data/VitaMips", 0777);
-  sceIoMkdir("ux0:data/VitaMips/ms0", 0777);
-#ifdef VITAMIPS_MSFS_TRUSTED
-  result = vitamips_vita_msfs_init_with_policy(
-      service, &host.platform, "ux0:data/VitaMips/ms0",
-      VITAMIPS_ARM_MSFS_TRUSTED_NATIVE);
-  sceClibPrintf("[VitaMips] WARNING: trusted native MSFS paths enabled\n");
-#else
-  result = vitamips_vita_msfs_init(service, &host.platform,
-                                   "ux0:data/VitaMips/ms0");
-#endif
-  if (result < 0)
-    sceClibPrintf("[VitaMips] MSFS init failed: %d\n", result);
-  return result;
-}
-
-static void msfs_stop(void *context)
-{
-  vitamips_vita_msfs_finish(context);
-}
-
-static const uint32_t msfs_commands[19] = {
-  VITAMIPS_MSFS_OPEN, VITAMIPS_MSFS_CLOSE, VITAMIPS_MSFS_READ,
-  VITAMIPS_MSFS_WRITE, VITAMIPS_MSFS_LSEEK, VITAMIPS_MSFS_MKDIR,
-  VITAMIPS_MSFS_RMDIR, VITAMIPS_MSFS_RENAME, VITAMIPS_MSFS_REMOVE,
-  VITAMIPS_MSFS_GETSTAT, VITAMIPS_MSFS_DOPEN, VITAMIPS_MSFS_DCLOSE,
-  VITAMIPS_MSFS_DREAD, VITAMIPS_MSFS_CHSTAT, VITAMIPS_MSFS_CHDIR,
-  VITAMIPS_MSFS_DEVCTL, VITAMIPS_MSFS_IOCTL, VITAMIPS_MSFS_INIT,
-  VITAMIPS_MSFS_EXIT
-};
-
-static VitaMipsServiceOps msfs_ops = {
-  .name = "msfs",
-  .mode = VITAMIPS_MSFS_MODE,
-  .channel = VITAMIPS_MSFS_CHANNEL,
-  .commands = msfs_commands,
-  .command_count = 19u,
-  .handle = vitamips_arm_msfs_handle,
-  .context = &msfs.service,
-  .start = msfs_start,
-  .stop = msfs_stop,
-};
-
-static int register_bundles(void)
-{
-  return vitamips_host_add_service(&host, &msfs_ops);
-}
-
-#else /* !VITAMIPS_MSFS_SAMPLE */
 
 static VitaMipsArmDisplayService display;
 static VitaMipsArmEchoService echo;
 static VitaMipsServiceDescriptor echo_descriptor;
-#ifdef VITAMIPS_GE_SAMPLE
 static VitaMipsArmGeService ge;
 static VitaMipsVitaGeGxm ge_gxm;
-#endif
-#ifdef VITAMIPS_AUDIO_SAMPLE
 static VitaMipsVitaAudio audio;
-#endif
+static VitaMipsVitaMsfs msfs;
 
 static int ping(void *context, const VitaMipsKermitRequest *request,
                 uint64_t *response)
@@ -167,7 +108,6 @@ static VitaMipsServiceOps echo_ops = {
   .context = &echo,
 };
 
-#ifdef VITAMIPS_GE_SAMPLE
 static int ge_start(void *context)
 {
   VitaMipsArmGeService *service = context;
@@ -195,9 +135,7 @@ static VitaMipsServiceOps ge_ops = {
   .context = &ge,
   .start = ge_start,
 };
-#endif
 
-#ifdef VITAMIPS_AUDIO_SAMPLE
 static int audio_start(void *context)
 {
   int result = vitamips_vita_audio_init(context, &host.platform);
@@ -227,10 +165,57 @@ static VitaMipsServiceOps audio_ops = {
   .start = audio_start,
   .stop = audio_stop,
 };
+
+static int msfs_start(void *context)
+{
+  VitaMipsVitaMsfs *service = context;
+  int result;
+  sceIoMkdir("ux0:data/VitaMips", 0777);
+  sceIoMkdir("ux0:data/VitaMips/ms0", 0777);
+#ifdef VITAMIPS_MSFS_TRUSTED
+  result = vitamips_vita_msfs_init_with_policy(
+      service, &host.platform, "ux0:data/VitaMips/ms0",
+      VITAMIPS_ARM_MSFS_TRUSTED_NATIVE);
+  sceClibPrintf("[VitaMips] WARNING: trusted native MSFS paths enabled\n");
+#else
+  result = vitamips_vita_msfs_init(service, &host.platform,
+                                   "ux0:data/VitaMips/ms0");
 #endif
+  if (result < 0)
+    sceClibPrintf("[VitaMips] MSFS init failed: %d\n", result);
+  return result;
+}
+
+static void msfs_stop(void *context)
+{
+  vitamips_vita_msfs_finish(context);
+}
+
+static const uint32_t msfs_commands[19] = {
+  VITAMIPS_MSFS_OPEN, VITAMIPS_MSFS_CLOSE, VITAMIPS_MSFS_READ,
+  VITAMIPS_MSFS_WRITE, VITAMIPS_MSFS_LSEEK, VITAMIPS_MSFS_MKDIR,
+  VITAMIPS_MSFS_RMDIR, VITAMIPS_MSFS_RENAME, VITAMIPS_MSFS_REMOVE,
+  VITAMIPS_MSFS_GETSTAT, VITAMIPS_MSFS_DOPEN, VITAMIPS_MSFS_DCLOSE,
+  VITAMIPS_MSFS_DREAD, VITAMIPS_MSFS_CHSTAT, VITAMIPS_MSFS_CHDIR,
+  VITAMIPS_MSFS_DEVCTL, VITAMIPS_MSFS_IOCTL, VITAMIPS_MSFS_INIT,
+  VITAMIPS_MSFS_EXIT
+};
+
+static VitaMipsServiceOps msfs_ops = {
+  .name = "msfs",
+  .mode = VITAMIPS_MSFS_MODE,
+  .channel = VITAMIPS_MSFS_CHANNEL,
+  .commands = msfs_commands,
+  .command_count = 19u,
+  .handle = vitamips_arm_msfs_handle,
+  .context = &msfs.service,
+  .start = msfs_start,
+  .stop = msfs_stop,
+};
 
 /* The frozen legacy map, advertised so MIPS negotiation matches the
-   pre-contract runner even for services this composition does not route. */
+   pre-contract runner. Bundles stay descriptor-less; these entries only
+   feed the control plane. */
 static const VitaMipsServiceDescriptor legacy_descriptors[] = {
   { VITAMIPS_SERVICE_MSFS, VITAMIPS_ABI_VERSION(1, 0), 0,
     VITAMIPS_MSFS_INIT, 0, 0, VITAMIPS_TRANSPORT_RPC,
@@ -267,18 +252,14 @@ static int register_bundles(void)
     result = vitamips_host_add_service(&host, &display_ops);
   if (result >= 0)
     result = vitamips_host_add_service(&host, &echo_ops);
-#ifdef VITAMIPS_GE_SAMPLE
   if (result >= 0)
     result = vitamips_host_add_service(&host, &ge_ops);
-#endif
-#ifdef VITAMIPS_AUDIO_SAMPLE
   if (result >= 0)
     result = vitamips_host_add_service(&host, &audio_ops);
-#endif
+  if (result >= 0)
+    result = vitamips_host_add_service(&host, &msfs_ops);
   return result;
 }
-
-#endif /* VITAMIPS_MSFS_SAMPLE */
 
 int main(void)
 {
@@ -294,9 +275,7 @@ int main(void)
   config.platform.license = &_binary_res_license_rif_start;
   config.platform.license_size = (size_t)&_binary_res_license_rif_size;
   config.platform.license_name = LICENSE_NAME;
-#ifndef VITAMIPS_MSFS_SAMPLE
   config.enable_control = 1;
-#endif
   result = vitamips_host_init(&host, &config);
   if (result >= 0)
     result = register_bundles();
@@ -321,10 +300,10 @@ int main(void)
 #else
   harness_config.stop_after_us = 9000000ull;
 #endif
-#ifdef VITAMIPS_GE_SAMPLE
+  /* Capture only fires once a GE list actually completed, so non-GE
+     payloads never write the file. */
   harness_config.ge = &ge;
   harness_config.ge_capture_path = "ux0:data/VitaMips/ge-frame.ppm";
-#endif
   vitamips_harness_init(&harness, &host, &harness_config);
   while (vitamips_host_tick(&host)) {
     if (vitamips_harness_should_stop(&harness, &host))

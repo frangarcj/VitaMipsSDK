@@ -94,6 +94,9 @@ add_executable(VitaMipsRunner
   ${SDK_ROOT}/sdk/arm/vita/src/transport.c
   ${SDK_ROOT}/sdk/arm/vita/src/msfs.c
   ${SDK_ROOT}/sdk/arm/vita/src/audio.c
+  ${SDK_ROOT}/sdk/arm/vita/src/gxm/ge.c
+  ${SDK_ROOT}/sdk/arm/vita/src/gxm/ge_texture.c
+  ${SDK_ROOT}/sdk/arm/vita/src/gxm/ge_backend.c
   ${vitamips_resources})
 
 if("upstream-interrupt" IN_LIST VITAMIPS_FEATURE_LIST)
@@ -112,25 +115,9 @@ if(VITAMIPS_GE_FORMAT_PROBE STREQUAL "1")
   target_compile_definitions(VitaMipsRunner PRIVATE
     VITAMIPS_GE_FORMAT_PROBE=1)
 endif()
-if("msfs" IN_LIST VITAMIPS_FEATURE_LIST)
+if(VITAMIPS_MSFS_TRUSTED STREQUAL "1")
   target_compile_definitions(VitaMipsRunner PRIVATE
-    VITAMIPS_MSFS_SAMPLE=1)
-  if(VITAMIPS_MSFS_TRUSTED STREQUAL "1")
-    target_compile_definitions(VitaMipsRunner PRIVATE
-      VITAMIPS_MSFS_TRUSTED=1)
-  endif()
-endif()
-if("audio" IN_LIST VITAMIPS_FEATURE_LIST)
-  target_compile_definitions(VitaMipsRunner PRIVATE
-    VITAMIPS_AUDIO_SAMPLE=1)
-endif()
-if("ge" IN_LIST VITAMIPS_FEATURE_LIST)
-  target_compile_definitions(VitaMipsRunner PRIVATE
-    VITAMIPS_GE_SAMPLE=1)
-  target_sources(VitaMipsRunner PRIVATE
-    ${SDK_ROOT}/sdk/arm/vita/src/gxm/ge.c
-    ${SDK_ROOT}/sdk/arm/vita/src/gxm/ge_texture.c
-    ${SDK_ROOT}/sdk/arm/vita/src/gxm/ge_backend.c)
+    VITAMIPS_MSFS_TRUSTED=1)
 endif()
 
 target_link_libraries(VitaMipsRunner
@@ -142,17 +129,13 @@ target_link_libraries(VitaMipsRunner
   SceDisplay_stub
   SceRtc_stub
   SceAudio_stub
+  vitashark
+  SceShaccCgExt
+  taihen_stub
+  SceShaccCg_stub
+  SceKernelModulemgr_stub
+  SceLibKernel_stub
   m)
-
-if("ge" IN_LIST VITAMIPS_FEATURE_LIST)
-  target_link_libraries(VitaMipsRunner
-    vitashark
-    SceShaccCgExt
-    taihen_stub
-    SceShaccCg_stub
-    SceKernelModulemgr_stub
-    SceLibKernel_stub)
-endif()
 
 vita_create_self(eboot.bin VitaMipsRunner UNSAFE)
 vita_create_vpk(VitaMips.vpk ${VITA_TITLEID} eboot.bin

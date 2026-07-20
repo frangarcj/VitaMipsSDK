@@ -5,9 +5,7 @@
 
 #include <stdlib.h>
 #include <string.h>
-#ifdef VITAMIPS_GE_SAMPLE
 #include <vitashark.h>
-#endif
 
 #ifdef VITAMIPS_GE_FORMAT_PROBE
 extern int sceClibPrintf(const char *format, ...);
@@ -341,13 +339,10 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
 
 void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
   void *base;
-#ifdef VITAMIPS_GE_SAMPLE
   uint32_t index;
-#endif
   if (!gxm || !gxm->initialized)
     return;
   sceGxmFinish(gxm->context);
-#ifdef VITAMIPS_GE_SAMPLE
   for (index = 0u; index < VITAMIPS_GXM_GE_BLEND_CACHE_ENTRIES; index++)
     if (gxm->ge_blend_cache[index].valid)
       sceGxmShaderPatcherReleaseFragmentProgram(
@@ -411,7 +406,6 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
     sceGxmShaderPatcherUnregisterProgram(gxm->patcher, gxm->ge_vertex_id);
   if (gxm->ge_vertex_3d_gxp)
     sceGxmShaderPatcherUnregisterProgram(gxm->patcher, gxm->ge_vertex_3d_id);
-#endif
   sceGxmShaderPatcherReleaseFragmentProgram(gxm->patcher, gxm->fragment_program);
   sceGxmShaderPatcherReleaseVertexProgram(gxm->patcher, gxm->vertex_program);
   sceGxmShaderPatcherUnregisterProgram(gxm->patcher, gxm->fragment_id);
@@ -455,7 +449,6 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
   mapped_free(gxm->vertex_ring_uid);
   mapped_free(gxm->vdm_uid);
   free(gxm->context_host);
-#ifdef VITAMIPS_GE_SAMPLE
   free(gxm->ge_fragment_gxp);
   free(gxm->ge_alpha_fragment_gxp);
   free(gxm->ge_vertex_gxp);
@@ -466,7 +459,6 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
   free(gxm->ge_texture_alpha_fragment_gxp);
   if (gxm->shark_initialized)
     shark_end();
-#endif
   if (gxm->shared_cdram_mapped)
     sceGxmUnmapMemory(gxm->shared_cdram);
   sceGxmTerminate();

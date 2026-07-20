@@ -202,7 +202,6 @@ int vitamips_host_start(VitaMipsHost *host)
     return result;
   }
   host->gxm_created = 1;
-#ifdef VITAMIPS_GE_SAMPLE
 #ifdef VITAMIPS_GE_ZERO_COPY
   result = vitamips_vita_gxm_map_shared_cdram(
       host->gxm, host->platform.cdram.cached_cdram, VITAMIPS_CDRAM_SIZE);
@@ -223,7 +222,6 @@ int vitamips_host_start(VitaMipsHost *host)
     return result;
   }
   sceClibPrintf("[VitaMips] GE dynamic Cg shader ready\n");
-#endif
   host_reset_arm_metrics(host->platform.shared);
   host->kermit_trace = (volatile VitaMipsKermitTrace *)
       vitamips_vita_map_mips_uncached(&host->platform,

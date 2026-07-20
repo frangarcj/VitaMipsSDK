@@ -7,10 +7,10 @@ ABI or the MIPS side until explicitly stated.
 
 ## Motivation
 
-The current `runner/vita/main.c` mixes four concerns in one translation unit:
-manual field-by-field service wiring, per-sample configuration through
-compile-time `#ifdef`s (`VITAMIPS_MSFS_SAMPLE`, `VITAMIPS_GE_SAMPLE`,
-`VITAMIPS_AUDIO_SAMPLE`, ...), the application loop (clock, input, vblank,
+The original `runner/vita/main.c` mixed four concerns in one translation
+unit: manual field-by-field service wiring, per-sample configuration through
+compile-time service-selection defines (removed in step 5), the
+application loop (clock, input, vblank,
 blit pacing, log drain, GE capture) and teardown, with the error-path cleanup
 cascade duplicated by hand. A large application — the canonical target is a
 PSX arcade emulator with custom services — needs every service at once, its
@@ -126,7 +126,12 @@ always; handlers reject cleanly when the service was not activated.
    debug exit, GE capture, evidence dump); `runner/vita/main.c` is bundle
    selection plus the loop. Steps 1-4 landed 2026-07-20; hardware
    revalidation pending.
-5. [ ] Runtime activation; sample `#ifdef`s die; single runner binary.
+5. [x] Runtime activation; sample `#ifdef`s die; single runner binary. All
+   standard services now compile and register in every build and the payload
+   activates what it uses through control-plane negotiation; only the MSFS
+   trusted policy and the GE zero-copy/format-probe diagnostics remain as
+   service knobs (plus the suspend-timeout and upstream-interrupt bench
+   defines). Hardware revalidation pending.
 6. [x] Sample manifests; data-driven `build.sh`. Each sample declares its
    dist name, source, libraries, features, extra codegen checks and hardware
    assertion in `samples/<sample>/sample.mk`, and `build.sh`, `deploy.sh`,

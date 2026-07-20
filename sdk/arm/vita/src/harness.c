@@ -79,7 +79,6 @@ void vitamips_harness_report(const VitaMipsHarness *harness,
                   shared->exception_cause, shared->exception_epc,
                   shared->exception_bad_vaddr, shared->exception_status);
   }
-#ifdef VITAMIPS_GE_SAMPLE
   if (harness->config.ge) {
     sceClibPrintf("[VitaMips] GE service: result=%d words=%u consumed=%u "
                   "primitives=%u stage=%s\n",
@@ -93,7 +92,6 @@ void vitamips_harness_report(const VitaMipsHarness *harness,
                   vitamips_vita_gxm_ge_texture_cache_misses(host->gxm),
                   vitamips_vita_gxm_ge_texture_cache_resets(host->gxm));
   }
-#endif
   if (kermit_trace && kermit_trace->magic == VITAMIPS_KERMIT_TRACE_MAGIC) {
     sceClibPrintf("[VitaMips] Kermit trace: seq=%u phase=%u "
                   "slot=%08x/%08x bit=%08x bus=%08x/%08x/%08x "
