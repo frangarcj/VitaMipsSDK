@@ -1,6 +1,6 @@
 # Plan vivo de VitaMips SDK
 
-Estado: hoja de ruta activa, revisada el 2026-07-20. Marcar aquí cada tarea al
+Estado: hoja de ruta activa, revisada el 2026-07-23. Marcar aquí cada tarea al
 completarla y registrar la evidencia (test offline, build o prueba en Vita). La
 visión de arquitectura está en `future-framework.md`; los límites del entorno
 están en `baremetal-boundary.md`.
@@ -652,8 +652,23 @@ Base ME antes de exponer servicios nuevos:
 - [x] Sample `42-host-contract`: main ARM propio de la aplicación sobre
       `libvitamips_host`, servicio custom `sample.counter` negociado
       dinámicamente y payload MIPS que lo verifica junto a echo.
+- [x] Superficie única de servicios (paso 5): GE/audio/MSFS/control siempre
+      compilados y registrados; el payload activa por negociación. Solo
+      quedan como knobs la política MSFS trusted, los diagnósticos GE y los
+      dos defines de banco (timeout suspend, interrupt upstream).
+- [x] Payload desde fichero (paso 7): runner opt-in con
+      `VITAMIPS_PAYLOAD_FROM_FILE=1` que carga
+      `ux0:data/VitaMips/payload.bin` (fichero presente pero inválido falla
+      ruidosamente); `PAYLOAD_ONLY=1 ./deploy.sh` sube solo el payload
+      cifrado y relanza.
 - [ ] Validar `42-host-contract` en Vita: `adds=8/8 stat=1 echo=1 reject=1`
       y PASS por el ring de log.
+- [ ] Revalidar en Vita la serie `d91184e..c96383d` (bisect si algo
+      regresa): mínimo 09-kermit-basic, 08-msfs, 11-wavegen,
+      15-gu-triangle, 40-suspend-resume y el flujo `PAYLOAD_ONLY`. Los
+      commits con cambio de comportamiento hardware son `40b9b98` (runner
+      sobre host) y `158ccfe` (workers 3/5/15 + init GE en todos los
+      builds).
 
 Hecho cuando: un tercero puede añadir un servicio sin modificar el núcleo del
 runtime ni conocer los registros Kermit.
