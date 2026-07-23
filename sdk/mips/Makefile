@@ -10,7 +10,7 @@ OBJS := $(BUILD_DIR)/runtime.o $(BUILD_DIR)/interrupt.o \
         $(BUILD_DIR)/crt0.o $(BUILD_DIR)/libcglue.o $(BUILD_DIR)/time.o \
         $(BUILD_DIR)/timer.o $(BUILD_DIR)/mmu.o $(BUILD_DIR)/cdram.o \
         $(BUILD_DIR)/module.o \
-        $(BUILD_DIR)/msfs.o \
+        $(BUILD_DIR)/msfs.o $(BUILD_DIR)/posix_dirent.o \
         $(BUILD_DIR)/service.o $(BUILD_DIR)/common_power_protocol.o \
         $(BUILD_DIR)/lifecycle.o \
         $(BUILD_DIR)/common_lifecycle.o
@@ -29,6 +29,7 @@ PSPCOMPAT_OBJS := $(BUILD_DIR)/pspcompat_debug.o \
 PSPCOMPAT_OBJS += $(BUILD_DIR)/pspcompat_audio.o
 PSPCOMPAT_OBJS += $(BUILD_DIR)/pspcompat_audiolib.o
 PSPCOMPAT_OBJS += $(BUILD_DIR)/pspcompat_power.o
+PSPCOMPAT_OBJS += $(BUILD_DIR)/pspcompat_rtc.o
 
 MIPS_CC ?= psp-gcc
 MIPS_AR ?= psp-ar
@@ -199,6 +200,17 @@ $(BUILD_DIR)/pspcompat_audiolib.o: src/pspcompat_audiolib.c
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/pspcompat_power.o: src/pspcompat_power.c
+	@mkdir -p $(BUILD_DIR)
+	$(MIPS_CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/pspcompat_rtc.o: src/pspcompat_rtc.c \
+                              include/vitamips/mips/time.h
+	@mkdir -p $(BUILD_DIR)
+	$(MIPS_CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/posix_dirent.o: src/posix_dirent.c \
+                             include/vitamips/mips/msfs.h \
+                             $(COMMON_INCLUDE)/vitamips/msfs.h
 	@mkdir -p $(BUILD_DIR)
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
 

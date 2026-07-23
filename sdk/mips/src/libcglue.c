@@ -21,9 +21,16 @@ struct __lock {
 };
 
 /* Objects referenced by Newlib's stdio and malloc implementations. VitaMips
-   is single-threaded for now, therefore the retargetable operations are no-op. */
+   threading is cooperative, therefore the retargetable operations are no-op. */
 struct __lock __lock___sfp_recursive_mutex;
 struct __lock __lock___malloc_recursive_mutex;
+struct __lock __lock___sinit_recursive_mutex;
+struct __lock __lock___atexit_recursive_mutex;
+struct __lock __lock___at_quick_exit_mutex;
+struct __lock __lock___env_recursive_mutex;
+struct __lock __lock___tz_mutex;
+struct __lock __lock___dd_hash_mutex;
+struct __lock __lock___arc4random_mutex;
 
 static int msfs_failure(int64_t result)
 {
@@ -182,6 +189,114 @@ int _stat(const char *path, struct stat *st)
   copy_msfs_stat(st, &wire);
   return 0;
 }
+/* Working-directory tracking. Relative components are resolved here so
+   getcwd() stays truthful; MSFS always receives the absolute result, keeping
+   the ARM-side cwd in lockstep. Paths are "dev:" or "dev:/a/b". */
+#define CWD_MAX 512 /* matches the MSFS module's cwd storage */
+static char g_cwd[CWD_MAX] = "ms0:";
+
+static int cwd_resolve(const char *path, char *output, size_t size)
+{
+  char scratch[CWD_MAX * 2];
+  const char *device_end = strchr(path, ':');
+  char *component;
+  size_t used;
+
+  if (device_end != NULL) {
+    /* Device-qualified: take the path as the new base. */
+    if (strlen(path) >= sizeof(scratch))
+      return -1;
+    strcpy(scratch, path);
+  } else {
+    const char *base_end = strchr(g_cwd, ':');
+    size_t base_length = base_end != NULL ?
+        (size_t)(base_end - g_cwd) + 1u : strlen(g_cwd);
+    if (path[0] == '/') {
+      /* Device-relative absolute: keep only the device prefix. */
+      if (base_length + strlen(path) >= sizeof(scratch))
+        return -1;
+      memcpy(scratch, g_cwd, base_length);
+      strcpy(scratch + base_length, path);
+    } else {
+      if (strlen(g_cwd) + 1u + strlen(path) >= sizeof(scratch))
+        return -1;
+      strcpy(scratch, g_cwd);
+      strcat(scratch, "/");
+      strcat(scratch, path);
+    }
+  }
+
+  device_end = strchr(scratch, ':');
+  if (device_end == NULL)
+    return -1;
+  used = (size_t)(device_end - scratch) + 1u;
+  if (used >= size)
+    return -1;
+  memcpy(output, scratch, used);
+  output[used] = '\0';
+
+  component = (char *)device_end + 1;
+  while (*component != '\0') {
+    char *next;
+    size_t length;
+    while (*component == '/')
+      component++;
+    if (*component == '\0')
+      break;
+    next = strchr(component, '/');
+    length = next != NULL ? (size_t)(next - component) : strlen(component);
+    if (length == 1 && component[0] == '.') {
+      /* stay */
+    } else if (length == 2 && component[0] == '.' && component[1] == '.') {
+      char *slash = strrchr(output, '/');
+      if (slash != NULL)
+        *slash = '\0';
+    } else {
+      if (used + 1u + length >= size)
+        return -1;
+      strcat(output, "/");
+      strncat(output, component, length);
+    }
+    used = strlen(output);
+    component += length;
+  }
+  return 0;
+}
+
+int chdir(const char *path)
+{
+  char resolved[CWD_MAX];
+  int result;
+
+  if (path == NULL || path[0] == '\0') {
+    errno = EINVAL;
+    return -1;
+  }
+  if (cwd_resolve(path, resolved, sizeof(resolved)) != 0) {
+    errno = ENAMETOOLONG;
+    return -1;
+  }
+  result = vitamips_msfs_chdir(resolved);
+  if (result < 0)
+    return msfs_failure(result);
+  strcpy(g_cwd, resolved);
+  return 0;
+}
+
+char *getcwd(char *buffer, size_t size)
+{
+  if (buffer == NULL || size == 0) {
+    errno = EINVAL;
+    return NULL;
+  }
+  if (strlen(g_cwd) >= size) {
+    errno = ERANGE;
+    return NULL;
+  }
+  strcpy(buffer, g_cwd);
+  return buffer;
+}
+
 int _isatty(int fd) { return fd == 1 || fd == 2; }
 int _getpid(void) { return 1; }
 int _kill(int pid, int signal)

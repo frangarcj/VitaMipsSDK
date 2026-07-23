@@ -985,6 +985,35 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
 - [ ] Medir pipeline N/N-1.
 - [ ] Arrancar un target ZN-1 mínimo.
 
+## Fase 9b — Port de gpSP como carga real intermedia
+
+El port de gpSP (`../gpsp`, rama `vitamips`) compila y enlaza contra el SDK
+sin stubs PSP: dynarec MIPS incluido, GU/GE por `-lpspgu` sobre nuestro
+`sceGe*`, y SDL 1.2 reducido a shim sobre ThreadMan cooperativo + `sceAudio`.
+Huecos del SDK que destapó y ya se cerraron:
+
+- [x] `sceRtcGetCurrentTick`/`sceRtcGetTickResolution` sobre el reloj
+      monotónico (`pspcompat_rtc.c`).
+- [x] `opendir`/`readdir`/`closedir` propios sobre MSFS (`posix_dirent.c`);
+      evita los objetos POSIX de Newlib y sus dependencias
+      `getdents`/`_fcntl`/`__lock___dd_hash_mutex`.
+- [x] `chdir`/`getcwd` con normalización de `..` en `libcglue.c`; MSFS recibe
+      siempre rutas absolutas y ambos cwd quedan sincronizados.
+- [x] Juego completo de objetos `__lock___*` de Newlib.
+
+Pendiente para ejecutarlo:
+
+- [ ] Ampliar la ventana de memoria del payload: la imagen de gpSP ocupa
+      ~6.5 MiB (BSS con caches de traducción) y el gamepak quiere hasta
+      16-24 MiB de heap; `0x88600000..0x88800000` (2 MiB de CDRAM) no basta.
+      Requiere decidir cómo exponer la RAM PSP de compat al linker script.
+- [ ] Sub-interrupción VBLANK real (`sceKernelRegisterSubIntrHandler`); hoy el
+      port la simula con un hilo cooperativo sobre
+      `sceDisplayWaitVblankStart`.
+- [ ] Validar en hardware el shim SDL de audio (hilo + mutex/cond
+      cooperativos) bajo carga del dynarec.
+- [ ] Empaquetar `gpsp.bin` con pcbctool/runner (hoy sólo ELF/bin sueltos).
+
 ## Validación continua
 
 Estas casillas son gates que se repiten en cada cambio, no trabajo pendiente
