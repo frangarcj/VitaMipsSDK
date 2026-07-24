@@ -1,6 +1,6 @@
 SDK_ROOT := $(abspath .)
 
-.PHONY: all mips test hello-libc libc-heap timer-probe mmu-probe ku1-fault-probe memory-alias-probe cdram-region-lifecycle pspsdk-template controller display-vblank vita-native-display msfs kermit-basic upstream-interrupt gu-triangle gum-indexed gum-perspective gu-primitives gum-screen-primitives gu-composite-layout gu-texture gu-texture-formats gu-lena gu-texture-extended gu-texture-swizzle gu-texture-mipmap gum-texture-3d gu-call-list gu-signal-stream ge-queue gu-blend-fix service-echo suspend-resume allegrex-clock \
+.PHONY: all mips test hello-libc libc-heap timer-probe mmu-probe ku1-fault-probe memory-alias-probe user-ram-probe cdram-region-lifecycle pspsdk-template controller display-vblank vita-native-display msfs kermit-basic upstream-interrupt gu-triangle gum-indexed gum-perspective gu-primitives gum-screen-primitives gu-composite-layout gu-texture gu-texture-formats gu-lena gu-texture-extended gu-texture-swizzle gu-texture-mipmap gum-texture-3d gu-call-list gu-signal-stream ge-queue gu-blend-fix service-echo suspend-resume allegrex-clock \
         regression-mips clean
 
 all: test mips
@@ -28,6 +28,9 @@ ku1-fault-probe: mips
 
 memory-alias-probe: mips
 	$(MAKE) -C runner/mips clean all SAMPLE=27-memory-alias-probe
+
+user-ram-probe: mips
+	$(MAKE) -C runner/mips clean all SAMPLE=43-user-ram-probe
 
 cdram-region-lifecycle: mips
 	$(MAKE) -C runner/mips clean all SAMPLE=28-cdram-region-lifecycle

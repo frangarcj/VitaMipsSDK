@@ -143,3 +143,42 @@ vitamips_guarded_load_fault:
   jr $ra
   addiu $v0, $zero, -1
   .end vitamips_guarded_load_u32
+
+  # Guarded single store and guarded call used by the user-RAM range probe.
+  # Same dispatcher contract as the guarded load: on any exception while the
+  # probe guard is active, execution resumes at the exported fault label with
+  # the caller's frame intact.
+  .global vitamips_guarded_store_u32
+  .global vitamips_guarded_store_fault
+  .ent vitamips_guarded_store_u32
+vitamips_guarded_store_u32:
+  sw $a1, 0($a0)
+  nop
+  jr $ra
+  move $v0, $zero
+vitamips_guarded_store_fault:
+  jr $ra
+  addiu $v0, $zero, -1
+  .end vitamips_guarded_store_u32
+
+  .global vitamips_guarded_call_u32
+  .global vitamips_guarded_call_fault
+  .ent vitamips_guarded_call_u32
+vitamips_guarded_call_u32:
+  addiu $sp, $sp, -16
+  sw $ra, 0($sp)
+  sw $a1, 4($sp)
+  jalr $a0
+  nop
+  lw $a1, 4($sp)
+  sw $v0, 0($a1)
+  lw $ra, 0($sp)
+  addiu $sp, $sp, 16
+  jr $ra
+  move $v0, $zero
+vitamips_guarded_call_fault:
+  lw $ra, 0($sp)
+  addiu $sp, $sp, 16
+  jr $ra
+  addiu $v0, $zero, -1
+  .end vitamips_guarded_call_u32

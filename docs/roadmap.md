@@ -1003,10 +1003,23 @@ Huecos del SDK que destapó y ya se cerraron:
 
 Pendiente para ejecutarlo:
 
-- [ ] Ampliar la ventana de memoria del payload: la imagen de gpSP ocupa
-      ~6.5 MiB (BSS con caches de traducción) y el gamepak quiere hasta
-      16-24 MiB de heap; `0x88600000..0x88800000` (2 MiB de CDRAM) no basta.
-      Requiere decidir cómo exponer la RAM PSP de compat al linker script.
+- [x] Medir la RAM más allá de la ventana compartida. Evidencia en Vita
+      (sample `43-user-ram-probe`, 2026-07-24): `0x08800000..0x0c000000`
+      responde entera — 56 MiB contiguos con lectura, escritura, coherencia
+      del alias cacheado K0 y ejecución de código copiado (stub devolvió
+      `0x600d`), sin tocar los registros de protección `0xbc000000` (solo
+      cubren los primeros 8 MiB). Coincide con el comentario del PoC: 
+      sceCompat respalda 64 MiB aunque el contrato use 8. AVISO grabado en
+      el probe: pinchar más allá de `0x0c000000` no genera excepción sino
+      que cuelga el bus del Allegrex y SceCompat queda inutilizable hasta
+      reiniciar la consola; ningún probe debe cruzar ese límite.
+- [ ] Partir el layout del linker: carga (`.text/.data`) en la ventana CDRAM
+      copiada por ARM y `.bss` + heap en `0x88800000..0x8c000000`; subir
+      `VITAMIPS_PAYLOAD_LIMIT` (1 MiB) para el binario de 1.4 MiB de gpSP.
+- [ ] Los buffers que el GE lee (textura de pantalla, listas) deben seguir
+      en CDRAM: el contrato RPC valida rangos solo dentro de la ventana de
+      8 MiB. Puerto: usar `vitamips_cdram_user_region_acquire()` o una
+      sección `.cdram` dedicada.
 - [ ] Sub-interrupción VBLANK real (`sceKernelRegisterSubIntrHandler`); hoy el
       port la simula con un hilo cooperativo sobre
       `sceDisplayWaitVblankStart`.

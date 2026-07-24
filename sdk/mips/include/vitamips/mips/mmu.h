@@ -49,6 +49,34 @@ int vitamips_mmu_snapshot(VitaMipsCp0Snapshot *cp0);
 int vitamips_memory_probe_user_aliases(uint32_t physical_address,
                                        VitaMipsMemoryAliasProbe *probe);
 
+typedef struct VitaMipsUserRamProbe {
+  uint32_t physical_address;
+  uint32_t read_ok;
+  uint32_t write_ok;
+  uint32_t k0_ok;
+  uint32_t exec_ok;
+  uint32_t initial_value;
+  uint32_t readback_value;
+  uint32_t k0_value;
+  uint32_t exec_value;
+  uint32_t fault_cause;
+  uint32_t fault_epc;
+  uint32_t fault_bad_vaddr;
+  uint32_t fault_status;
+} VitaMipsUserRamProbe;
+
+/*
+ * Range diagnostic for RAM beyond the 8 MiB shared CDRAM window (PSP user
+ * RAM at physical 0x08800000+). Unlike the alias probe it touches no
+ * protection register (the 0xbc000000 nibbles only cover the first 8 MiB)
+ * and its exception path performs no rollback writes, so probing a hole
+ * cannot double-fault. All accesses go through guarded load/store/call and
+ * the probed words are restored on success. exec_test additionally copies a
+ * three-word stub and jumps to it through the cached K0 alias.
+ */
+int vitamips_memory_probe_user_ram(uint32_t physical_address, int exec_test,
+                                   VitaMipsUserRamProbe *probe);
+
 #ifdef __cplusplus
 }
 #endif
