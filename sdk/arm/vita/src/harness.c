@@ -26,12 +26,24 @@ static void harness_capture_frame(VitaMipsHarness *harness, VitaMipsHost *host)
      pending): a capture between spans would miss the draws of the later
      spans, and the multi-second ux0 write blocks the dispatcher, timing
      out any Kermit request the MIPS issues meanwhile. */
-  if (harness->frame_capture_attempted || !ge || !harness->config.ge_capture_path)
+  if (!ge || !harness->config.ge_capture_path)
     return;
-  if (ge->last_primitive_count < 2u ||
-      ge->last_result != VITAMIPS_GE_DECODE_OK || ge->contexts[0].active)
+  if (harness->config.recapture_interval_us == 0) {
+    if (harness->frame_capture_attempted)
+      return;
+  } else if (vitamips_host_now(host) < harness->next_capture_at) {
+    return;
+  }
+  /* The GE-state gating only guards the one-shot sample capture; recapture
+     mode also wants frames produced by the direct LCDC blit path, which
+     involves no GE list at all. */
+  if (harness->config.recapture_interval_us == 0 &&
+      (ge->last_primitive_count < 2u ||
+       ge->last_result != VITAMIPS_GE_DECODE_OK || ge->contexts[0].active))
     return;
   harness->frame_capture_attempted = 1;
+  harness->next_capture_at = vitamips_host_now(host) +
+                             harness->config.recapture_interval_us;
   sceIoMkdir("ux0:data/VitaMips", 0777);
   result = vitamips_vita_gxm_capture_ppm(host->gxm,
                                          harness->config.ge_capture_path);

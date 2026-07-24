@@ -10,6 +10,10 @@
 #define VITAMIPS_GE_MAX_LIST_WORDS   0x20000u
 #define VITAMIPS_GE_LIST_ARENA_ADDR  0x08040000u
 #define VITAMIPS_GE_LIST_ARENA_SIZE  0x00080000u
+/* Emulated PSP eDRAM (2 MiB): CPU-drawable CDRAM between the debug
+   framebuffer (0x08200000+0x88000) and the payload window (0x08600000). */
+#define VITAMIPS_GE_EDRAM_PSP_ADDR   0x08300000u
+#define VITAMIPS_GE_EDRAM_SIZE       0x00200000u
 
 /* The GE core has exactly two return-address registers (RADR1/RADR2 at
    0xBD400110/0xBD400114); deeper nesting requires the driver's software

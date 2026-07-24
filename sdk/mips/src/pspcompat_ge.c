@@ -420,7 +420,12 @@ int sceGeEdramSetSize(int size)
 {
   return size == 0x00200000 ? 0 : VITAMIPS_GE_ERROR_ARGUMENT;
 }
-void *sceGeEdramGetAddr(void) { return (void *)VITAMIPS_CDRAM_PSP_BASE; }
+/* Emulated eDRAM must be CPU-drawable, ARM-readable memory: PSP apps write
+   pixels through this pointer and libpspgu publishes display buffers
+   relative to it. CDRAM base is the shared Kermit page - pointing eDRAM
+   there sent sceGuDispBuffer's framebuffer into transport state. The 2 MiB
+   at 0x08300000 sit between the debug framebuffer and the payload window. */
+void *sceGeEdramGetAddr(void) { return (void *)VITAMIPS_GE_EDRAM_PSP_ADDR; }
 
 int sceGeListEnQueue(const void *list, void *stall, int cbid,
                      PspGeListArgs *arg)

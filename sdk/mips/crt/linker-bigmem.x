@@ -53,6 +53,10 @@ SECTIONS
     __bss_start = .;
     *libvitamips_mips.a:(.bss .bss.* .sbss .sbss.* COMMON .scommon)
     *libvitamips_pspcompat.a:(.bss .bss.* .sbss .sbss.* COMMON .scommon)
+    /* libpspgu builds GE lists in its own statics (init list, contexts);
+       the GE path requires list storage inside the CDRAM window. */
+    *libpspgu.a:(.bss .bss.* .sbss .sbss.* COMMON .scommon)
+    *libpspgum.a:(.bss .bss.* .sbss .sbss.* COMMON .scommon)
     . = ALIGN(16);
     __bss_end = .;
   }

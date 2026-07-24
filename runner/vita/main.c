@@ -314,6 +314,10 @@ int main(void)
      payloads never write the file. */
   harness_config.ge = &ge;
   harness_config.ge_capture_path = "ux0:data/VitaMips/ge-frame.ppm";
+#ifdef VITAMIPS_PAYLOAD_FROM_FILE
+  /* Bring-up aid: keep the on-disk frame close to what the panel shows. */
+  harness_config.recapture_interval_us = 5000000ull;
+#endif
   vitamips_harness_init(&harness, &host, &harness_config);
 #ifdef VITAMIPS_PAYLOAD_FROM_FILE
   {
@@ -327,6 +331,7 @@ int main(void)
       now = vitamips_host_now(&host);
       if (now >= next_heartbeat) {
         volatile VitaMipsShared *shared = host.platform.shared;
+        VitaMipsDisplayConfig display_config;
         if (shared)
           sceClibPrintf("[VitaMips] hb: stage=%d exc=%u cause=%08x "
                         "epc=%08x bad=%08x log=%u/%u dropped=%u\n",
@@ -338,6 +343,22 @@ int main(void)
                         (unsigned)shared->log.head,
                         (unsigned)shared->log.tail,
                         (unsigned)shared->log.dropped);
+        if (vitamips_display_read(host.psp_display, &display_config)) {
+          const uint16_t *pixels = vitamips_vita_map_mips(
+              &host.platform, display_config.framebuffer, 64);
+          sceClibPrintf("[VitaMips] hb display: fb=%08x %ux%u bw=%u fmt=%u "
+                        "px=%04x %04x %04x\n",
+                        (unsigned)display_config.framebuffer,
+                        (unsigned)display_config.width,
+                        (unsigned)display_config.height,
+                        (unsigned)display_config.buffer_width,
+                        (unsigned)display_config.pixel_format,
+                        pixels ? pixels[0] : 0xdead,
+                        pixels ? pixels[1] : 0xdead,
+                        pixels ? pixels[2] : 0xdead);
+        } else {
+          sceClibPrintf("[VitaMips] hb display: no valid config\n");
+        }
         next_heartbeat = now + 3000000ull;
       }
     }
