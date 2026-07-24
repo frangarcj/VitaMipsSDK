@@ -67,8 +67,8 @@ make -C "$ROOT/runner/mips" all SAMPLE="$SAMPLE" \
   MSFS_TRUSTED="$MSFS_TRUSTED"
 PAYLOAD="$ROOT/runner/mips/payload.bin"
 PAYLOAD_SIZE=$(wc -c < "$PAYLOAD" | tr -d ' ')
-if [ "$PAYLOAD_SIZE" -gt 1048576 ]; then
-  echo "MIPS payload is $PAYLOAD_SIZE bytes; PCBC limit is 1 MiB" >&2
+if [ "$PAYLOAD_SIZE" -gt 1966080 ]; then
+  echo "MIPS payload is $PAYLOAD_SIZE bytes; window limit is 0x1e0000" >&2
   exit 1
 fi
 "$ROOT/tools/pcbctool/pcbctool" -e "$PAYLOAD"

@@ -9,7 +9,9 @@
 
 /* Hard cap enforced by platform start; the PCBC container and the CDRAM
    payload window are both 1 MiB. */
-#define VITAMIPS_PAYLOAD_LIMIT 0x100000u
+/* Payload window: CDRAM 0x08600000..0x087e0000 (the 128 KiB above is the
+   MIPS stack). Raised from 1 MiB for the gpSP image. */
+#define VITAMIPS_PAYLOAD_LIMIT 0x1e0000u
 
 typedef struct VitaMipsVitaPlatformConfig {
   const void *payload;

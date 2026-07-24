@@ -47,6 +47,10 @@ SECTIONS
     . = ALIGN(16);
     __bss_end = .;
   }
+  /* Empty second zero-fill range; linker-bigmem.x points these at the
+     user-RAM application .bss instead. */
+  __bss2_start = __bss_end;
+  __bss2_end = __bss_end;
   __heap_start = __bss_end;
   __heap_end = 0x887e0000;
   __stack_top = 0x88800000;

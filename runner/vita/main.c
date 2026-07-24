@@ -300,9 +300,13 @@ int main(void)
   sceClibPrintf("[VitaMips] upstream sceCompatInterrupt(1): %d\n", result);
 #endif
   memset(&harness_config, 0, sizeof(harness_config));
-#ifdef VITAMIPS_SUSPEND_SAMPLE
+#if defined(VITAMIPS_SUSPEND_SAMPLE)
   /* Long enough for a person to press the power button and wake again. */
   harness_config.stop_after_us = 120000000ull;
+#elif defined(VITAMIPS_PAYLOAD_FROM_FILE)
+  /* Interactive development runner: the application owns its lifetime; the
+     PS-button/lifecycle path remains the way out. */
+  harness_config.stop_after_us = 0;
 #else
   harness_config.stop_after_us = 9000000ull;
 #endif

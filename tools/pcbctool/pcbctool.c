@@ -6,7 +6,10 @@
 #define ALIGN(x, align) (((x) + ((align) - 1)) & ~((align) - 1))
 #define MAX(a, b) (((a) > (b)) ? (a) : (b))
 
-#define MAX_PCBC_SIZE 0x100000
+/* Matches VITAMIPS_PAYLOAD_LIMIT (CDRAM window 0x600000..0x7e0000). KIRK
+   CMD1 carries the data size in its header; 1 MiB was a tool buffer choice,
+   not a demonstrated bootrom limit. */
+#define MAX_PCBC_SIZE 0x1e0000
 
 u8 buf[MAX_PCBC_SIZE + 0x140];
 

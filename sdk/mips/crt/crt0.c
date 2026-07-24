@@ -6,6 +6,8 @@
 
 extern uint8_t __bss_start[];
 extern uint8_t __bss_end[];
+extern uint8_t __bss2_start[];
+extern uint8_t __bss2_end[];
 typedef void (*InitFunction)(void);
 extern InitFunction __preinit_array_start[];
 extern InitFunction __preinit_array_end[];
@@ -45,6 +47,14 @@ void _vitamips_crt_start(void)
   uint8_t *cursor;
   for (cursor = __bss_start; cursor < __bss_end; cursor++)
     *cursor = 0;
+  /* Second range used by linker-bigmem.x for application .bss in user RAM;
+     empty under the default script. Word stores: this range can span tens
+     of megabytes. */
+  {
+    uint32_t *word = (uint32_t *)__bss2_start;
+    while ((uint8_t *)word < __bss2_end)
+      *word++ = 0;
+  }
 
   if (vitamips_mips_init(0) != VITAMIPS_MIPS_OK)
     for (;;) { }
