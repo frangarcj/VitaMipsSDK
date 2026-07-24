@@ -315,10 +315,39 @@ int main(void)
   harness_config.ge = &ge;
   harness_config.ge_capture_path = "ux0:data/VitaMips/ge-frame.ppm";
   vitamips_harness_init(&harness, &host, &harness_config);
+#ifdef VITAMIPS_PAYLOAD_FROM_FILE
+  {
+    /* Interactive bring-up heartbeat: surface the MIPS stage while an
+       application produces no output of its own. */
+    uint64_t next_heartbeat = 0;
+    while (vitamips_host_tick(&host)) {
+      uint64_t now;
+      if (vitamips_harness_should_stop(&harness, &host))
+        break;
+      now = vitamips_host_now(&host);
+      if (now >= next_heartbeat) {
+        volatile VitaMipsShared *shared = host.platform.shared;
+        if (shared)
+          sceClibPrintf("[VitaMips] hb: stage=%d exc=%u cause=%08x "
+                        "epc=%08x bad=%08x log=%u/%u dropped=%u\n",
+                        (int)shared->last_error,
+                        (unsigned)shared->exception_count,
+                        (unsigned)shared->exception_cause,
+                        (unsigned)shared->exception_epc,
+                        (unsigned)shared->exception_bad_vaddr,
+                        (unsigned)shared->log.head,
+                        (unsigned)shared->log.tail,
+                        (unsigned)shared->log.dropped);
+        next_heartbeat = now + 3000000ull;
+      }
+    }
+  }
+#else
   while (vitamips_host_tick(&host)) {
     if (vitamips_harness_should_stop(&harness, &host))
       break;
   }
+#endif
   vitamips_vita_platform_unlock_ps_button();
   vitamips_harness_report(&harness, &host);
   vitamips_host_shutdown(&host);
