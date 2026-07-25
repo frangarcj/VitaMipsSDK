@@ -1051,8 +1051,15 @@ CDRAM de GXM era read-only (primer write de color = GPU crash), render
 targets exigen dimensiones alineadas a 32 (480×288 + valid region 272),
 y el scanout no debe bloquear jamás en AddEntry — contador de flips
 pendientes vía callback); (2) modos de display
-960×544 para homebrew (extender validación de SetMode/SetFrameBuf +
-crecer eDRAM emulada; a 32bpp doble buffer no cabe en 2 MiB); (3)
+960×544 — **HECHO** (SDK `c5b0612`, gpsp `ea0cc50`): FBW/stride ≥960
+selecciona el modo extremo a extremo (escena GE 960×544, normalización
+2D por uniform, viewport/clips por escena; latch de modo en display —
+las republicaciones clásicas de libpspgu desde su callback FINISH no
+pueden encoger la vista). gpSP HD: GBA por GE a ×3 entero (720×480),
+evidencia vita-gpsp-sma2-hd3x.png; juego 59-60/60, vídeo 45-55 fps.
+Nota: 32bpp doble buffer sigue sin caber en 2 MiB de eDRAM; gpSP usa
+buffer único 16bpp. Futuro: modo trick estilo PPSSPP (coords PSP sobre
+superficie N× privada; el uniform uInvHalf es el gancho); (3)
 postprocesado en el quad de scanout (sharp-bilinear, corrección de
 color, rejilla LCD) — un solo punto por el que pasa todo.
 
