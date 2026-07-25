@@ -29,9 +29,10 @@ static void *map_frame_target(VitaMipsVitaGeGxm *backend,
   /* FBW of 960+ marks the Vita-extended 960x544 mode. */
   bytes = stride * (stride >= 960u ? 544u : 272u) *
           (raster->frame_format == 3u ? 4u : 2u);
+  /* GPU-write/GPU-read target: the ARM CPU never touches these bytes, so
+     no cache maintenance - a full-framebuffer invalidate per draw cost
+     ~60MB/s of cache ops at 960x544. */
   pixels = vitamips_vita_map_mips(backend->platform, address, bytes);
-  if (pixels)
-    vitamips_vita_cache_invalidate(pixels, bytes);
   return pixels;
 }
 

@@ -420,11 +420,16 @@ static void host_tick_display(VitaMipsHost *host, uint32_t vblank)
     void *pixels = vitamips_vita_map_mips(&host->platform,
                                           config.framebuffer, bytes);
     if (pixels) {
-      vitamips_vita_cache_invalidate(pixels, bytes);
+      /* No ARM cache maintenance here: the GPU samples physical memory
+         and the ARM CPU never touches these bytes. Invalidating the
+         whole framebuffer per vblank cost ~60MB/s of cache ops at
+         960x544. The CPU blit fallback is the one reader that needs
+         coherent data. */
       if (vitamips_vita_gxm_scanout_memory(
               host->gxm, pixels, config.width, config.height,
               config.buffer_width, config.pixel_format) < 0 &&
           host->now >= host->next_blit) {
+        vitamips_vita_cache_invalidate(pixels, bytes);
         vitamips_vita_gxm_blit(host->gxm, pixels, config.width,
                                config.height, config.buffer_width,
                                config.pixel_format);
