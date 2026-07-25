@@ -58,8 +58,14 @@ int vitamips_harness_should_stop(VitaMipsHarness *harness, VitaMipsHost *host)
   harness_capture_frame(harness, host);
   if (harness->stop_at && vitamips_host_now(host) >= harness->stop_at)
     return 1;
-  if (vitamips_host_buttons(host) & SCE_CTRL_START)
-    return 1;
+  {
+    /* Interactive payloads own the pad; a bare START belongs to the game.
+       The classic PSP-homebrew exit chord stops the runner. */
+    uint32_t exit_chord = SCE_CTRL_LTRIGGER | SCE_CTRL_RTRIGGER |
+                          SCE_CTRL_SELECT | SCE_CTRL_START;
+    if ((vitamips_host_buttons(host) & exit_chord) == exit_chord)
+      return 1;
+  }
   return 0;
 }
 

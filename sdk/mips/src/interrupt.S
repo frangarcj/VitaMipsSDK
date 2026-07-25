@@ -73,6 +73,15 @@ mips_interrupt_entry:
   nop
 
 mips_general_exception:
+  # Fault forensics for the C dispatcher: interrupted $ra and $sp.
+  lw $t3, 68($sp)
+  lui $t4, %hi(vitamips_exception_ra)
+  sw $t3, %lo(vitamips_exception_ra)($t4)
+  addiu $t3, $sp, 128
+  lui $t4, %hi(vitamips_exception_sp)
+  sw $t3, %lo(vitamips_exception_sp)($t4)
+  lui $t4, %hi(vitamips_exception_frame)
+  sw $sp, %lo(vitamips_exception_frame)($t4)
   move $a0, $t1
   move $a1, $t0
   mfc0 $a2, $8

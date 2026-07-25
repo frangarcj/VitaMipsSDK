@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <stdint.h>
 
 #include <vitamips/mips/runtime.h>
@@ -204,6 +205,10 @@ extern uint32_t vitamips_mmu_recover_exception(uint32_t cause, uint32_t epc,
                                                uint32_t bad_vaddr,
                                                uint32_t status);
 
+uint32_t vitamips_exception_ra;
+uint32_t vitamips_exception_sp;
+uint32_t vitamips_exception_frame;
+
 uint32_t mips_exception_dispatch(uint32_t cause, uint32_t epc,
                                  uint32_t bad_vaddr, uint32_t status)
 {
@@ -220,6 +225,43 @@ uint32_t mips_exception_dispatch(uint32_t cause, uint32_t epc,
     g_shared->last_error = (int32_t)(VITAMIPS_EXCEPTION_STAGE_BASE |
         vitamips_exception_code(cause));
     __asm__ volatile ("sync" ::: "memory");
+    /* The log ring is plain memory, safe from exception context. Print
+       the interrupted call context: who jumped to the faulting pc, and
+       the top of its stack. */
+    printf("[exc] ra=%08x sp=%08x\n", (unsigned)vitamips_exception_ra,
+           (unsigned)vitamips_exception_sp);
+    {
+      /* Saved trap frame: at,v0,v1,a0-a3,t0-t9 at 0..64, ra at 68. The
+         register that held the wild jump target is still in here. */
+      const uint32_t *f =
+          (const uint32_t *)(uintptr_t)vitamips_exception_frame;
+      printf("[exc] at=%08x v0=%08x v1=%08x a0=%08x a1=%08x a2=%08x "
+             "a3=%08x\n", (unsigned)f[0], (unsigned)f[1], (unsigned)f[2],
+             (unsigned)f[3], (unsigned)f[4], (unsigned)f[5],
+             (unsigned)f[6]);
+      printf("[exc] t0=%08x t1=%08x t2=%08x t3=%08x t4=%08x t5=%08x "
+             "t6=%08x t7=%08x t8=%08x t9=%08x\n", (unsigned)f[7],
+             (unsigned)f[8], (unsigned)f[9], (unsigned)f[10],
+             (unsigned)f[11], (unsigned)f[12], (unsigned)f[13],
+             (unsigned)f[14], (unsigned)f[15], (unsigned)f[16]);
+    }
+    if (vitamips_exception_sp >= 0x88000000u &&
+        vitamips_exception_sp < 0x8c000000u) {
+      const uint32_t *words =
+          (const uint32_t *)(uintptr_t)vitamips_exception_sp;
+      uint32_t i;
+      for (i = 0; i < 24u; i += 4u)
+        printf("[exc] stk+%02x: %08x %08x %08x %08x\n", (unsigned)(i * 4u),
+               (unsigned)words[i], (unsigned)words[i + 1u],
+               (unsigned)words[i + 2u], (unsigned)words[i + 3u]);
+    }
+    {
+      /* Let the host drain the log ring before the exception publication
+         stops the world. */
+      uint64_t wait_until = vitamips_time_monotonic_us() + 150000u;
+      while (vitamips_time_monotonic_us() < wait_until)
+        ;
+    }
   }
   g_shared->exception_count = count + 1u;
   __asm__ volatile ("sync" ::: "memory");
