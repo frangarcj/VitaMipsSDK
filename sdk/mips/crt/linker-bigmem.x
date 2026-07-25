@@ -49,18 +49,27 @@ SECTIONS
     KEEP(*(SORT_BY_INIT_PRIORITY(.fini_array.*)))
     __fini_array_end = .;
   }
+  /* ARM-visible SDK statics (MSFS bounce buffers, service rings, libpspgu's
+     runtime-built GE lists) live in the free megabyte between the emulated
+     eDRAM and the payload window instead of trailing the image. That keeps
+     them at fixed addresses independent of image growth. (This layout was
+     introduced chasing a suspected unbacked CDRAM range past 0x08760000;
+     that theory was disproven - the zeros came from a GE service context
+     bug - but the separated layout is hardware-validated and kept.) */
+  ASSERT(. <= 0x88760000, "load image overflows the payload window")
+  . = 0x88500000;
   .bss.sdk (NOLOAD) : {
     __bss_start = .;
     *libvitamips_mips.a:(.bss .bss.* .sbss .sbss.* COMMON .scommon)
     *libvitamips_pspcompat.a:(.bss .bss.* .sbss .sbss.* COMMON .scommon)
     /* libpspgu builds GE lists in its own statics (init list, contexts);
-       the GE path requires list storage inside the CDRAM window. */
+       the GE path requires list storage the ARM can read. */
     *libpspgu.a:(.bss .bss.* .sbss .sbss.* COMMON .scommon)
     *libpspgum.a:(.bss .bss.* .sbss .sbss.* COMMON .scommon)
     . = ALIGN(16);
     __bss_end = .;
   }
-  ASSERT(. <= 0x887e0000, "CDRAM window overflow: shrink load sections")
+  ASSERT(. <= 0x88600000, "SDK statics overflow the 0x88500000 megabyte")
 
   . = 0x88800000;
   .bss (NOLOAD) : {
