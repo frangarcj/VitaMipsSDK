@@ -24,8 +24,8 @@ int vitamips_ge_vertex_layout(uint32_t vertex_type,
 
   if (!layout || (vertex_type & ~known) != 0u ||
       (vertex_type & unsupported) != 0u ||
-      color < VITAMIPS_GE_VTYPE_COLOR_5650 ||
-      color > VITAMIPS_GE_VTYPE_COLOR_8888 ||
+      (color != 0u && (color < VITAMIPS_GE_VTYPE_COLOR_5650 ||
+                       color > VITAMIPS_GE_VTYPE_COLOR_8888)) ||
       position < VITAMIPS_GE_VTYPE_VERTEX_S8 ||
       position > VITAMIPS_GE_VTYPE_VERTEX_F32)
     return -1;
@@ -33,7 +33,10 @@ int vitamips_ge_vertex_layout(uint32_t vertex_type,
   layout->vertex_type = vertex_type;
   layout->texture_size = texture == 1u ? 1u : texture == 2u ? 2u :
                          texture == 3u ? 4u : 0u;
-  layout->color_size = color == VITAMIPS_GE_VTYPE_COLOR_8888 ? 4u : 2u;
+  /* Colorless vertices (gpSP's textured present sprite) decode as opaque
+     white; TFX_REPLACE ignores it and other modes match Sony's default. */
+  layout->color_size = color == 0u ? 0u :
+                       color == VITAMIPS_GE_VTYPE_COLOR_8888 ? 4u : 2u;
   layout->normal_size = normal == (1u << 5) ? 1u :
                         normal == (2u << 5) ? 2u :
                         normal == (3u << 5) ? 4u : 0u;
@@ -46,9 +49,11 @@ int vitamips_ge_vertex_layout(uint32_t vertex_type,
     layout->texture_offset = (uint16_t)offset;
     offset += 2u * layout->texture_size;
   }
-  offset = align_up(offset, layout->color_size);
-  layout->color_offset = (uint16_t)offset;
-  offset += layout->color_size;
+  if (layout->color_size != 0u) {
+    offset = align_up(offset, layout->color_size);
+    layout->color_offset = (uint16_t)offset;
+    offset += layout->color_size;
+  }
   if (layout->normal_size != 0u) {
     offset = align_up(offset, layout->normal_size);
     layout->normal_offset = (uint16_t)offset;
@@ -152,7 +157,7 @@ int vitamips_ge_vertex_decode(const VitaMipsGeVertexLayout *layout,
       (&vertex->u)[component] = value;
     }
   }
-  vertex->color = decode_color(
+  vertex->color = layout->color_size == 0u ? 0xffffffffu : decode_color(
       layout->vertex_type & VITAMIPS_GE_VTYPE_COLOR_MASK,
       bytes + layout->color_offset);
   for (component = 0; component < 3u; component++) {

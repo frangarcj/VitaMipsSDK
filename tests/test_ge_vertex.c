@@ -56,8 +56,18 @@ int main(void)
             VITAMIPS_GE_VTYPE_VERTEX_S16 |
             VITAMIPS_GE_VTYPE_INDEX_U16, &layout) == 0);
   CHECK(layout.position_offset == 4u && layout.stride == 12u);
+  /* Colorless vertices are valid (gpSP's textured present sprite) and
+     decode with an opaque white default. */
   CHECK(vitamips_ge_vertex_layout(VITAMIPS_GE_VTYPE_VERTEX_F32,
-                                   &layout) < 0);
+                                   &layout) == 0);
+  CHECK(layout.color_size == 0u && layout.position_offset == 0u &&
+        layout.stride == 12u);
+  {
+    float bare_position[3] = {2.0f, 3.0f, 4.0f};
+    CHECK(vitamips_ge_vertex_decode(&layout, bare_position, &vertex) == 0);
+    CHECK(vertex.color == 0xffffffffu && vertex.x == 2.0f &&
+          vertex.y == 3.0f && vertex.z == 4.0f);
+  }
   CHECK(vitamips_ge_vertex_layout(
             VITAMIPS_GE_VTYPE_COLOR_8888 |
             VITAMIPS_GE_VTYPE_VERTEX_F32 | (1u << 17), &layout) < 0);
