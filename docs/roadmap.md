@@ -1039,6 +1039,19 @@ vértices GE sin componente de color (decodifican blanco opaco), eDRAM
 emulada movida fuera de la página Kermit compartida, y retención del blit
 periódico mientras llegan presents del GE (parpadeo negro/juego).
 
+**Dirección aprobada 2026-07-25: camino a `kermit_ge.prx`.** El ABI PSP
+(`sceGe*`/`sceDisplay*`) es la frontera: toda mejora vive del lado ARM
+para que el día de mañana `pspcompat_ge`/`pspcompat_display` se empaquete
+como módulo PSP real. Plan en tres pasos: (1) display correcto — emular
+el *scanout* (hecho en parte: etapa A `1a0dbd6`, quad GPU zero-copy a
+60 Hz sobre el framebuffer publicado, mata el blit CPU de 10 Hz; queda
+etapa B: el GE renderiza EN la memoria del framebuffer a resolución PSP
+→ una sola verdad, muere el hold heurístico); (2) modos de display
+960×544 para homebrew (extender validación de SetMode/SetFrameBuf +
+crecer eDRAM emulada; a 32bpp doble buffer no cabe en 2 MiB); (3)
+postprocesado en el quad de scanout (sharp-bilinear, corrección de
+color, rejilla LCD) — un solo punto por el que pasa todo.
+
 Pendiente de la fase (rendimiento y pulido):
 
 - [x] Velocidad 100% y ~60 fps de vídeo (2026-07-25, SDK `768c955`,
