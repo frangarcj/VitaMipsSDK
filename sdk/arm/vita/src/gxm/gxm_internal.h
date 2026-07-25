@@ -166,6 +166,18 @@ struct VitaMipsVitaGxm {
       ge_texture_cache[VITAMIPS_GXM_GE_TEXTURE_CACHE_ENTRIES];
   VitaMipsGxmBlendCacheEntry
       ge_blend_cache[VITAMIPS_GXM_GE_BLEND_CACHE_ENTRIES];
+  /* 60Hz memory scanout (CPU-drawn PSP framebuffers). */
+  int scanout_initialized;
+  SceGxmProgram *scanout_vertex_gxp;
+  SceGxmProgram *scanout_fragment_gxp;
+  SceGxmShaderPatcherId scanout_vertex_id;
+  SceGxmShaderPatcherId scanout_fragment_id;
+  SceGxmVertexProgram *scanout_vertex_program;
+  SceGxmFragmentProgram *scanout_fragment_program;
+  uint32_t scanout_sampler;
+  SceUID scanout_geometry_uid;
+  void *scanout_vertices;
+  const uint16_t *scanout_indices;
   uint32_t ge_texture_cache_count;
   uint32_t ge_texture_cache_hits;
   uint32_t ge_texture_cache_misses;

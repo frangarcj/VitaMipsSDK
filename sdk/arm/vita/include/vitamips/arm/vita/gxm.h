@@ -15,6 +15,15 @@ int vitamips_vita_gxm_map_shared_cdram(VitaMipsVitaGxm *gxm, void *base,
 void vitamips_vita_gxm_probe_palette_formats(void *data, void *palette);
 #endif
 
+/* 60Hz scanout of a CPU-drawn PSP framebuffer: one GPU quad sampling the
+   framebuffer bytes zero-copy (strided linear texture). This is the display
+   controller emulation; the CPU conversion blit below survives only as a
+   fallback when the shader compiler is unavailable. */
+int vitamips_vita_gxm_scanout_memory(VitaMipsVitaGxm *gxm, const void *pixels,
+                                     uint32_t width, uint32_t height,
+                                     uint32_t stride_pixels,
+                                     uint32_t pixel_format);
+
 /* PSP framebuffer and GE rendering share this presenter and final surface. */
 int vitamips_vita_gxm_blit(VitaMipsVitaGxm *gxm, const void *pixels,
                            uint32_t width, uint32_t height, uint32_t stride,

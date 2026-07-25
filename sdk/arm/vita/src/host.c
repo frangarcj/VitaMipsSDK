@@ -382,15 +382,18 @@ static void host_tick_display(VitaMipsHost *host, uint32_t vblank)
   VitaMipsDisplayConfig config;
   host->last_vblank = vblank;
   vitamips_display_publish_vblank(host->psp_display, vblank, host->now);
-  /* The blit path drains the display queue, which waits out the pending
-     flip - up to a whole frame. Blitting every vblank therefore pins the
-     loop to 60Hz and starves the 1ms clock publish, stretching MIPS
-     sceKernelDelayThread(1000) to ~17ms. ~10Hz is plenty for the PSP
-     framebuffer view and keeps the loop fast between blits. */
+  /* Display controller emulation: every vblank, present whatever the PSP
+     published through sceDisplaySetFrameBuf as one GPU quad sampling the
+     framebuffer bytes zero-copy. Cheap enough for 60Hz (the old CPU
+     conversion blit was the reason for the 10Hz cap; it survives only as
+     a fallback when the shader compiler is unavailable). */
   /* An application whose frames arrive through the GE presents its own
-     content; blitting the CPU framebuffer between those presents flashes
-     black over the rendered image. Hold the blit while rendered presents
-     keep arriving and resume it (debug screen, GUI) once they stop. */
+     content; scanning the CPU framebuffer between those presents flashes
+     stale memory over the rendered image. Hold the scanout while rendered
+     presents keep arriving and resume it (debug screen, GUI) once they
+     stop. Interim policy: the endgame is GE rendering into framebuffer
+     memory itself, which makes memory the single source of truth and
+     retires this hold. */
   {
     uint32_t rendered =
         vitamips_vita_gxm_rendered_present_count(host->gxm);
@@ -399,8 +402,7 @@ static void host_tick_display(VitaMipsHost *host, uint32_t vblank)
       host->blit_hold_until = host->now + 500000u;
     }
   }
-  if (host->now >= host->next_blit &&
-      host->now >= host->blit_hold_until &&
+  if (host->now >= host->blit_hold_until &&
       vitamips_display_read(host->psp_display, &config) &&
       config.framebuffer &&
       (int32_t)(vblank - config.activate_vcount) >= 0 &&
@@ -415,9 +417,15 @@ static void host_tick_display(VitaMipsHost *host, uint32_t vblank)
                                           config.framebuffer, bytes);
     if (pixels) {
       vitamips_vita_cache_invalidate(pixels, bytes);
-      vitamips_vita_gxm_blit(host->gxm, pixels, config.width, config.height,
-                             config.buffer_width, config.pixel_format);
-      host->next_blit = host->now + 100000u;
+      if (vitamips_vita_gxm_scanout_memory(
+              host->gxm, pixels, config.width, config.height,
+              config.buffer_width, config.pixel_format) < 0 &&
+          host->now >= host->next_blit) {
+        vitamips_vita_gxm_blit(host->gxm, pixels, config.width,
+                               config.height, config.buffer_width,
+                               config.pixel_format);
+        host->next_blit = host->now + 100000u;
+      }
     }
   }
 }

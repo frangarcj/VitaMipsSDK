@@ -71,6 +71,7 @@ add_executable(VitaMipsRunner
   ${SDK_ROOT}/sdk/arm/vita/src/harness.c
   ${SDK_ROOT}/sdk/arm/vita/src/gxm/device.c
   ${SDK_ROOT}/sdk/arm/vita/src/gxm/presenter.c
+  ${SDK_ROOT}/sdk/arm/vita/src/gxm/scanout.c
   ${SDK_ROOT}/sdk/arm/vita/src/gxm/capture.c
   ${SDK_ROOT}/sdk/arm/src/dispatcher.c
   ${SDK_ROOT}/sdk/arm/src/service.c

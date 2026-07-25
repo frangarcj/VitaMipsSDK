@@ -16,7 +16,8 @@ int vitamips_vita_gxm_present_locked(VitaMipsVitaGxm *gxm,
   gxm->back = (gxm->back + 1u) % VITAMIPS_GXM_BUFFER_COUNT;
   gxm->ge_frame_dirty = 0;
   gxm->last_stage = complete_stage;
-  if (strcmp(complete_stage, "blit complete") != 0)
+  if (strcmp(complete_stage, "blit complete") != 0 &&
+      strcmp(complete_stage, "scanout complete") != 0)
     gxm->rendered_present_count++;
   return gxm->display_result;
 }

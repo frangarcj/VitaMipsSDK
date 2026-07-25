@@ -155,10 +155,15 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
   gxm->vdm_uid = gxm->vertex_ring_uid = gxm->fragment_ring_uid = -1;
   gxm->fragment_usse_uid = gxm->patcher_uid = -1;
   gxm->patcher_vertex_usse_uid = gxm->patcher_fragment_usse_uid = -1;
-  gxm->framebuffer_uids[0] = gxm->framebuffer_uids[1] = -1;
+  {
+    uint32_t i;
+    for (i = 0; i < VITAMIPS_GXM_BUFFER_COUNT; i++)
+      gxm->framebuffer_uids[i] = -1;
+  }
   gxm->depth_uid = gxm->stencil_uid = -1;
   gxm->vertex_uid = gxm->index_uid = -1;
   gxm->ge_vertex_uid = gxm->ge_texture_uid = -1;
+  gxm->scanout_geometry_uid = -1;
 
   memset(&init, 0, sizeof(init));
   /* UBC/DXT and the rest of Vita's extended texture formats require this
@@ -406,6 +411,18 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
     sceGxmShaderPatcherUnregisterProgram(gxm->patcher, gxm->ge_vertex_id);
   if (gxm->ge_vertex_3d_gxp)
     sceGxmShaderPatcherUnregisterProgram(gxm->patcher, gxm->ge_vertex_3d_id);
+  if (gxm->scanout_vertex_program)
+    sceGxmShaderPatcherReleaseVertexProgram(gxm->patcher,
+                                            gxm->scanout_vertex_program);
+  if (gxm->scanout_fragment_program)
+    sceGxmShaderPatcherReleaseFragmentProgram(
+        gxm->patcher, gxm->scanout_fragment_program);
+  if (gxm->scanout_vertex_gxp)
+    sceGxmShaderPatcherUnregisterProgram(gxm->patcher,
+                                         gxm->scanout_vertex_id);
+  if (gxm->scanout_fragment_gxp)
+    sceGxmShaderPatcherUnregisterProgram(gxm->patcher,
+                                         gxm->scanout_fragment_id);
   sceGxmShaderPatcherReleaseFragmentProgram(gxm->patcher, gxm->fragment_program);
   sceGxmShaderPatcherReleaseVertexProgram(gxm->patcher, gxm->vertex_program);
   sceGxmShaderPatcherUnregisterProgram(gxm->patcher, gxm->fragment_id);
@@ -434,8 +451,12 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
       if (gxm->display_sync[i])
         sceGxmSyncObjectDestroy(gxm->display_sync[i]);
   }
-  mapped_free(gxm->framebuffer_uids[0]);
-  mapped_free(gxm->framebuffer_uids[1]);
+  {
+    uint32_t i;
+    for (i = 0; i < VITAMIPS_GXM_BUFFER_COUNT; i++)
+      mapped_free(gxm->framebuffer_uids[i]);
+  }
+  mapped_free(gxm->scanout_geometry_uid);
   mapped_free(gxm->stencil_uid);
   mapped_free(gxm->depth_uid);
   sceGxmDestroyRenderTarget(gxm->target);
@@ -457,6 +478,8 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
   free(gxm->ge_texture_vertex_3d_gxp);
   free(gxm->ge_texture_fragment_gxp);
   free(gxm->ge_texture_alpha_fragment_gxp);
+  free(gxm->scanout_vertex_gxp);
+  free(gxm->scanout_fragment_gxp);
   if (gxm->shark_initialized)
     shark_end();
   if (gxm->shared_cdram_mapped)

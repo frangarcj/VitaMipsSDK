@@ -1,0 +1,228 @@
+#include "gxm_internal.h"
+
+#include <stdlib.h>
+#include <string.h>
+#include <vitashark.h>
+
+/* Scanout: the single 60Hz presenter for CPU-drawn PSP framebuffers. The
+   real PSP display controller shows whatever sceDisplaySetFrameBuf points
+   at, every vblank; this emulates that with one GPU quad sampling the
+   framebuffer bytes zero-copy from shared CDRAM (strided linear texture,
+   stride >= width - the direction GXM supports). Replaces the old CPU
+   conversion blit, whose per-pixel cost forced 10Hz. */
+
+static const char scanout_vertex_cg[] =
+    "void main(float2 aPosition, float2 aTexCoord, "
+    "float4 out vPosition : POSITION, float2 out vTexCoord : TEXCOORD0) { "
+    "vPosition = float4(aPosition, 0.5f, 1.0f); "
+    "vTexCoord = aTexCoord; }";
+
+/* Framebuffer alpha is meaningless on scanout; force opaque. */
+static const char scanout_fragment_cg[] =
+    "float4 main(float2 vTexCoord : TEXCOORD0, "
+    "uniform sampler2D uTexture) : COLOR { "
+    "return float4(tex2D(uTexture, vTexCoord).rgb, 1.0f); }";
+
+typedef struct VitaMipsScanoutVertex {
+  float x;
+  float y;
+  float u;
+  float v;
+} VitaMipsScanoutVertex;
+
+static SceGxmProgram *scanout_compile(const char *source, shark_type type)
+{
+  SceGxmProgram *compiled;
+  SceGxmProgram *copy;
+  uint32_t size = (uint32_t)strlen(source);
+  compiled = shark_compile_shader_extended(source, &size, type,
+                                           SHARK_OPT_SAFE, SHARK_DISABLE,
+                                           SHARK_DISABLE, SHARK_DISABLE);
+  if (!compiled || size == 0u)
+    return NULL;
+  copy = malloc(size);
+  if (copy)
+    memcpy(copy, compiled, size);
+  shark_clear_output();
+  if (!copy || sceGxmProgramCheck(copy) < 0) {
+    free(copy);
+    return NULL;
+  }
+  return copy;
+}
+
+static int scanout_init_locked(VitaMipsVitaGxm *gxm)
+{
+  SceGxmVertexAttribute attributes[2];
+  SceGxmVertexStream stream;
+  const SceGxmProgramParameter *position;
+  const SceGxmProgramParameter *coordinates;
+  const SceGxmProgramParameter *sampler;
+  VitaMipsScanoutVertex *vertices;
+  uint16_t *indices;
+  int result;
+
+  if (gxm->scanout_initialized)
+    return 0;
+  if (!gxm->shark_initialized) {
+    result = shark_init(NULL);
+    if (result < 0)
+      result = shark_init("ur0:data/external/libshacccg.suprx");
+    if (result < 0)
+      return result;
+    gxm->shark_initialized = 1;
+  }
+  gxm->last_stage = "compile scanout Cg";
+  gxm->scanout_vertex_gxp = scanout_compile(scanout_vertex_cg,
+                                            SHARK_VERTEX_SHADER);
+  gxm->scanout_fragment_gxp = scanout_compile(scanout_fragment_cg,
+                                              SHARK_FRAGMENT_SHADER);
+  if (!gxm->scanout_vertex_gxp || !gxm->scanout_fragment_gxp)
+    return -1;
+  gxm->last_stage = "register scanout GXP";
+  if ((result = sceGxmShaderPatcherRegisterProgram(
+           gxm->patcher, gxm->scanout_vertex_gxp,
+           &gxm->scanout_vertex_id)) < 0 ||
+      (result = sceGxmShaderPatcherRegisterProgram(
+           gxm->patcher, gxm->scanout_fragment_gxp,
+           &gxm->scanout_fragment_id)) < 0)
+    return result;
+  position = sceGxmProgramFindParameterByName(gxm->scanout_vertex_gxp,
+                                              "aPosition");
+  coordinates = sceGxmProgramFindParameterByName(gxm->scanout_vertex_gxp,
+                                                 "aTexCoord");
+  sampler = sceGxmProgramFindParameterByName(gxm->scanout_fragment_gxp,
+                                             "uTexture");
+  if (!position || !coordinates || !sampler)
+    return -1;
+  gxm->scanout_sampler = sceGxmProgramParameterGetResourceIndex(sampler);
+
+  memset(attributes, 0, sizeof(attributes));
+  attributes[0].streamIndex = 0;
+  attributes[0].offset = 0;
+  attributes[0].format = SCE_GXM_ATTRIBUTE_FORMAT_F32;
+  attributes[0].componentCount = 2;
+  attributes[0].regIndex =
+      (uint16_t)sceGxmProgramParameterGetResourceIndex(position);
+  attributes[1].streamIndex = 0;
+  attributes[1].offset = 8;
+  attributes[1].format = SCE_GXM_ATTRIBUTE_FORMAT_F32;
+  attributes[1].componentCount = 2;
+  attributes[1].regIndex =
+      (uint16_t)sceGxmProgramParameterGetResourceIndex(coordinates);
+  memset(&stream, 0, sizeof(stream));
+  stream.stride = sizeof(VitaMipsScanoutVertex);
+  stream.indexSource = SCE_GXM_INDEX_SOURCE_INDEX_16BIT;
+  gxm->last_stage = "create scanout programs";
+  if ((result = sceGxmShaderPatcherCreateVertexProgram(
+           gxm->patcher, gxm->scanout_vertex_id, attributes, 2, &stream, 1,
+           &gxm->scanout_vertex_program)) < 0 ||
+      (result = sceGxmShaderPatcherCreateFragmentProgram(
+           gxm->patcher, gxm->scanout_fragment_id,
+           SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
+           SCE_GXM_MULTISAMPLE_NONE, NULL, gxm->scanout_vertex_gxp,
+           &gxm->scanout_fragment_program)) < 0)
+    return result;
+
+  gxm->last_stage = "alloc scanout geometry";
+  vertices = vitamips_vita_gxm_alloc(
+      4u * sizeof(*vertices) + 8u * sizeof(uint16_t),
+      SCE_GXM_MEMORY_ATTRIB_READ, &gxm->scanout_geometry_uid);
+  if (!vertices)
+    return -1;
+  indices = (uint16_t *)(vertices + 4);
+  /* Full-screen quad; texture row 0 (v=0) at the top of the panel. */
+  vertices[0].x = -1.0f; vertices[0].y =  1.0f;
+  vertices[0].u =  0.0f; vertices[0].v =  0.0f;
+  vertices[1].x =  1.0f; vertices[1].y =  1.0f;
+  vertices[1].u =  1.0f; vertices[1].v =  0.0f;
+  vertices[2].x = -1.0f; vertices[2].y = -1.0f;
+  vertices[2].u =  0.0f; vertices[2].v =  1.0f;
+  vertices[3].x =  1.0f; vertices[3].y = -1.0f;
+  vertices[3].u =  1.0f; vertices[3].v =  1.0f;
+  indices[0] = 0; indices[1] = 1; indices[2] = 2;
+  indices[3] = 2; indices[4] = 1; indices[5] = 3;
+  gxm->scanout_vertices = vertices;
+  gxm->scanout_indices = indices;
+  gxm->scanout_initialized = 1;
+  return 0;
+}
+
+static SceGxmTextureFormat scanout_texture_format(uint32_t psp_format)
+{
+  switch (psp_format) {
+    case 0u: return SCE_GXM_TEXTURE_FORMAT_U5U6U5_BGR;
+    case 1u: return SCE_GXM_TEXTURE_FORMAT_U1U5U5U5_ABGR;
+    case 2u: return SCE_GXM_TEXTURE_FORMAT_U4U4U4U4_ABGR;
+    default: return SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR;
+  }
+}
+
+static int scanout_locked(VitaMipsVitaGxm *gxm, const void *pixels,
+                          uint32_t width, uint32_t height,
+                          uint32_t stride_pixels, uint32_t pixel_format)
+{
+  SceGxmTexture texture;
+  uint32_t bytes_per_pixel;
+  int result;
+
+  if (!gxm->initialized || !pixels || pixel_format > 3u ||
+      stride_pixels < width || width == 0u || height == 0u ||
+      width > VITAMIPS_GXM_WIDTH || height > VITAMIPS_GXM_HEIGHT ||
+      ((uintptr_t)pixels & 3u) != 0u)
+    return -1;
+  if ((result = scanout_init_locked(gxm)) < 0)
+    return result;
+  bytes_per_pixel = pixel_format == 3u ? 4u : 2u;
+  gxm->last_stage = "scanout texture";
+  if ((result = sceGxmTextureInitLinearStrided(
+           &texture, pixels, scanout_texture_format(pixel_format),
+           width, height, stride_pixels * bytes_per_pixel)) < 0)
+    return result;
+  sceGxmTextureSetMinFilter(&texture, SCE_GXM_TEXTURE_FILTER_LINEAR);
+  sceGxmTextureSetMagFilter(&texture, SCE_GXM_TEXTURE_FILTER_LINEAR);
+
+  gxm->last_stage = "scanout beginScene";
+  if ((result = sceGxmBeginScene(gxm->context, 0, gxm->target, NULL, NULL,
+                                 gxm->display_sync[gxm->back],
+                                 &gxm->surfaces[gxm->back],
+                                 &gxm->depth_surface)) < 0)
+    return result;
+  sceGxmSetFrontDepthFunc(gxm->context, SCE_GXM_DEPTH_FUNC_ALWAYS);
+  sceGxmSetBackDepthFunc(gxm->context, SCE_GXM_DEPTH_FUNC_ALWAYS);
+  sceGxmSetFrontDepthWriteEnable(gxm->context, SCE_GXM_DEPTH_WRITE_DISABLED);
+  sceGxmSetBackDepthWriteEnable(gxm->context, SCE_GXM_DEPTH_WRITE_DISABLED);
+  sceGxmSetVertexProgram(gxm->context, gxm->scanout_vertex_program);
+  sceGxmSetFragmentProgram(gxm->context, gxm->scanout_fragment_program);
+  sceGxmSetVertexStream(gxm->context, 0, gxm->scanout_vertices);
+  if ((result = sceGxmSetFragmentTexture(gxm->context, gxm->scanout_sampler,
+                                         &texture)) < 0) {
+    sceGxmEndScene(gxm->context, NULL, NULL);
+    return result;
+  }
+  gxm->last_stage = "scanout draw";
+  result = sceGxmDraw(gxm->context, SCE_GXM_PRIMITIVE_TRIANGLES,
+                      SCE_GXM_INDEX_FORMAT_U16, gxm->scanout_indices, 6);
+  if (result < 0) {
+    sceGxmEndScene(gxm->context, NULL, NULL);
+    return result;
+  }
+  gxm->last_stage = "scanout endScene";
+  if ((result = sceGxmEndScene(gxm->context, NULL, NULL)) < 0)
+    return result;
+  return vitamips_vita_gxm_present_locked(gxm, "scanout complete");
+}
+
+int vitamips_vita_gxm_scanout_memory(VitaMipsVitaGxm *gxm, const void *pixels,
+                                     uint32_t width, uint32_t height,
+                                     uint32_t stride_pixels,
+                                     uint32_t pixel_format)
+{
+  int result;
+  if (vitamips_vita_gxm_lock(gxm) < 0)
+    return -1;
+  result = scanout_locked(gxm, pixels, width, height, stride_pixels,
+                          pixel_format);
+  vitamips_vita_gxm_unlock(gxm);
+  return result;
+}
