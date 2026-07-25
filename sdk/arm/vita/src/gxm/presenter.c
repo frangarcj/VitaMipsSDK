@@ -1,5 +1,7 @@
 #include "gxm_internal.h"
 
+#include <string.h>
+
 
 /* Queue a flip of the back buffer and swap the swapchain indices. The queue
    thread waits on display_sync[back] (the scene's fragmentSyncObject) and
@@ -14,7 +16,14 @@ int vitamips_vita_gxm_present_locked(VitaMipsVitaGxm *gxm,
   gxm->back ^= 1u;
   gxm->ge_frame_dirty = 0;
   gxm->last_stage = complete_stage;
+  if (strcmp(complete_stage, "blit complete") != 0)
+    gxm->rendered_present_count++;
   return gxm->display_result;
+}
+
+uint32_t vitamips_vita_gxm_rendered_present_count(const VitaMipsVitaGxm *gxm)
+{
+  return gxm ? gxm->rendered_present_count : 0u;
 }
 
 int vitamips_vita_gxm_present_surface(VitaMipsVitaGxm *gxm,

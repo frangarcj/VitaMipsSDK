@@ -55,6 +55,9 @@ int vitamips_vita_gxm_draw_legacy(VitaMipsVitaGxm *gxm,
                                   uint32_t flat_color);
 
 const char *vitamips_vita_gxm_last_stage(const VitaMipsVitaGxm *gxm);
+/* Presents originating from rendered content (GE lists, legacy draws),
+   excluding the periodic PSP-framebuffer blit. */
+uint32_t vitamips_vita_gxm_rendered_present_count(const VitaMipsVitaGxm *gxm);
 int vitamips_vita_gxm_display_result(const VitaMipsVitaGxm *gxm);
 
 #endif

@@ -63,6 +63,10 @@ struct VitaMipsVitaGxm {
   SceGxmSyncObject *display_sync[VITAMIPS_GXM_BUFFER_COUNT];
   SceUID mutex;
   const char *last_stage;
+  /* Presents that came from rendered content (GE lists, legacy draws) as
+     opposed to the periodic PSP-framebuffer blit; the host uses this to
+     keep the blit from flashing over an actively rendering application. */
+  uint32_t rendered_present_count;
   void *context_host;
   SceGxmContext *context;
   SceGxmRenderTarget *target;

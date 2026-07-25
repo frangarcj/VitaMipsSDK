@@ -387,7 +387,20 @@ static void host_tick_display(VitaMipsHost *host, uint32_t vblank)
      loop to 60Hz and starves the 1ms clock publish, stretching MIPS
      sceKernelDelayThread(1000) to ~17ms. ~10Hz is plenty for the PSP
      framebuffer view and keeps the loop fast between blits. */
+  /* An application whose frames arrive through the GE presents its own
+     content; blitting the CPU framebuffer between those presents flashes
+     black over the rendered image. Hold the blit while rendered presents
+     keep arriving and resume it (debug screen, GUI) once they stop. */
+  {
+    uint32_t rendered =
+        vitamips_vita_gxm_rendered_present_count(host->gxm);
+    if (rendered != host->seen_rendered_presents) {
+      host->seen_rendered_presents = rendered;
+      host->blit_hold_until = host->now + 500000u;
+    }
+  }
   if (host->now >= host->next_blit &&
+      host->now >= host->blit_hold_until &&
       vitamips_display_read(host->psp_display, &config) &&
       config.framebuffer &&
       (int32_t)(vblank - config.activate_vcount) >= 0 &&
