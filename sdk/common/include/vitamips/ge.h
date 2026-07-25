@@ -113,6 +113,9 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_FOG_COLOR = 0xCF,
   VITAMIPS_GE_CMD_TEXTURE_SLOPE = 0xD0,
   VITAMIPS_GE_CMD_CULL_DIRECTION = 0x9B,
+  VITAMIPS_GE_CMD_FRAMEBUFFER_POINTER = 0x9C,
+  VITAMIPS_GE_CMD_FRAMEBUFFER_WIDTH = 0x9D,
+  VITAMIPS_GE_CMD_FRAMEBUFFER_FORMAT = 0xD2,
   VITAMIPS_GE_CMD_CLEAR_MODE = 0xD3,
   VITAMIPS_GE_CMD_SCISSOR1 = 0xD4,
   VITAMIPS_GE_CMD_SCISSOR2 = 0xD5,
@@ -213,6 +216,13 @@ typedef struct VitaMipsGeRasterState {
   uint8_t clear_enabled;
   uint8_t clear_flags;
   uint8_t reserved[2];
+  /* Draw target published by FBP/FBW/PSM: full PSP address (eDRAM offsets
+     already rebased onto the emulated eDRAM window), stride in pixels and
+     PSP framebuffer pixel format. The backend renders into this memory. */
+  uint32_t frame_address;
+  uint16_t frame_stride;
+  uint8_t frame_format;
+  uint8_t frame_reserved;
 } VitaMipsGeRasterState;
 
 typedef struct VitaMipsGeTextureState {

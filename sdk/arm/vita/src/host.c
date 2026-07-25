@@ -387,23 +387,10 @@ static void host_tick_display(VitaMipsHost *host, uint32_t vblank)
      framebuffer bytes zero-copy. Cheap enough for 60Hz (the old CPU
      conversion blit was the reason for the 10Hz cap; it survives only as
      a fallback when the shader compiler is unavailable). */
-  /* An application whose frames arrive through the GE presents its own
-     content; scanning the CPU framebuffer between those presents flashes
-     stale memory over the rendered image. Hold the scanout while rendered
-     presents keep arriving and resume it (debug screen, GUI) once they
-     stop. Interim policy: the endgame is GE rendering into framebuffer
-     memory itself, which makes memory the single source of truth and
-     retires this hold. */
-  {
-    uint32_t rendered =
-        vitamips_vita_gxm_rendered_present_count(host->gxm);
-    if (rendered != host->seen_rendered_presents) {
-      host->seen_rendered_presents = rendered;
-      host->blit_hold_until = host->now + 500000u;
-    }
-  }
-  if (host->now >= host->blit_hold_until &&
-      vitamips_display_read(host->psp_display, &config) &&
+  /* The GE renders into framebuffer memory itself, so memory is the
+     single source of truth and the scanout needs no coordination with
+     rendering - exactly like the hardware display controller. */
+  if (vitamips_display_read(host->psp_display, &config) &&
       config.framebuffer &&
       (int32_t)(vblank - config.activate_vcount) >= 0 &&
       ((config.width == VITAMIPS_DISPLAY_WIDTH &&

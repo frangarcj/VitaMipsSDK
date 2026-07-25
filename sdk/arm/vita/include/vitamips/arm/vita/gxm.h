@@ -39,17 +39,21 @@ int vitamips_vita_gxm_ge_begin_list(VitaMipsVitaGxm *gxm);
 int vitamips_vita_gxm_ge_end_list(VitaMipsVitaGxm *gxm);
 int vitamips_vita_gxm_ge_suspend_list(VitaMipsVitaGxm *gxm);
 int vitamips_vita_gxm_ge_resume_list(VitaMipsVitaGxm *gxm);
+/* frame_pixels: the mapped draw-target framebuffer (state->raster
+   frame_address resolved by the caller); GE scenes render into it at PSP
+   resolution, exactly like hardware. */
 int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
                               const VitaMipsGeVertex *vertices,
                               uint32_t vertex_count, uint32_t vertex_type,
                               uint32_t primitive_type,
                               const VitaMipsGeState *state,
                               const void *const texture_pixels[8],
-                              const void *clut_pixels);
+                              const void *clut_pixels, void *frame_pixels);
 int vitamips_vita_gxm_ge_clear(VitaMipsVitaGxm *gxm,
                                const VitaMipsGeVertexClear2D *vertices,
                                uint32_t vertex_count,
-                               const VitaMipsGeRasterState *raster);
+                               const VitaMipsGeRasterState *raster,
+                               void *frame_pixels);
 uint32_t vitamips_vita_gxm_ge_texture_cache_hits(
     const VitaMipsVitaGxm *gxm);
 uint32_t vitamips_vita_gxm_ge_texture_cache_misses(

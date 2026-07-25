@@ -20,6 +20,9 @@
 #define VITAMIPS_GXM_FRAMEBUFFER_BYTES \
   (VITAMIPS_GXM_STRIDE * VITAMIPS_GXM_HEIGHT * 4u)
 #define VITAMIPS_GXM_MAX_VERTICES 96u
+#define VITAMIPS_GXM_PSP_WIDTH 480u
+#define VITAMIPS_GXM_PSP_HEIGHT 272u
+#define VITAMIPS_GXM_PSP_MAX_STRIDE 1024u
 #define VITAMIPS_GXM_GE_VERTEX_CAPACITY 4096u
 #define VITAMIPS_GXM_GE_TEXTURE_CAPACITY (2u * 1024u * 1024u)
 #define VITAMIPS_GXM_GE_TEXTURE_CACHE_ENTRIES 16u
@@ -166,6 +169,17 @@ struct VitaMipsVitaGxm {
       ge_texture_cache[VITAMIPS_GXM_GE_TEXTURE_CACHE_ENTRIES];
   VitaMipsGxmBlendCacheEntry
       ge_blend_cache[VITAMIPS_GXM_GE_BLEND_CACHE_ENTRIES];
+  /* PSP-resolution GE target: scenes render into the actual framebuffer
+     bytes in shared CDRAM (hardware semantics - memory is the single
+     source of truth; the 60Hz scanout below presents it). */
+  SceGxmRenderTarget *psp_target;
+  SceGxmDepthStencilSurface psp_depth_surface;
+  SceUID psp_depth_uid;
+  SceUID psp_stencil_uid;
+  SceGxmColorSurface ge_frame_surface;
+  void *ge_frame_pixels;
+  uint32_t ge_frame_stride;
+  uint32_t ge_frame_format;
   /* 60Hz memory scanout (CPU-drawn PSP framebuffers). */
   int scanout_initialized;
   SceGxmProgram *scanout_vertex_gxp;
@@ -184,6 +198,10 @@ struct VitaMipsVitaGxm {
   uint32_t ge_texture_cache_resets;
   int ge_texture_cache_reset_safe;
 };
+
+/* Flips queued but not yet displayed. Written by the presenter and the
+   display-queue thread; read by the scanout to stay non-blocking. */
+extern volatile int vitamips_gxm_pending_flips;
 
 int vitamips_vita_gxm_lock(VitaMipsVitaGxm *gxm);
 void vitamips_vita_gxm_unlock(VitaMipsVitaGxm *gxm);

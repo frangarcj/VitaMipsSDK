@@ -166,6 +166,11 @@ static int scanout_locked(VitaMipsVitaGxm *gxm, const void *pixels,
   uint32_t bytes_per_pixel;
   int result;
 
+  /* Never block the host loop: with every swapchain slot already queued,
+     sceGxmDisplayQueueAddEntry would wait out a whole vsync, starving the
+     1ms clock the MIPS paces itself with. Skip; next vblank retries. */
+  if (vitamips_gxm_pending_flips >= (int)(VITAMIPS_GXM_BUFFER_COUNT - 1u))
+    return 1;
   if (!gxm->initialized || !pixels || pixel_format > 3u ||
       stride_pixels < width || width == 0u || height == 0u ||
       width > VITAMIPS_GXM_WIDTH || height > VITAMIPS_GXM_HEIGHT ||
@@ -179,8 +184,17 @@ static int scanout_locked(VitaMipsVitaGxm *gxm, const void *pixels,
            &texture, pixels, scanout_texture_format(pixel_format),
            width, height, stride_pixels * bytes_per_pixel)) < 0)
     return result;
-  sceGxmTextureSetMinFilter(&texture, SCE_GXM_TEXTURE_FILTER_LINEAR);
-  sceGxmTextureSetMagFilter(&texture, SCE_GXM_TEXTURE_FILTER_LINEAR);
+  {
+    /* Integer upscales (480x272 -> 960x544 is exactly 2x) are pixel
+       perfect with point sampling; bilinear would only blur them. Keep
+       bilinear for any non-integer geometry. */
+    SceGxmTextureFilter filter =
+        (VITAMIPS_GXM_WIDTH % width == 0u &&
+         VITAMIPS_GXM_HEIGHT % height == 0u) ?
+            SCE_GXM_TEXTURE_FILTER_POINT : SCE_GXM_TEXTURE_FILTER_LINEAR;
+    sceGxmTextureSetMinFilter(&texture, filter);
+    sceGxmTextureSetMagFilter(&texture, filter);
+  }
 
   gxm->last_stage = "scanout beginScene";
   if ((result = sceGxmBeginScene(gxm->context, 0, gxm->target, NULL, NULL,

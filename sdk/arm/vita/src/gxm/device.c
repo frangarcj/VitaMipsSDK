@@ -33,6 +33,7 @@ static void display_flip_callback(const void *data)
   fb.height = VITAMIPS_GXM_HEIGHT;
   sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
   sceDisplayWaitVblankStart();
+  __sync_fetch_and_sub(&vitamips_gxm_pending_flips, 1);
 }
 static void *host_alloc(void *u, SceSize s) { (void)u; return malloc(s); }
 static void host_free(void *u, void *m) { (void)u; free(m); }
@@ -164,6 +165,7 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
   gxm->vertex_uid = gxm->index_uid = -1;
   gxm->ge_vertex_uid = gxm->ge_texture_uid = -1;
   gxm->scanout_geometry_uid = -1;
+  gxm->psp_depth_uid = gxm->psp_stencil_uid = -1;
 
   memset(&init, 0, sizeof(init));
   /* UBC/DXT and the rest of Vita's extended texture formats require this
@@ -457,6 +459,10 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
       mapped_free(gxm->framebuffer_uids[i]);
   }
   mapped_free(gxm->scanout_geometry_uid);
+  if (gxm->psp_target)
+    sceGxmDestroyRenderTarget(gxm->psp_target);
+  mapped_free(gxm->psp_depth_uid);
+  mapped_free(gxm->psp_stencil_uid);
   mapped_free(gxm->stencil_uid);
   mapped_free(gxm->depth_uid);
   sceGxmDestroyRenderTarget(gxm->target);
@@ -500,7 +506,11 @@ int vitamips_vita_gxm_map_shared_cdram(VitaMipsVitaGxm *gxm, void *base,
   if (gxm->shared_cdram_mapped)
     return gxm->shared_cdram == base && gxm->shared_cdram_size == size ?
         0 : -1;
-  result = sceGxmMapMemory(base, size, SCE_GXM_MEMORY_ATTRIB_READ);
+  /* Read AND write: GE scenes render into the PSP framebuffer bytes that
+     live in this window (a read-only mapping faults the GPU on the first
+     color write and freezes the console). */
+  result = sceGxmMapMemory(base, size, SCE_GXM_MEMORY_ATTRIB_READ |
+                                           SCE_GXM_MEMORY_ATTRIB_WRITE);
   if (result < 0)
     return result;
   gxm->shared_cdram = base;

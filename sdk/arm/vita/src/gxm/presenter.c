@@ -6,10 +6,13 @@
 /* Queue a flip of the back buffer and swap the swapchain indices. The queue
    thread waits on display_sync[back] (the scene's fragmentSyncObject) and
    flips in the callback, so no sceGxmFinish is needed on the render path. */
+volatile int vitamips_gxm_pending_flips;
+
 int vitamips_vita_gxm_present_locked(VitaMipsVitaGxm *gxm,
                                      const char *complete_stage)
 {
   uint32_t base = (uint32_t)(uintptr_t)gxm->framebuffers[gxm->back];
+  __sync_fetch_and_add(&vitamips_gxm_pending_flips, 1);
   gxm->display_result = sceGxmDisplayQueueAddEntry(
       gxm->display_sync[gxm->front], gxm->display_sync[gxm->back], &base);
   gxm->front = gxm->back;

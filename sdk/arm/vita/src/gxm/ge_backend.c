@@ -1,4 +1,5 @@
 #include <vitamips/arm/vita/ge_gxm.h>
+#include <vitamips/ge.h>
 #include <vitamips/ge_primitive.h>
 #include <vitamips/ge_texture_codec.h>
 #include <vitamips/ge_transform.h>
@@ -9,6 +10,28 @@
 
 extern int sceClibPrintf(const char *format, ...)
     __attribute__((format(printf, 1, 2)));
+
+/* Resolve the draw-target framebuffer published by FBP/FBW: eDRAM offsets
+   (libpspgu passes them relative to sceGeEdramGetAddr's window) rebase onto
+   the emulated eDRAM; full PSP addresses map directly. */
+static void *map_frame_target(VitaMipsVitaGeGxm *backend,
+                              const VitaMipsGeRasterState *raster)
+{
+  uint32_t address = raster->frame_address;
+  uint32_t stride = raster->frame_stride;
+  uint32_t bytes;
+  void *pixels;
+  if (stride == 0u || stride > 1024u || raster->frame_format > 3u)
+    return NULL;
+  if (address < 0x04200000u)
+    address = VITAMIPS_GE_EDRAM_PSP_ADDR +
+              (address & (VITAMIPS_GE_EDRAM_SIZE - 1u));
+  bytes = stride * 272u * (raster->frame_format == 3u ? 4u : 2u);
+  pixels = vitamips_vita_map_mips(backend->platform, address, bytes);
+  if (pixels)
+    vitamips_vita_cache_invalidate(pixels, bytes);
+  return pixels;
+}
 
 static uint32_t read_index(const void *indices, uint32_t format,
                            uint32_t index)
@@ -126,8 +149,14 @@ int vitamips_vita_ge_gxm_draw(void *context,
     if (!clear_vertices)
       return reject_draw(state, primitive, __LINE__);
     vitamips_vita_cache_invalidate(clear_vertices, size);
-    return vitamips_vita_gxm_ge_clear(
-        backend->gxm, clear_vertices, primitive->count, &state->raster);
+    {
+      void *frame_pixels = map_frame_target(backend, &state->raster);
+      if (!frame_pixels)
+        return reject_draw(state, primitive, __LINE__);
+      return vitamips_vita_gxm_ge_clear(
+          backend->gxm, clear_vertices, primitive->count, &state->raster,
+          frame_pixels);
+    }
   }
   index_format = primitive->vertex_type & VITAMIPS_GE_VTYPE_INDEX_MASK;
   if (vitamips_ge_vertex_layout(primitive->vertex_type, &layout) < 0 ||
@@ -283,7 +312,13 @@ int vitamips_vita_ge_gxm_draw(void *context,
           primitive->count, lowered, VITAMIPS_GE_MAX_LOWERED_VERTICES,
           &lowered_type, &lowered_count) < 0)
     return reject_draw(state, primitive, __LINE__);
-  return vitamips_vita_gxm_ge_draw(
-      backend->gxm, lowered, lowered_count, render_vertex_type,
-      lowered_type, render_state, texture_pixels, clut_pixels);
+  {
+    void *frame_pixels = map_frame_target(backend, &state->raster);
+    if (!frame_pixels)
+      return reject_draw(state, primitive, __LINE__);
+    return vitamips_vita_gxm_ge_draw(
+        backend->gxm, lowered, lowered_count, render_vertex_type,
+        lowered_type, render_state, texture_pixels, clut_pixels,
+        frame_pixels);
+  }
 }

@@ -321,6 +321,19 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
       decode_xy(argument, &state->raster.region_x2,
                 &state->raster.region_y2);
       break;
+    case VITAMIPS_GE_CMD_FRAMEBUFFER_POINTER:
+      state->raster.frame_address =
+          (state->raster.frame_address & 0xff000000u) | argument;
+      break;
+    case VITAMIPS_GE_CMD_FRAMEBUFFER_WIDTH:
+      state->raster.frame_address =
+          (state->raster.frame_address & 0x00ffffffu) |
+          ((argument & 0x00ff0000u) << 8);
+      state->raster.frame_stride = (uint16_t)(argument & 0xffffu);
+      break;
+    case VITAMIPS_GE_CMD_FRAMEBUFFER_FORMAT:
+      state->raster.frame_format = (uint8_t)(argument & 3u);
+      break;
     case VITAMIPS_GE_CMD_SCISSOR1:
       decode_xy(argument, &state->raster.scissor_x1,
                 &state->raster.scissor_y1);
