@@ -7,9 +7,6 @@
 #include <stdint.h>
 #include <string.h>
 
-extern int sceClibPrintf(const char *format, ...)
-    __attribute__((format(printf, 1, 2)));
-
 static uint32_t read_index(const void *indices, uint32_t format,
                            uint32_t index)
 {
@@ -86,7 +83,6 @@ int vitamips_vita_ge_gxm_draw(void *context,
   int screen_primitive;
   int projected_to_screen;
   int texture_needs_uv;
-  int result;
 
   if (!backend || !backend->platform || !backend->gxm || !state ||
       !primitive || primitive->count == 0u ||
@@ -104,13 +100,8 @@ int vitamips_vita_ge_gxm_draw(void *context,
     if (!clear_vertices)
       return -1;
     vitamips_vita_cache_invalidate(clear_vertices, size);
-    result = vitamips_vita_gxm_ge_clear(
+    return vitamips_vita_gxm_ge_clear(
         backend->gxm, clear_vertices, primitive->count, &state->raster);
-    sceClibPrintf("[VitaMips] GE clear: flags=%u count=%u result=%d "
-                  "stage=%s\n", state->raster.clear_flags,
-                  primitive->count, result,
-                  vitamips_vita_gxm_last_stage(backend->gxm));
-    return result;
   }
   index_format = primitive->vertex_type & VITAMIPS_GE_VTYPE_INDEX_MASK;
   if (vitamips_ge_vertex_layout(primitive->vertex_type, &layout) < 0 ||
@@ -266,25 +257,7 @@ int vitamips_vita_ge_gxm_draw(void *context,
           primitive->count, lowered, VITAMIPS_GE_MAX_LOWERED_VERTICES,
           &lowered_type, &lowered_count) < 0)
     return -1;
-  result = vitamips_vita_gxm_ge_draw(
+  return vitamips_vita_gxm_ge_draw(
       backend->gxm, lowered, lowered_count, render_vertex_type,
       lowered_type, render_state, texture_pixels, clut_pixels);
-  sceClibPrintf("[VitaMips] GE draw: count=%u/%u type=%u/%u project=%d "
-                "texmap=%u/%u alpha=%u stencil=%u/%u "
-                "blend=%u/%u/%u result=%d stage=%s\n",
-                primitive->count, lowered_count,
-                primitive->type, lowered_type, projected_to_screen,
-                state->raster.texture_enabled ? state->texture.map_mode : 0u,
-                state->raster.texture_enabled ?
-                    state->texture.projection_mode : 0u,
-                state->raster.alpha_test_enabled,
-                state->raster.stencil_test_enabled,
-                state->raster.stencil_test_enabled ?
-                    state->raster.stencil_func : 0u,
-                state->raster.blend_enabled ? state->raster.blend_op : 0u,
-                state->raster.blend_enabled ? state->raster.blend_src : 0u,
-                state->raster.blend_enabled ? state->raster.blend_dst : 0u,
-                result,
-                vitamips_vita_gxm_last_stage(backend->gxm));
-  return result;
 }

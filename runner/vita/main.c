@@ -108,13 +108,35 @@ static VitaMipsServiceOps echo_ops = {
   .context = &echo,
 };
 
+/* The GE service has one backend_context and it belongs to the GXM
+   backend; the map/cache callbacks must not reinterpret it as the host
+   (that read lists from a garbage pointer - the third context-cast bug of
+   the runner-on-host-library refactor). They use the globals instead. */
+static void *ge_map_offset(void *context, uint32_t offset, uint32_t size)
+{
+  (void)context;
+  return vitamips_vita_map_offset(&host.platform, offset, size);
+}
+
+static void ge_cache_invalidate(void *context, void *address, uint32_t size)
+{
+  (void)context;
+  vitamips_vita_cache_invalidate(address, size);
+}
+
+static void ge_cache_writeback(void *context, void *address, uint32_t size)
+{
+  (void)context;
+  vitamips_vita_cache_writeback(address, size);
+}
+
 static int ge_start(void *context)
 {
   VitaMipsArmGeService *service = context;
   vitamips_vita_ge_gxm_init(&ge_gxm, &host.platform, host.gxm);
-  service->map_offset = vitamips_host_map_offset;
-  service->invalidate = vitamips_host_cache_invalidate;
-  service->writeback = vitamips_host_cache_writeback;
+  service->map_offset = ge_map_offset;
+  service->invalidate = ge_cache_invalidate;
+  service->writeback = ge_cache_writeback;
   service->begin_list = vitamips_vita_ge_gxm_begin_list;
   service->end_list = vitamips_vita_ge_gxm_end_list;
   service->suspend_list = vitamips_vita_ge_gxm_suspend_list;
@@ -138,7 +160,12 @@ static VitaMipsServiceOps ge_ops = {
 
 static int audio_start(void *context)
 {
-  int result = vitamips_vita_audio_init(context, &host.platform);
+  /* ops.context points at the inner VitaMipsArmAudioService for the handler;
+     init wants the outer backend struct. Casting context here corrupted
+     adjacent BSS and left the real ops table empty. */
+  int result;
+  (void)context;
+  result = vitamips_vita_audio_init(&audio, &host.platform);
   if (result < 0)
     sceClibPrintf("[VitaMips] audio init failed: %d\n", result);
   return result;
@@ -146,7 +173,8 @@ static int audio_start(void *context)
 
 static void audio_stop(void *context)
 {
-  vitamips_vita_audio_finish(context);
+  (void)context;
+  vitamips_vita_audio_finish(&audio);
 }
 
 static const uint32_t audio_commands[6] = {
@@ -168,17 +196,20 @@ static VitaMipsServiceOps audio_ops = {
 
 static int msfs_start(void *context)
 {
-  VitaMipsVitaMsfs *service = context;
+  /* Same shape as audio_start: ops.context is the inner service struct for
+     the handler; init takes the outer backend. The old cast initialized the
+     wrong memory and every MSFS command answered ENOSYS. */
   int result;
+  (void)context;
   sceIoMkdir("ux0:data/VitaMips", 0777);
   sceIoMkdir("ux0:data/VitaMips/ms0", 0777);
 #ifdef VITAMIPS_MSFS_TRUSTED
   result = vitamips_vita_msfs_init_with_policy(
-      service, &host.platform, "ux0:data/VitaMips/ms0",
+      &msfs, &host.platform, "ux0:data/VitaMips/ms0",
       VITAMIPS_ARM_MSFS_TRUSTED_NATIVE);
   sceClibPrintf("[VitaMips] WARNING: trusted native MSFS paths enabled\n");
 #else
-  result = vitamips_vita_msfs_init(service, &host.platform,
+  result = vitamips_vita_msfs_init(&msfs, &host.platform,
                                    "ux0:data/VitaMips/ms0");
 #endif
   if (result < 0)
@@ -188,7 +219,8 @@ static int msfs_start(void *context)
 
 static void msfs_stop(void *context)
 {
-  vitamips_vita_msfs_finish(context);
+  (void)context;
+  vitamips_vita_msfs_finish(&msfs);
 }
 
 static const uint32_t msfs_commands[19] = {
@@ -315,23 +347,50 @@ int main(void)
   harness_config.ge = &ge;
   harness_config.ge_capture_path = "ux0:data/VitaMips/ge-frame.ppm";
 #ifdef VITAMIPS_PAYLOAD_FROM_FILE
-  /* Bring-up aid: keep the on-disk frame close to what the panel shows. */
+  /* Frame recapture stays off by default even for bring-up: each multi-second
+     ux0 write blocks the dispatcher and times out in-flight Kermit requests,
+     which broke every MSFS open while it ran at 5 s. Opt in explicitly when
+     display output is the thing being debugged. */
+#ifdef VITAMIPS_FRAME_RECAPTURE
   harness_config.recapture_interval_us = 5000000ull;
+#endif
 #endif
   vitamips_harness_init(&harness, &host, &harness_config);
 #ifdef VITAMIPS_PAYLOAD_FROM_FILE
   {
     /* Interactive bring-up heartbeat: surface the MIPS stage while an
-       application produces no output of its own. */
+       application produces no output of its own, plus the presented-frame
+       rate so performance regressions show up in the log. */
     uint64_t next_heartbeat = 0;
+    uint64_t last_heartbeat = 0;
+    uint32_t last_presents = 0;
+    /* One-shot screenshot well after boot, when the application is
+       rendering; a single ux0 write does not starve the dispatcher the
+       way the periodic recapture did. */
+    uint64_t capture_at = vitamips_host_now(&host) + 45000000ull;
     while (vitamips_host_tick(&host)) {
       uint64_t now;
       if (vitamips_harness_should_stop(&harness, &host))
         break;
+      volatile VitaMipsShared *exit_shared = host.platform.shared;
+      if (exit_shared && exit_shared->last_error >= 0x100 &&
+          exit_shared->log.head == exit_shared->log.tail) {
+        /* The payload called _exit and its log is drained: leave, so the
+           next companion launch gets a fresh process instead of poking a
+           finished one. */
+        sceClibPrintf("[VitaMips] payload exited: status=%d\n",
+                      (int)exit_shared->last_error - 0x100);
+        break;
+      }
       now = vitamips_host_now(&host);
+      if (capture_at != 0 && now >= capture_at) {
+        int capture_result = vitamips_vita_gxm_capture_ppm(
+            host.gxm, "ux0:data/VitaMips/ge-frame.ppm");
+        sceClibPrintf("[VitaMips] one-shot capture: %d\n", capture_result);
+        capture_at = 0;
+      }
       if (now >= next_heartbeat) {
         volatile VitaMipsShared *shared = host.platform.shared;
-        VitaMipsDisplayConfig display_config;
         if (shared)
           sceClibPrintf("[VitaMips] hb: stage=%d exc=%u cause=%08x "
                         "epc=%08x bad=%08x log=%u/%u dropped=%u\n",
@@ -343,21 +402,19 @@ int main(void)
                         (unsigned)shared->log.head,
                         (unsigned)shared->log.tail,
                         (unsigned)shared->log.dropped);
-        if (vitamips_display_read(host.psp_display, &display_config)) {
-          const uint16_t *pixels = vitamips_vita_map_mips(
-              &host.platform, display_config.framebuffer, 64);
-          sceClibPrintf("[VitaMips] hb display: fb=%08x %ux%u bw=%u fmt=%u "
-                        "px=%04x %04x %04x\n",
-                        (unsigned)display_config.framebuffer,
-                        (unsigned)display_config.width,
-                        (unsigned)display_config.height,
-                        (unsigned)display_config.buffer_width,
-                        (unsigned)display_config.pixel_format,
-                        pixels ? pixels[0] : 0xdead,
-                        pixels ? pixels[1] : 0xdead,
-                        pixels ? pixels[2] : 0xdead);
-        } else {
-          sceClibPrintf("[VitaMips] hb display: no valid config\n");
+        {
+          uint32_t presents = vitamips_vita_gxm_rendered_present_count(
+              host.gxm);
+          if (last_heartbeat != 0 && now > last_heartbeat) {
+            uint64_t elapsed = now - last_heartbeat;
+            uint32_t fps_x10 = (uint32_t)((uint64_t)(presents -
+                last_presents) * 10000000ull / elapsed);
+            sceClibPrintf("[VitaMips] hb fps: %u.%u (presents=%u) stage=%s\n",
+                          fps_x10 / 10u, fps_x10 % 10u, presents,
+                          vitamips_vita_gxm_last_stage(host.gxm));
+          }
+          last_presents = presents;
+          last_heartbeat = now;
         }
         next_heartbeat = now + 3000000ull;
       }
