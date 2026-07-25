@@ -1013,19 +1013,40 @@ Pendiente para ejecutarlo:
       el probe: pinchar más allá de `0x0c000000` no genera excepción sino
       que cuelga el bus del Allegrex y SceCompat queda inutilizable hasta
       reiniciar la consola; ningún probe debe cruzar ese límite.
-- [ ] Partir el layout del linker: carga (`.text/.data`) en la ventana CDRAM
-      copiada por ARM y `.bss` + heap en `0x88800000..0x8c000000`; subir
-      `VITAMIPS_PAYLOAD_LIMIT` (1 MiB) para el binario de 1.4 MiB de gpSP.
-- [ ] Los buffers que el GE lee (textura de pantalla, listas) deben seguir
-      en CDRAM: el contrato RPC valida rangos solo dentro de la ventana de
-      8 MiB. Puerto: usar `vitamips_cdram_user_region_acquire()` o una
-      sección `.cdram` dedicada.
-- [ ] Sub-interrupción VBLANK real (`sceKernelRegisterSubIntrHandler`); hoy el
-      port la simula con un hilo cooperativo sobre
-      `sceDisplayWaitVblankStart`.
-- [ ] Validar en hardware el shim SDL de audio (hilo + mutex/cond
-      cooperativos) bajo carga del dynarec.
-- [ ] Empaquetar `gpsp.bin` con pcbctool/runner (hoy sólo ELF/bin sueltos).
+- [x] Partir el layout del linker (`linker-bigmem.x`): carga en la ventana
+      CDRAM (asserts de tamaño), estáticos del SDK fijados en `0x88500000`,
+      `.bss` + heap (50 MiB) en `0x88800000..0x8bf00000`; `pcbctool` acepta
+      hasta 0x1E0000 (el límite de 1 MiB era solo del buffer de la
+      herramienta).
+- [x] Los buffers que el GE lee siguen en CDRAM: región VRAM del port vía
+      `vitamips_cdram_user_region_acquire()` en la eDRAM emulada
+      (0x08300000) y listas GU en KU0 dentro de esa región (libpspgu
+      calcula la vista uncached como `ptr|0x40000000`, solo válida en KU0).
+- [x] Shims VBLANK/audio validados en hardware bajo el dynarec; lección:
+      en el scheduler cooperativo de prioridad estricta cualquier hilo
+      siempre-listo por encima de main (32) lo mata de inanición — los
+      shims corren a 0x28/0x30.
+- [x] Empaquetado pcbctool + runner FROM_FILE (payload desde
+      `ux0:data/VitaMips/payload.bin`, ciclo de iteración ~90 s).
+
+**2026-07-25 — EL JUEGO CORRE EN LA VITA** (SDK `a68b12b`, gpsp `0bc967c`;
+evidencia `vita-gpsp-sma2.png`): SMA2 arranca, se ve y se oye. Cadena de
+arreglos: tres context-cast del refactor runner-sobre-host (msfs, audio y
+ge — este último hacía que el decodificador ARM mapeara las listas desde
+un puntero basura; localizado con bisect en hardware hasta `40b9b98`),
+rotación de inmediatos en el emisor del dynarec PSP (`mips_emit.h`),
+vértices GE sin componente de color (decodifican blanco opaco), eDRAM
+emulada movida fuera de la página Kermit compartida, y retención del blit
+periódico mientras llegan presents del GE (parpadeo negro/juego).
+
+Pendiente de la fase (rendimiento y pulido):
+
+- [ ] Velocidad 100%: pacing por `sceDisplayGetVcount()` en vez del
+      subintr cooperativo (medido 42/60 presents antes del cambio);
+      iterar con `hb fps:` (ARM) y `gpSP speed:` (MIPS).
+- [ ] Mapeo de mandos dentro del juego y navegador sin autoload.
+- [ ] Re-validar los samples GE no-triángulo tras los vértices sin color.
+- [ ] Calidad de audio bajo carga.
 
 ## Validación continua
 
