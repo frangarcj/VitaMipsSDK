@@ -4,6 +4,7 @@
 #include <vitamips/audio.h>
 #include <vitamips/mips/audio.h>
 #include <vitamips/mips/runtime.h>
+#include <vitamips/mips/threadman.h>
 #include <vitamips/mips/time.h>
 #include <vitamips/rpc.h>
 
@@ -62,9 +63,17 @@ int vitamips_audio_output(const int16_t *pcm, uint32_t frames,
     static uint64_t rtt_total_us;
     static uint32_t rtt_count;
     uint64_t rtt_start = vitamips_time_monotonic_us();
-    transport = vitamips_kermit_request(
+    /* The ARM side blocks in sceAudioOut until the channel has room - that
+       wait IS the audio pacing (~12ms per block). Spin-waiting it starved
+       the whole cooperative CPU; yield so the emulator runs meanwhile. */
+    transport = vitamips_kermit_request_begin(
         VITAMIPS_AUDIO_OUT_MODE, VITAMIPS_AUDIO_OUTPUT,
         VITAMIPS_AUDIO_OUT_CHANNEL, request, &response);
+    if (transport == VITAMIPS_MIPS_OK) {
+      while (!vitamips_kermit_request_poll(VITAMIPS_AUDIO_OUT_CHANNEL))
+        vitamips_thread_yield();
+      transport = vitamips_kermit_request_finish(VITAMIPS_AUDIO_OUT_CHANNEL);
+    }
     rtt_total_us += vitamips_time_monotonic_us() - rtt_start;
     if (++rtt_count == 128u) {
       printf("[audio] output rtt avg=%uus over 128\n",

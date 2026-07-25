@@ -50,6 +50,8 @@ int vitamips_kermit_request_begin(uint32_t mode, uint32_t command,
                                   volatile VitaMipsKermitRequest *request,
                                   uint64_t *response);
 int vitamips_kermit_request_finish(uint32_t channel);
+/* Nonzero once the begun request's response landed (finish won't block). */
+int vitamips_kermit_request_poll(uint32_t channel);
 /* Called when a synchronous request finds its channel busy: the async
    owner drains its in-flight request so the caller can proceed. */
 void vitamips_kermit_set_drain_hook(void (*hook)(void));

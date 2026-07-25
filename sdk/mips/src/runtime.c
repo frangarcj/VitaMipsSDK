@@ -367,6 +367,16 @@ int vitamips_kermit_request_begin(uint32_t mode, uint32_t command,
   return VITAMIPS_MIPS_OK;
 }
 
+/* Nonzero once the begun request's response has landed: finish will not
+   block. */
+int vitamips_kermit_request_poll(uint32_t channel)
+{
+  if (channel >= VITAMIPS_NUM_CHANNELS || !g_channel_busy[channel])
+    return 1;
+  return g_shared->dbg_response_seen[channel] !=
+         g_pending_completion[channel];
+}
+
 int vitamips_kermit_request_finish(uint32_t channel)
 {
   uint32_t request_bit;

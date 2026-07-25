@@ -53,6 +53,8 @@ static uint32_t g_published_lists;
 static uint32_t g_span_count;
 static uint32_t g_enqueue_order;
 static int g_last_queue = -1;
+static uint32_t g_enq_dup;
+static uint32_t g_enq_noslot;
 static int g_edram_translation;
 static VitaMipsCdramUserRegion g_ge_list_region;
 
@@ -507,6 +509,7 @@ static int enqueue(const void *list, void *stall, int callback_id, int head)
     if (candidate->id && !candidate->submitted &&
         candidate->state != PSP_GE_LIST_CANCEL_DONE &&
         physical_address(candidate->list) == physical_address(list)) {
+      g_enq_dup++;
       ge_diag("enqueue dup-pending", candidate, 0);
       return VITAMIPS_GE_ERROR_BUSY;
     }
@@ -543,6 +546,16 @@ static int enqueue(const void *list, void *stall, int callback_id, int head)
         queue->order = ++g_enqueue_order;
       }
       g_last_queue = queue->id;
+      {
+        static uint32_t enq_ok;
+        if (++enq_ok == 300u) {
+          printf("[ge] enq ok=300 dup=%u noslot=%u\n",
+                 g_enq_dup, g_enq_noslot);
+          enq_ok = 0;
+          g_enq_dup = 0;
+          g_enq_noslot = 0;
+        }
+      }
       /* Sony's GE starts executing at enqueue; clients that never sync
          (gpSP flips fire-and-forget) depend on it. A fresh GU_DIRECT list
          (stall == list) has no granted words yet and submits nothing. The
@@ -553,6 +566,7 @@ static int enqueue(const void *list, void *stall, int callback_id, int head)
       return queue->id;
     }
   }
+  g_enq_noslot++;
   ge_diag("enqueue no-slot", 0, 0);
   return VITAMIPS_GE_ERROR_BUSY;
 }
