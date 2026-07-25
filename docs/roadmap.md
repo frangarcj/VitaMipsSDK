@@ -1043,10 +1043,14 @@ periódico mientras llegan presents del GE (parpadeo negro/juego).
 (`sceGe*`/`sceDisplay*`) es la frontera: toda mejora vive del lado ARM
 para que el día de mañana `pspcompat_ge`/`pspcompat_display` se empaquete
 como módulo PSP real. Plan en tres pasos: (1) display correcto — emular
-el *scanout* (hecho en parte: etapa A `1a0dbd6`, quad GPU zero-copy a
-60 Hz sobre el framebuffer publicado, mata el blit CPU de 10 Hz; queda
-etapa B: el GE renderiza EN la memoria del framebuffer a resolución PSP
-→ una sola verdad, muere el hold heurístico); (2) modos de display
+el *scanout* — **HECHO** (etapa A `1a0dbd6`: quad GPU zero-copy a 60 Hz;
+etapa B `aee04b1`: el GE renderiza EN la memoria del framebuffer a
+480×272 → memoria como única verdad, sin heurísticas, semántica de
+hardware; medido 60/60 con 0/300 skips. Tres minas desactivadas: mapeo
+CDRAM de GXM era read-only (primer write de color = GPU crash), render
+targets exigen dimensiones alineadas a 32 (480×288 + valid region 272),
+y el scanout no debe bloquear jamás en AddEntry — contador de flips
+pendientes vía callback); (2) modos de display
 960×544 para homebrew (extender validación de SetMode/SetFrameBuf +
 crecer eDRAM emulada; a 32bpp doble buffer no cabe en 2 MiB); (3)
 postprocesado en el quad de scanout (sharp-bilinear, corrección de
