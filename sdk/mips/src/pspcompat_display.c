@@ -121,9 +121,23 @@ int sceDisplayGetMode(int *mode, int *width, int *height)
   return 0;
 }
 
+/* Nonzero while a native vitamipsDisplaySetFrameBuf published the
+   extended 960x544 mode. libpspgu republishes classic-geometry configs
+   from its internal FINISH callback on every list; while the extended
+   mode is active those republications must not shrink the view, so mode
+   changes belong exclusively to the native entry point. */
+static int g_extended_mode_active;
+
 int sceDisplaySetFrameBuf(void *topaddr, int bufferwidth, int pixelformat,
                           int sync)
 {
+  /* A stride of 960+ can only come from the Vita-extended mode. */
+  if (topaddr && bufferwidth >= (int)VITAMIPS_VITA_STRIDE)
+    return set_framebuffer(topaddr, VITAMIPS_VITA_WIDTH,
+                           VITAMIPS_VITA_HEIGHT, bufferwidth, pixelformat,
+                           sync);
+  if (g_extended_mode_active)
+    return 0;
   return set_framebuffer(topaddr, VITAMIPS_DISPLAY_WIDTH,
                          VITAMIPS_DISPLAY_HEIGHT, bufferwidth, pixelformat,
                          sync);
@@ -133,8 +147,11 @@ int vitamipsDisplaySetFrameBuf(void *topaddr, unsigned int width,
                                unsigned int height, int bufferwidth,
                                int pixelformat, int sync)
 {
-  return set_framebuffer(topaddr, width, height, bufferwidth, pixelformat,
-                         sync);
+  int result = set_framebuffer(topaddr, width, height, bufferwidth,
+                               pixelformat, sync);
+  if (result == 0)
+    g_extended_mode_active = width == VITAMIPS_VITA_WIDTH;
+  return result;
 }
 
 int sceDisplayGetFrameBuf(void **topaddr, int *bufferwidth, int *pixelformat,

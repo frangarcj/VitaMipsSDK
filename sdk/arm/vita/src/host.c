@@ -390,6 +390,23 @@ static void host_tick_display(VitaMipsHost *host, uint32_t vblank)
   /* The GE renders into framebuffer memory itself, so memory is the
      single source of truth and the scanout needs no coordination with
      rendering - exactly like the hardware display controller. */
+  {
+    static uint32_t logged;
+    static uint32_t last_key;
+    if (vitamips_display_read(host->psp_display, &config)) {
+      uint32_t key = config.framebuffer ^ (config.width << 1) ^
+                     (config.buffer_width << 12);
+      if (logged < 16u && key != last_key) {
+        logged++;
+        last_key = key;
+        sceClibPrintf("[VitaMips] display config: fb=%08x %ux%u stride=%u "
+                      "fmt=%u\n", (unsigned)config.framebuffer,
+                      (unsigned)config.width, (unsigned)config.height,
+                      (unsigned)config.buffer_width,
+                      (unsigned)config.pixel_format);
+      }
+    }
+  }
   if (vitamips_display_read(host->psp_display, &config) &&
       config.framebuffer &&
       (int32_t)(vblank - config.activate_vcount) >= 0 &&

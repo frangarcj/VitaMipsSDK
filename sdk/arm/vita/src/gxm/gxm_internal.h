@@ -180,6 +180,13 @@ struct VitaMipsVitaGxm {
   void *ge_frame_pixels;
   uint32_t ge_frame_stride;
   uint32_t ge_frame_format;
+  /* Nonzero while the open scene targets the Vita-extended 960x544 mode.
+     (Future third mode, PPSSPP-style trick scaling: PSP coordinates over an
+     N-times private surface; the uInvHalf normalization uniform is the
+     hook.) */
+  int ge_frame_extended;
+  const SceGxmProgramParameter *ge_inv_half_parameter;
+  const SceGxmProgramParameter *ge_texture_inv_half_parameter;
   /* 60Hz memory scanout (CPU-drawn PSP framebuffers). */
   int scanout_initialized;
   SceGxmProgram *scanout_vertex_gxp;

@@ -26,7 +26,9 @@ static void *map_frame_target(VitaMipsVitaGeGxm *backend,
   if (address < 0x04200000u)
     address = VITAMIPS_GE_EDRAM_PSP_ADDR +
               (address & (VITAMIPS_GE_EDRAM_SIZE - 1u));
-  bytes = stride * 272u * (raster->frame_format == 3u ? 4u : 2u);
+  /* FBW of 960+ marks the Vita-extended 960x544 mode. */
+  bytes = stride * (stride >= 960u ? 544u : 272u) *
+          (raster->frame_format == 3u ? 4u : 2u);
   pixels = vitamips_vita_map_mips(backend->platform, address, bytes);
   if (pixels)
     vitamips_vita_cache_invalidate(pixels, bytes);

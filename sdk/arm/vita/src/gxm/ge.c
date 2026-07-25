@@ -3,13 +3,18 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+#include <vitamips/display.h>
 #include <vitashark.h>
+
+extern int sceClibPrintf(const char *format, ...)
+    __attribute__((format(printf, 1, 2)));
 
 static const char ge_vertex_cg[] =
     "void main(float3 aPosition, float4 aColor, "
+    "uniform float2 uInvHalf, "
     "float4 out vPosition : POSITION, float4 out vColor : COLOR) { "
-    "vPosition = float4(aPosition.x * (1.0f / 240.0f) - 1.0f, "
-    "1.0f - aPosition.y * (1.0f / 136.0f), "
+    "vPosition = float4(aPosition.x * uInvHalf.x - 1.0f, "
+    "1.0f - aPosition.y * uInvHalf.y, "
     "aPosition.z * (2.0f / 65535.0f) - 1.0f, 1.0f); "
     "vColor = aColor; }";
 
@@ -52,10 +57,11 @@ static const char ge_alpha_fragment_cg[] =
 
 static const char ge_texture_vertex_cg[] =
     "void main(float3 aPosition, float4 aColor, float2 aTexCoord, "
+    "uniform float2 uInvHalf, "
     "float4 out vPosition : POSITION, float4 out vColor : COLOR, "
     "float3 out vTexCoord : TEXCOORD0) { "
-    "vPosition = float4(aPosition.x * (1.0f / 240.0f) - 1.0f, "
-    "1.0f - aPosition.y * (1.0f / 136.0f), "
+    "vPosition = float4(aPosition.x * uInvHalf.x - 1.0f, "
+    "1.0f - aPosition.y * uInvHalf.y, "
     "aPosition.z * (2.0f / 65535.0f) - 1.0f, 1.0f); "
     "vColor = aColor; vTexCoord = float3(aTexCoord, 1.0f); }";
 
@@ -358,6 +364,10 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
       sceGxmProgramParameterGetResourceIndex(texture_color_3d);
   texture_attributes_3d[2].regIndex =
       sceGxmProgramParameterGetResourceIndex(texture_coordinates_3d);
+  gxm->ge_inv_half_parameter = sceGxmProgramFindParameterByName(
+      gxm->ge_vertex_gxp, "uInvHalf");
+  gxm->ge_texture_inv_half_parameter = sceGxmProgramFindParameterByName(
+      gxm->ge_texture_vertex_gxp, "uInvHalf");
   gxm->ge_texture_sampler =
       sceGxmProgramParameterGetResourceIndex(texture_sampler);
   gxm->ge_texture_alpha_sampler =
@@ -574,22 +584,42 @@ static int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
     sceGxmEndScene(gxm->context, NULL, NULL);
     gxm->ge_scene_active = 0;
   }
-  gxm->last_stage = "GE frame surface";
-  result = sceGxmColorSurfaceInit(
-      &gxm->ge_frame_surface, ge_frame_color_format(frame_format),
-      SCE_GXM_COLOR_SURFACE_LINEAR, SCE_GXM_COLOR_SURFACE_SCALE_NONE,
-      SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT, VITAMIPS_GXM_PSP_WIDTH,
-      VITAMIPS_GXM_PSP_HEIGHT, frame_stride, frame_pixels);
-  if (result < 0)
-    return result;
-  gxm->last_stage = "GE beginScene";
+  /* An FBW of 960+ signals the Vita-extended 960x544 mode; those scenes
+     use the full-resolution render target. Classic strides render at PSP
+     resolution. */
   {
-    const SceGxmValidRegion valid = {
-      VITAMIPS_GXM_PSP_WIDTH - 1u, VITAMIPS_GXM_PSP_HEIGHT - 1u
-    };
-    result = sceGxmBeginScene(gxm->context, 0, gxm->psp_target, &valid,
-                              NULL, NULL, &gxm->ge_frame_surface,
-                              &gxm->psp_depth_surface);
+    int extended = frame_stride >= VITAMIPS_VITA_STRIDE;
+    uint32_t width = extended ? VITAMIPS_GXM_WIDTH : VITAMIPS_GXM_PSP_WIDTH;
+    uint32_t height = extended ? VITAMIPS_GXM_HEIGHT
+                               : VITAMIPS_GXM_PSP_HEIGHT;
+    gxm->last_stage = "GE frame surface";
+    result = sceGxmColorSurfaceInit(
+        &gxm->ge_frame_surface, ge_frame_color_format(frame_format),
+        SCE_GXM_COLOR_SURFACE_LINEAR, SCE_GXM_COLOR_SURFACE_SCALE_NONE,
+        SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT, width, height, frame_stride,
+        frame_pixels);
+    if (result < 0)
+      return result;
+    gxm->last_stage = "GE beginScene";
+    {
+      const SceGxmValidRegion valid = { width - 1u, height - 1u };
+      result = sceGxmBeginScene(
+          gxm->context, 0, extended ? gxm->target : gxm->psp_target, &valid,
+          NULL, NULL, &gxm->ge_frame_surface,
+          extended ? &gxm->depth_surface : &gxm->psp_depth_surface);
+    }
+    gxm->ge_frame_extended = extended;
+    {
+      static uint32_t logged;
+      static uint32_t last_stride;
+      if (logged < 12u && frame_stride != last_stride) {
+        logged++;
+        last_stride = frame_stride;
+        sceClibPrintf("[VitaMips] GE scene: stride=%u fmt=%u ext=%d "
+                      "fb=%p\n", (unsigned)frame_stride,
+                      (unsigned)frame_format, extended, frame_pixels);
+      }
+    }
   }
   if (result >= 0) {
     gxm->ge_scene_active = 1;
@@ -664,6 +694,18 @@ static SceGxmDepthFunc ge_depth_func(uint8_t function)
     SCE_GXM_DEPTH_FUNC_GREATER_EQUAL
   };
   return functions[function & 7u];
+}
+
+static uint32_t ge_scene_width(const VitaMipsVitaGxm *gxm)
+{
+  return gxm->ge_frame_extended ? VITAMIPS_GXM_WIDTH
+                                : VITAMIPS_GXM_PSP_WIDTH;
+}
+
+static uint32_t ge_scene_height(const VitaMipsVitaGxm *gxm)
+{
+  return gxm->ge_frame_extended ? VITAMIPS_GXM_HEIGHT
+                                : VITAMIPS_GXM_PSP_HEIGHT;
 }
 
 /* PSP-resolution rendering: region clip is 1:1 with GE coordinates. */
@@ -756,9 +798,14 @@ static void ge_apply_raster(VitaMipsVitaGxm *gxm,
                raster->depth_write_enabled != 0u) ?
           SCE_GXM_DEPTH_WRITE_ENABLED : SCE_GXM_DEPTH_WRITE_DISABLED;
 
-  sceGxmSetDefaultRegionClipAndViewport(gxm->context,
-                                        VITAMIPS_GXM_PSP_WIDTH - 1u,
-                                        VITAMIPS_GXM_PSP_HEIGHT - 1u);
+  {
+    uint32_t scene_width = gxm->ge_frame_extended ? VITAMIPS_GXM_WIDTH
+                                                  : VITAMIPS_GXM_PSP_WIDTH;
+    uint32_t scene_height = gxm->ge_frame_extended ? VITAMIPS_GXM_HEIGHT
+                                                   : VITAMIPS_GXM_PSP_HEIGHT;
+    sceGxmSetDefaultRegionClipAndViewport(gxm->context, scene_width - 1u,
+                                          scene_height - 1u);
+  }
   if (!transformed_2d) {
     float x_offset = raster->viewport_x_center -
                      (float)raster->offset_x / 16.0f;
@@ -772,10 +819,10 @@ static void ge_apply_raster(VitaMipsVitaGxm *gxm,
   }
   if (x1 <= x2 && y1 <= y2)
     sceGxmSetRegionClip(gxm->context, SCE_GXM_REGION_CLIP_OUTSIDE,
-                        ge_scaled_min(x1, VITAMIPS_GXM_PSP_WIDTH - 1u),
-                        ge_scaled_min(y1, VITAMIPS_GXM_PSP_HEIGHT - 1u),
-                        ge_scaled_max(x2, VITAMIPS_GXM_PSP_WIDTH - 1u),
-                        ge_scaled_max(y2, VITAMIPS_GXM_PSP_HEIGHT - 1u));
+                        ge_scaled_min(x1, ge_scene_width(gxm) - 1u),
+                        ge_scaled_min(y1, ge_scene_height(gxm) - 1u),
+                        ge_scaled_max(x2, ge_scene_width(gxm) - 1u),
+                        ge_scaled_max(y2, ge_scene_height(gxm) - 1u));
   else
     sceGxmSetRegionClip(gxm->context, SCE_GXM_REGION_CLIP_ALL, 0, 0, 0, 0);
 
@@ -820,10 +867,10 @@ static void ge_apply_clear_clip(VitaMipsVitaGxm *gxm,
     y2 = raster->region_y2;
   if (x1 <= x2 && y1 <= y2)
     sceGxmSetRegionClip(gxm->context, SCE_GXM_REGION_CLIP_OUTSIDE,
-                        ge_scaled_min(x1, VITAMIPS_GXM_PSP_WIDTH - 1u),
-                        ge_scaled_min(y1, VITAMIPS_GXM_PSP_HEIGHT - 1u),
-                        ge_scaled_max(x2, VITAMIPS_GXM_PSP_WIDTH - 1u),
-                        ge_scaled_max(y2, VITAMIPS_GXM_PSP_HEIGHT - 1u));
+                        ge_scaled_min(x1, ge_scene_width(gxm) - 1u),
+                        ge_scaled_min(y1, ge_scene_height(gxm) - 1u),
+                        ge_scaled_max(x2, ge_scene_width(gxm) - 1u),
+                        ge_scaled_max(y2, ge_scene_height(gxm) - 1u));
   else
     sceGxmSetRegionClip(gxm->context, SCE_GXM_REGION_CLIP_ALL, 0, 0, 0, 0);
 }
@@ -837,6 +884,31 @@ static void ge_expand_affine(float output[16], const float input[12])
     output[column * 4u + 2u] = input[column * 3u + 2u];
     output[column * 4u + 3u] = column == 3u ? 1.0f : 0.0f;
   }
+}
+
+/* Per-draw vertex uniform for the 2D paths: through-mode coordinates
+   normalize by the current scene's PSP-visible size (480x272 classic,
+   960x544 extended; a future trick-scaling mode keeps PSP values over a
+   larger target). */
+static int ge_set_inv_half(VitaMipsVitaGxm *gxm,
+                           const SceGxmProgramParameter *parameter)
+{
+  void *vertex_uniforms;
+  float inv_half[2];
+  int result;
+  if (!parameter)
+    return 0;
+  if (gxm->ge_frame_extended) {
+    inv_half[0] = 1.0f / 480.0f;
+    inv_half[1] = 1.0f / 272.0f;
+  } else {
+    inv_half[0] = 1.0f / 240.0f;
+    inv_half[1] = 1.0f / 136.0f;
+  }
+  if ((result = sceGxmReserveVertexDefaultUniformBuffer(
+           gxm->context, &vertex_uniforms)) < 0)
+    return result;
+  return sceGxmSetUniformDataF(vertex_uniforms, parameter, 0, 2, inv_half);
 }
 
 static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
@@ -1180,6 +1252,12 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
   }
   if (!transformed_2d && (result = ge_set_3d_matrices(gxm, state)) < 0)
     return result;
+  if (transformed_2d &&
+      (result = ge_set_inv_half(
+           gxm, state->raster.texture_enabled ?
+                    gxm->ge_texture_inv_half_parameter :
+                    gxm->ge_inv_half_parameter)) < 0)
+    return result;
   sceGxmSetVertexStream(gxm->context, 0, destination);
   gxm->last_stage = "GE draw primitive";
   if ((result = sceGxmDraw(gxm->context, gxm_primitive,
@@ -1240,6 +1318,8 @@ int vitamips_vita_gxm_ge_clear(VitaMipsVitaGxm *gxm,
   ge_apply_raster(gxm, raster, 1, 1, (uint8_t)(color >> 24));
   ge_apply_clear_clip(gxm, raster, x1, y1, x2, y2);
   sceGxmSetVertexProgram(gxm->context, gxm->ge_vertex_program);
+  if ((result = ge_set_inv_half(gxm, gxm->ge_inv_half_parameter)) < 0)
+    return result;
   sceGxmSetFragmentProgram(
       gxm->context, (raster->clear_flags & VITAMIPS_GE_CLEAR_COLOR) != 0u ?
                  gxm->ge_fragment_program : gxm->ge_fragment_no_color_program);
