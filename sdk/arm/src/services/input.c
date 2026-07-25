@@ -12,6 +12,8 @@
 #define VITA_RIGHT    0x000020u
 #define VITA_DOWN     0x000040u
 #define VITA_LEFT     0x000080u
+#define VITA_LTRIGGER 0x000100u
+#define VITA_RTRIGGER 0x000200u
 #define VITA_L1       0x000400u
 #define VITA_R1       0x000800u
 #define VITA_TRIANGLE 0x001000u
@@ -46,6 +48,10 @@ uint32_t vitamips_arm_input_map_buttons(uint32_t vita_buttons)
   MAP(VITA_RIGHT, PSP_RIGHT);
   MAP(VITA_DOWN, PSP_DOWN);
   MAP(VITA_LEFT, PSP_LEFT);
+  /* Physical Vita handhelds report the shoulders as LTRIGGER/RTRIGGER;
+     DS4 pads on PSTV report L1/R1. Both become the PSP triggers. */
+  MAP(VITA_LTRIGGER, PSP_L);
+  MAP(VITA_RTRIGGER, PSP_R);
   MAP(VITA_L1, PSP_L);
   MAP(VITA_R1, PSP_R);
   MAP(VITA_TRIANGLE, PSP_TRIANGLE);

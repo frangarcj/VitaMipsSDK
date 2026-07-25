@@ -101,6 +101,21 @@ typedef struct VitaMipsShared {
    at 0xA8000100. The power lifecycle therefore lives in its own shared CDRAM
    slot past the request queues (0x100..0x400) and the Kermit trace
    (0x400). ARM writes it, MIPS reads it. */
+/* Crash forensics slot: the MIPS exception dispatcher fills it before
+   publishing exception_count (the commit word in VitaMipsShared); the ARM
+   renders it as a crash screen. regs order: at,v0,v1,a0-a3,t0-t9. */
+#define VITAMIPS_CRASH_OFFSET 0x600u
+#define VITAMIPS_CRASH_ADDR (VITAMIPS_SHARED_ADDR + VITAMIPS_CRASH_OFFSET)
+#define VITAMIPS_CRASH_STACK_WORDS 24u
+
+typedef struct VitaMipsCrashRecord {
+  volatile uint32_t ra;
+  volatile uint32_t sp;
+  volatile uint32_t regs[17];
+  volatile uint32_t stack[VITAMIPS_CRASH_STACK_WORDS];
+  volatile uint32_t valid;
+} VitaMipsCrashRecord;
+
 #define VITAMIPS_LIFECYCLE_OFFSET 0x500u
 #define VITAMIPS_LIFECYCLE_ADDR   (VITAMIPS_SHARED_ADDR + VITAMIPS_LIFECYCLE_OFFSET)
 

@@ -21,6 +21,8 @@
 #include <vitamips/msfs.h>
 #include <vitamips/rpc_contract.h>
 
+#include "bsod.h"
+
 #define LICENSE_NAME "AA0000-AAAA00000_00-0000000000000000"
 
 extern int sceClibPrintf(const char *format, ...)
@@ -373,7 +375,10 @@ int main(void)
       if (vitamips_harness_should_stop(&harness, &host))
         break;
       volatile VitaMipsShared *exit_shared = host.platform.shared;
+      /* 0x200+ is the exception stage range - that path renders the crash
+         screen instead of reporting a clean exit. */
       if (exit_shared && exit_shared->last_error >= 0x100 &&
+          exit_shared->last_error < 0x200 &&
           exit_shared->log.head == exit_shared->log.tail) {
         /* The payload called _exit and its log is drained: leave, so the
            next companion launch gets a fresh process instead of poking a
@@ -435,6 +440,8 @@ int main(void)
       break;
   }
 #endif
+  if (host.platform.shared && host.platform.shared->exception_count != 0u)
+    vitamips_bsod_run(host.gxm, host.platform.shared);
   vitamips_vita_platform_unlock_ps_button();
   vitamips_harness_report(&harness, &host);
   vitamips_host_shutdown(&host);

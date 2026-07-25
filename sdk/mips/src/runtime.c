@@ -256,11 +256,28 @@ uint32_t mips_exception_dispatch(uint32_t cause, uint32_t epc,
                (unsigned)words[i + 2u], (unsigned)words[i + 3u]);
     }
     {
-      /* Let the host drain the log ring before the exception publication
-         stops the world. */
-      uint64_t wait_until = vitamips_time_monotonic_us() + 150000u;
-      while (vitamips_time_monotonic_us() < wait_until)
-        ;
+      /* Crash record for the ARM-side crash screen. */
+      volatile VitaMipsCrashRecord *record =
+          (volatile VitaMipsCrashRecord *)VITAMIPS_CRASH_ADDR;
+      const uint32_t *f =
+          (const uint32_t *)(uintptr_t)vitamips_exception_frame;
+      uint32_t i;
+      record->ra = vitamips_exception_ra;
+      record->sp = vitamips_exception_sp;
+      for (i = 0; i < 17u; i++)
+        record->regs[i] = f[i];
+      if (vitamips_exception_sp >= 0x88000000u &&
+          vitamips_exception_sp < 0x8c000000u) {
+        const uint32_t *words =
+            (const uint32_t *)(uintptr_t)vitamips_exception_sp;
+        for (i = 0; i < VITAMIPS_CRASH_STACK_WORDS; i++)
+          record->stack[i] = words[i];
+      } else {
+        for (i = 0; i < VITAMIPS_CRASH_STACK_WORDS; i++)
+          record->stack[i] = 0u;
+      }
+      __asm__ volatile ("sync" ::: "memory");
+      record->valid = 1u;
     }
   }
   g_shared->exception_count = count + 1u;
