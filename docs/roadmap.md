@@ -1041,9 +1041,20 @@ periódico mientras llegan presents del GE (parpadeo negro/juego).
 
 Pendiente de la fase (rendimiento y pulido):
 
-- [ ] Velocidad 100%: pacing por `sceDisplayGetVcount()` en vez del
-      subintr cooperativo (medido 42/60 presents antes del cambio);
-      iterar con `hb fps:` (ARM) y `gpSP speed:` (MIPS).
+- [x] Velocidad 100% y ~60 fps de vídeo (2026-07-25, SDK `768c955`,
+      gpsp `ef81ebd`). Cadena de causas medida en hardware:
+      (1) pacing por `sceDisplayGetVcount()` (el subintr cooperativo
+      marcaba 42 Hz); (2) submit GE asíncrono — begin/finish en el
+      transporte, una lista en vuelo mientras el juego emula (espera
+      medida 4-9 µs frente a 6.5 ms síncronos), con hook de drenaje para
+      servicios que comparten canal; (3) la espera del audio cede la CPU
+      (spin de nops quemaba ~500 ms/s); (4) bloques de audio de 512
+      frames y sin el resync PSP que esperaba un vblank dentro del frame
+      (picos busy 28-40 ms → 12-23 ms). Resultado: intro 59.9 fps con
+      0/300 skips; escenas cargadas 42-55 fps; velocidad de juego
+      59-60/60 siempre. Robustez GE: listas con error se consumen y sus
+      slots se reutilizan (antes un fallo congelaba el vídeo para
+      siempre); triple buffer en el presentador.
 - [ ] Mapeo de mandos dentro del juego y navegador sin autoload.
 - [ ] Re-validar los samples GE no-triángulo tras los vértices sin color.
 - [ ] Calidad de audio bajo carga.
