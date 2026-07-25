@@ -409,8 +409,17 @@ int main(void)
             uint64_t elapsed = now - last_heartbeat;
             uint32_t fps_x10 = (uint32_t)((uint64_t)(presents -
                 last_presents) * 10000000ull / elapsed);
-            sceClibPrintf("[VitaMips] hb fps: %u.%u (presents=%u) stage=%s\n",
+            sceClibPrintf("[VitaMips] hb fps: %u.%u (presents=%u) "
+                          "tex=%u/%u/%u stage=%s\n",
                           fps_x10 / 10u, fps_x10 % 10u, presents,
+                          (unsigned)vitamips_vita_gxm_ge_texture_cache_hits(
+                              host.gxm),
+                          (unsigned)
+                          vitamips_vita_gxm_ge_texture_cache_misses(
+                              host.gxm),
+                          (unsigned)
+                          vitamips_vita_gxm_ge_texture_cache_resets(
+                              host.gxm),
                           vitamips_vita_gxm_last_stage(host.gxm));
           }
           last_presents = presents;

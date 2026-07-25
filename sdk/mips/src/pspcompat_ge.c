@@ -1,12 +1,14 @@
 #include <pspge.h>
 
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <vitamips/ge.h>
 #include <vitamips/mips/cdram.h>
 #include <vitamips/mips/module.h>
 #include <vitamips/mips/runtime.h>
+#include <vitamips/mips/time.h>
 #include <vitamips/rpc_contract.h>
 
 #define VITAMIPS_GE_MAX_QUEUES 8
@@ -57,8 +59,33 @@ static VitaMipsCdramUserRegion g_ge_list_region;
 static volatile VitaMipsKermitRequest *const g_request =
     (volatile VitaMipsKermitRequest *)VITAMIPS_REQUEST_BASE;
 
+/* Capped bring-up diagnostic: a wedged queue freezes the display while the
+   application keeps running, so shout the first few causes to the log. */
+static void ge_diag(const char *what, const VitaMipsMipsGeQueue *queue,
+                    int detail)
+{
+  static uint32_t logged;
+  if (logged >= 12u)
+    return;
+  logged++;
+  if (queue)
+    printf("[ge] %s q=%d state=%d sub=%d started=%d sent=%u detail=%d\n",
+           what, queue->id, queue->state, queue->submitted, queue->started,
+           (unsigned)queue->sent_words, detail);
+  else
+    printf("[ge] %s detail=%d\n", what, detail);
+}
+
+static int span_drain(void);
+
+static void ge_drain_hook(void)
+{
+  span_drain();
+}
+
 static int ge_module_start(void *context)
 {
+  vitamips_kermit_set_drain_hook(ge_drain_hook);
   (void)context;
   return vitamips_cdram_user_region_acquire(
       VITAMIPS_GE_LIST_ARENA_ADDR, VITAMIPS_GE_LIST_ARENA_SIZE,
@@ -177,18 +204,151 @@ static void publish_list(const uint32_t *source, uint32_t physical,
   __asm__ volatile("sync" ::: "memory");
 }
 
-static int run_span(VitaMipsMipsGeQueue *queue)
+/* One GE submit may be in flight while the application keeps running: the
+   ARM decodes and draws frame N while the MIPS emulates frame N+1. The
+   response is drained before any next GE operation - by then it has
+   normally been sitting complete for milliseconds, so the wait is ~zero.
+   Sony's GE is asynchronous by nature; the synchronous request cost a 60Hz
+   client 6.5ms of every frame. */
+static struct {
+  VitaMipsMipsGeQueue *queue;
+  volatile VitaMipsGeEventBlock *events;
+  uint32_t events_offset;
+  uint32_t list_address;
+  uint32_t offset;
+  uint32_t words;
+  int active;
+} g_async;
+static uint64_t g_async_response;
+
+static void span_finish_state(VitaMipsMipsGeQueue *queue, int result,
+                              volatile VitaMipsGeEventBlock *events,
+                              uint32_t list_address, uint32_t words)
+{
+  queue->state = result == VITAMIPS_GE_DECODE_OK ? PSP_GE_LIST_DONE :
+                 result == VITAMIPS_GE_DECODE_STALLED ?
+                 PSP_GE_LIST_STALL_REACHED : result;
+  if (result != VITAMIPS_GE_DECODE_OK &&
+      result != VITAMIPS_GE_DECODE_STALLED) {
+    /* A list the decoder rejected will never complete; leaving it pending
+       wedges the FIFO and freezes every later list. Consume it: Sync
+       callers still see the error state, the queue keeps draining. */
+    queue->submitted = 1;
+    ge_diag("decode error", queue, result);
+  }
+  if (result == VITAMIPS_GE_DECODE_OK) {
+    queue->submitted = 1;
+    if (events) {
+      if (events->saw_finish)
+        signal_finish(queue, events->finish_id & 0xffffu);
+    } else {
+      const uint32_t *wire =
+          (const uint32_t *)(uintptr_t)(list_address | 0xa0000000u);
+      signal_finish(queue, find_finish_id(wire, words));
+    }
+  } else if (result == VITAMIPS_GE_DECODE_STALLED) {
+    queue->started = 1;
+    queue->sent_words = words;
+  }
+}
+
+static void span_prepare_request(VitaMipsMipsGeQueue *queue, uint32_t offset,
+                                 uint32_t words, uint32_t events_offset,
+                                 volatile VitaMipsGeEventBlock *events)
+{
+  if (events) {
+    volatile uint32_t *word = (volatile uint32_t *)events;
+    uint32_t index;
+    for (index = 0;
+         index < sizeof(VitaMipsGeEventBlock) / sizeof(*word); index++)
+      word[index] = 0;
+  }
+  clear_request();
+  g_request->args[0] = vitamips_ge_submit_metadata(++g_sequence, offset);
+  g_request->args[1] = words;
+  g_request->args[2] = (uint32_t)queue->id |
+                       (queue->started ? 0x10000u : 0u);
+  g_request->args[3] = events_offset;
+}
+
+/* Wait for the in-flight submit (if any) and apply its outcome. */
+static int span_drain(void)
+{
+  VitaMipsMipsGeQueue *queue;
+  volatile VitaMipsGeEventBlock *events;
+  uint32_t suspend_guard;
+  int transport;
+  int result;
+
+  if (!g_async.active)
+    return 0;
+  g_async.active = 0;
+  queue = g_async.queue;
+  events = g_async.events;
+  suspend_guard = g_async.words / 2u + 4u;
+  {
+    /* Bring-up: mean time the application actually waits on the drained
+       response - near zero when the pipeline hides the round trip. */
+    static uint64_t wait_total_us;
+    static uint32_t wait_count;
+    uint64_t wait_start = vitamips_time_monotonic_us();
+    transport = vitamips_kermit_request_finish(VITAMIPS_GE_CHANNEL);
+    wait_total_us += vitamips_time_monotonic_us() - wait_start;
+    if (++wait_count == 256u) {
+      printf("[ge] drain wait avg=%uus over 256\n",
+             (unsigned)(wait_total_us / 256u));
+      wait_total_us = 0;
+      wait_count = 0;
+    }
+  }
+  for (;;) {
+    if (transport != VITAMIPS_MIPS_OK) {
+      /* The submit never completed (dispatcher stalled?). Leaving the list
+         pending wedges the FIFO and, because clients re-enqueue the same
+         address, blocks every later list too. Consume it. */
+      queue->state = PSP_GE_LIST_STALL_REACHED;
+      queue->submitted = 1;
+      ge_diag("submit transport-fail", queue, transport);
+      return -5;
+    }
+    g_span_count++;
+    result = (int32_t)g_async_response;
+    /* Each span executes exactly once, so its signals are delivered right
+       away. */
+    if (events)
+      deliver_signals(queue, events);
+    if (result != VITAMIPS_GE_DECODE_SUSPENDED)
+      break;
+    /* The SUSPEND handler ran; resume the same grant synchronously. Every
+       iteration consumes at least the SIGNAL/END pair, so this
+       terminates. */
+    queue->started = 1;
+    if (suspend_guard-- == 0u) {
+      result = VITAMIPS_GE_DECODE_INVALID;
+      break;
+    }
+    span_prepare_request(queue, g_async.offset, g_async.words,
+                         g_async.events_offset, events);
+    transport = vitamips_kermit_request(VITAMIPS_GE_MODE, VITAMIPS_GE_SUBMIT,
+                                        VITAMIPS_GE_CHANNEL, g_request,
+                                        &g_async_response);
+  }
+  span_finish_state(queue, result, events, g_async.list_address,
+                    g_async.words);
+  return result;
+}
+
+static int run_span(VitaMipsMipsGeQueue *queue, int wait)
 {
   uint32_t list_address;
   uint32_t stall_address;
   uint32_t offset;
   uint32_t words;
-  uint64_t response;
   int transport;
-  int result;
 
   if (!queue)
     return VITAMIPS_GE_ERROR_ARGUMENT;
+  span_drain();
   if (queue->submitted)
     return queue->state == PSP_GE_LIST_DONE ? 0 : queue->state;
   if (queue->paused)
@@ -239,78 +399,42 @@ static int run_span(VitaMipsMipsGeQueue *queue)
     if (!queue->started)
       g_direct_lists++;
   } else {
+    /* The list bytes are copied into the shared arena here, before the
+       request is raised: the producer may rewrite its list buffer while
+       the ARM still decodes this frame. */
     publish_list(producer_list(queue->list) + queue->sent_words,
                  list_address + queue->sent_words * 4u,
                  words - queue->sent_words);
     if (!queue->started)
       g_published_lists++;
   }
-  {
-    volatile VitaMipsGeEventBlock *events = 0;
-    uint32_t events_offset = 0;
-    uint32_t suspend_guard = words / 2u + 4u;
-    if (cdram_pointer(&g_events.block, sizeof(g_events.block),
-                      &events_offset))
-      events = events_uncached();
-    else
-      events_offset = 0;
-    for (;;) {
-      if (events) {
-        volatile uint32_t *word = (volatile uint32_t *)events;
-        uint32_t index;
-        for (index = 0;
-             index < sizeof(VitaMipsGeEventBlock) / sizeof(*word); index++)
-          word[index] = 0;
-      }
-      clear_request();
-      g_request->args[0] = vitamips_ge_submit_metadata(++g_sequence, offset);
-      g_request->args[1] = words;
-      g_request->args[2] = (uint32_t)queue->id |
-                           (queue->started ? 0x10000u : 0u);
-      g_request->args[3] = events_offset;
-      transport = vitamips_kermit_request(VITAMIPS_GE_MODE,
-                                          VITAMIPS_GE_SUBMIT,
-                                          VITAMIPS_GE_CHANNEL, g_request,
-                                          &response);
-      if (transport != VITAMIPS_MIPS_OK) {
-        queue->state = PSP_GE_LIST_STALL_REACHED;
-        return -5;
-      }
-      g_span_count++;
-      result = (int32_t)response;
-      /* Each span executes exactly once, so its signals are delivered right
-         away. */
-      if (events)
-        deliver_signals(queue, events);
-      if (result != VITAMIPS_GE_DECODE_SUSPENDED)
-        break;
-      /* The SUSPEND handler ran; resume the same grant. Every iteration
-         consumes at least the SIGNAL/END pair, so this terminates. */
-      queue->started = 1;
-      if (suspend_guard-- == 0u) {
-        result = VITAMIPS_GE_DECODE_INVALID;
-        break;
-      }
-    }
-    queue->state = result == VITAMIPS_GE_DECODE_OK ? PSP_GE_LIST_DONE :
-                   result == VITAMIPS_GE_DECODE_STALLED ?
-                   PSP_GE_LIST_STALL_REACHED : result;
-    if (result == VITAMIPS_GE_DECODE_OK) {
-      queue->submitted = 1;
-      if (events) {
-        if (events->saw_finish)
-          signal_finish(queue, events->finish_id & 0xffffu);
-      } else {
-        const uint32_t *wire =
-            (const uint32_t *)(uintptr_t)(list_address | 0xa0000000u);
-        signal_finish(queue, find_finish_id(wire, words));
-      }
-    } else if (result == VITAMIPS_GE_DECODE_STALLED) {
-      queue->started = 1;
-      queue->sent_words = words;
-    }
+  g_async.events = 0;
+  g_async.events_offset = 0;
+  if (cdram_pointer(&g_events.block, sizeof(g_events.block),
+                    &g_async.events_offset))
+    g_async.events = events_uncached();
+  else
+    g_async.events_offset = 0;
+  span_prepare_request(queue, offset, words, g_async.events_offset,
+                       g_async.events);
+  transport = vitamips_kermit_request_begin(VITAMIPS_GE_MODE,
+                                            VITAMIPS_GE_SUBMIT,
+                                            VITAMIPS_GE_CHANNEL, g_request,
+                                            &g_async_response);
+  if (transport != VITAMIPS_MIPS_OK) {
+    queue->state = PSP_GE_LIST_STALL_REACHED;
+    queue->submitted = 1;
+    ge_diag("submit transport-fail", queue, transport);
+    return -5;
   }
-  return result;
+  g_async.queue = queue;
+  g_async.list_address = list_address;
+  g_async.offset = offset;
+  g_async.words = words;
+  g_async.active = 1;
+  if (wait)
+    return span_drain();
+  return 0;
 }
 
 /* GE lists execute strictly in enqueue order: run every earlier pending
@@ -332,22 +456,23 @@ static int queue_blocked(const VitaMipsMipsGeQueue *queue)
     }
     if (!earliest)
       return 0;
-    run_span(earliest);
+    run_span(earliest, 1);
     if (!earliest->submitted &&
         earliest->state != PSP_GE_LIST_CANCEL_DONE)
       return 1;
   }
 }
 
-static int submit_queue(VitaMipsMipsGeQueue *queue)
+static int submit_queue(VitaMipsMipsGeQueue *queue, int wait)
 {
   if (!queue)
     return VITAMIPS_GE_ERROR_ARGUMENT;
+  span_drain();
   if (queue->submitted)
     return queue->state == PSP_GE_LIST_DONE ? 0 : queue->state;
   if (queue_blocked(queue))
     return queue->state;
-  return run_span(queue);
+  return run_span(queue, wait);
 }
 
 /* The list Sony calls active_first: the earliest enqueued pending list. */
@@ -372,13 +497,19 @@ static int enqueue(const void *list, void *stall, int callback_id, int head)
   int index;
   if (!list)
     return VITAMIPS_GE_ERROR_ARGUMENT;
+  /* Settle the in-flight submit first: the usual client re-enqueues the
+     same list address every frame, and the pending entry must reach its
+     final state before the duplicate check below reads it. */
+  span_drain();
   /* Sony rejects a list address that is already pending. */
   for (index = 0; index < VITAMIPS_GE_MAX_QUEUES; index++) {
     VitaMipsMipsGeQueue *candidate = &g_queues[index];
     if (candidate->id && !candidate->submitted &&
         candidate->state != PSP_GE_LIST_CANCEL_DONE &&
-        physical_address(candidate->list) == physical_address(list))
+        physical_address(candidate->list) == physical_address(list)) {
+      ge_diag("enqueue dup-pending", candidate, 0);
       return VITAMIPS_GE_ERROR_BUSY;
+    }
   }
   if (head) {
     /* EnQueueHead cannot displace a running head; it requires the active
@@ -390,7 +521,10 @@ static int enqueue(const void *list, void *stall, int callback_id, int head)
   }
   for (index = 0; index < VITAMIPS_GE_MAX_QUEUES; index++) {
     VitaMipsMipsGeQueue *queue = &g_queues[index];
-    if (queue->id == 0 || queue->state == PSP_GE_LIST_DONE ||
+    /* Any consumed list frees its slot: completed, cancelled, or drained
+       after an error - otherwise eight failures exhaust the queue forever
+       ("no-slot" wedge) even though nothing is pending. */
+    if (queue->id == 0 || queue->submitted ||
         queue->state == PSP_GE_LIST_CANCEL_DONE) {
       memset(queue, 0, sizeof(*queue));
       queue->list = list;
@@ -409,9 +543,17 @@ static int enqueue(const void *list, void *stall, int callback_id, int head)
         queue->order = ++g_enqueue_order;
       }
       g_last_queue = queue->id;
+      /* Sony's GE starts executing at enqueue; clients that never sync
+         (gpSP flips fire-and-forget) depend on it. A fresh GU_DIRECT list
+         (stall == list) has no granted words yet and submits nothing. The
+         submit is asynchronous: the response is drained before the next
+         GE operation. */
+      if (!head)
+        submit_queue(queue, 0);
       return queue->id;
     }
   }
+  ge_diag("enqueue no-slot", 0, 0);
   return VITAMIPS_GE_ERROR_BUSY;
 }
 
@@ -453,7 +595,7 @@ int sceGeListUpdateStallAddr(int qid, void *stall)
   queue->state = PSP_GE_LIST_QUEUED;
   /* The GE consumes newly granted words immediately; this is what makes a
      SUSPEND handler observable before commands recorded after it run. */
-  result = submit_queue(queue);
+  result = submit_queue(queue, 0);
   return result < 0 ? result : 0;
 }
 
@@ -463,9 +605,11 @@ int sceGeListSync(int qid, int sync_type)
   int result;
   if (!queue || (sync_type != 0 && sync_type != 1))
     return VITAMIPS_GE_ERROR_ARGUMENT;
-  if (sync_type == 1)
+  if (sync_type == 1) {
+    span_drain();
     return queue->state;
-  result = submit_queue(queue);
+  }
+  result = submit_queue(queue, 1);
   return result < 0 ? result : queue->state;
 }
 
@@ -475,12 +619,13 @@ int sceGeDrawSync(int sync_type)
   int state = PSP_GE_LIST_DONE;
   if (sync_type != 0 && sync_type != 1)
     return VITAMIPS_GE_ERROR_ARGUMENT;
+  span_drain();
   for (index = 0; index < VITAMIPS_GE_MAX_QUEUES; index++) {
     VitaMipsMipsGeQueue *queue = &g_queues[index];
     if (!queue->id || queue->state == PSP_GE_LIST_CANCEL_DONE)
       continue;
     if (sync_type == 0 && !queue->submitted) {
-      int result = submit_queue(queue);
+      int result = submit_queue(queue, 1);
       if (result < 0)
         return result;
     }
@@ -495,6 +640,7 @@ int sceGeListDeQueue(int qid)
   VitaMipsMipsGeQueue *queue = find_queue(qid);
   if (!queue)
     return VITAMIPS_GE_ERROR_ARGUMENT;
+  span_drain();
   queue->state = PSP_GE_LIST_CANCEL_DONE;
   queue->submitted = 1;
   return 0;
@@ -527,6 +673,7 @@ int sceGeBreak(int mode, PspGeBreakParam *parameter)
   (void)parameter;
   if (mode != 0 && mode != 1)
     return VITAMIPS_GE_ERROR_ARGUMENT; /* Sony: SCE_ERROR_INVALID_MODE */
+  span_drain();
   active = active_queue();
   if (!active)
     return VITAMIPS_GE_ERROR_ALREADY;
@@ -551,7 +698,7 @@ int sceGeContinue(void)
   if (!active->paused)
     return VITAMIPS_GE_ERROR_ALREADY;
   active->paused = 0;
-  result = submit_queue(active);
+  result = submit_queue(active, 1);
   return result < 0 ? result : 0;
 }
 

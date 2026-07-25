@@ -1,8 +1,10 @@
+#include <stdio.h>
 #include <stdint.h>
 
 #include <vitamips/audio.h>
 #include <vitamips/mips/audio.h>
 #include <vitamips/mips/runtime.h>
+#include <vitamips/mips/time.h>
 #include <vitamips/rpc.h>
 
 static volatile VitaMipsKermitRequest *const request =
@@ -54,8 +56,22 @@ int vitamips_audio_output(const int16_t *pcm, uint32_t frames,
   request->args[1] = frames;
   request->args[2] = volume;
   request->args[3] = frequency;
-  transport = vitamips_kermit_request(
-      VITAMIPS_AUDIO_OUT_MODE, VITAMIPS_AUDIO_OUTPUT,
-      VITAMIPS_AUDIO_OUT_CHANNEL, request, &response);
+  {
+    /* Bring-up: mean round-trip of the audio output request; a synchronous
+       multi-ms cost here steals frame budget from a 60Hz application. */
+    static uint64_t rtt_total_us;
+    static uint32_t rtt_count;
+    uint64_t rtt_start = vitamips_time_monotonic_us();
+    transport = vitamips_kermit_request(
+        VITAMIPS_AUDIO_OUT_MODE, VITAMIPS_AUDIO_OUTPUT,
+        VITAMIPS_AUDIO_OUT_CHANNEL, request, &response);
+    rtt_total_us += vitamips_time_monotonic_us() - rtt_start;
+    if (++rtt_count == 128u) {
+      printf("[audio] output rtt avg=%uus over 128\n",
+             (unsigned)(rtt_total_us / 128u));
+      rtt_total_us = 0;
+      rtt_count = 0;
+    }
+  }
   return transport == VITAMIPS_MIPS_OK ? (int)(int64_t)response : -5;
 }

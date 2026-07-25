@@ -41,6 +41,18 @@ int vitamips_raise_virtual_interrupt(uint32_t code);
 int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
                             volatile VitaMipsKermitRequest *request,
                             uint64_t *response);
+/* Async split of vitamips_kermit_request: begin raises the request and
+   returns without waiting (the channel stays busy and `request`/`response`
+   must stay untouched); finish blocks until the response lands and releases
+   the channel. Exactly one finish per successful begin. */
+int vitamips_kermit_request_begin(uint32_t mode, uint32_t command,
+                                  uint32_t channel,
+                                  volatile VitaMipsKermitRequest *request,
+                                  uint64_t *response);
+int vitamips_kermit_request_finish(uint32_t channel);
+/* Called when a synchronous request finds its channel busy: the async
+   owner drains its in-flight request so the caller can proceed. */
+void vitamips_kermit_set_drain_hook(void (*hook)(void));
 
 #ifdef __cplusplus
 }

@@ -164,7 +164,7 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
   /* UBC/DXT and the rest of Vita's extended texture formats require this
    * capability to be selected before sceGxmInitialize. */
   init.flags = SCE_GXM_INITIALIZE_FLAG_EXTENDED_FORMAT;
-  init.displayQueueMaxPendingCount = 1;
+  init.displayQueueMaxPendingCount = VITAMIPS_GXM_BUFFER_COUNT - 1u;
   init.displayQueueCallback = display_flip_callback;
   init.displayQueueCallbackDataSize = sizeof(uint32_t);
   init.parameterBufferSize = SCE_GXM_DEFAULT_PARAMETER_BUFFER_SIZE;
@@ -234,7 +234,7 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
     }
   }
   gxm->back = 0;
-  gxm->front = 1;
+  gxm->front = VITAMIPS_GXM_BUFFER_COUNT - 1u;
   {
     void *depth = mapped_alloc(VITAMIPS_GXM_WIDTH * VITAMIPS_GXM_HEIGHT * 4,
                                SCE_GXM_MEMORY_ATTRIB_READ |

@@ -13,7 +13,7 @@ int vitamips_vita_gxm_present_locked(VitaMipsVitaGxm *gxm,
   gxm->display_result = sceGxmDisplayQueueAddEntry(
       gxm->display_sync[gxm->front], gxm->display_sync[gxm->back], &base);
   gxm->front = gxm->back;
-  gxm->back ^= 1u;
+  gxm->back = (gxm->back + 1u) % VITAMIPS_GXM_BUFFER_COUNT;
   gxm->ge_frame_dirty = 0;
   gxm->last_stage = complete_stage;
   if (strcmp(complete_stage, "blit complete") != 0)

@@ -250,8 +250,6 @@ static int texture_cache_lookup(VitaMipsVitaGxm *gxm,
         vitamips_ge_texture_descriptor_matches(&entry->state, state)) {
       *texture = entry->texture;
       gxm->ge_texture_cache_hits++;
-      sceClibPrintf("[VitaMips] GE texture cache hit format=%u seq=%u\n",
-                    state->pixel_format, state->flush_sequence);
       return 1;
     }
   }
@@ -508,8 +506,5 @@ int vitamips_vita_gxm_ge_stage_texture(
     texture_cache_store(gxm, state, pixels_hash, clut_hash, texture);
   if (cacheable)
     gxm->ge_texture_cache_reset_safe = 0;
-  if (direct)
-    sceClibPrintf("[VitaMips] GE texture format=%u path=shared-cdram\n",
-                  state->pixel_format);
   return 0;
 }

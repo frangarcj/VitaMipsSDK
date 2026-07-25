@@ -56,7 +56,7 @@ SECTIONS
      introduced chasing a suspected unbacked CDRAM range past 0x08760000;
      that theory was disproven - the zeros came from a GE service context
      bug - but the separated layout is hardware-validated and kept.) */
-  ASSERT(. <= 0x88760000, "load image overflows the payload window")
+  ASSERT(. <= 0x887e0000, "load image overflows the pcbctool payload window")
   . = 0x88500000;
   .bss.sdk (NOLOAD) : {
     __bss_start = .;

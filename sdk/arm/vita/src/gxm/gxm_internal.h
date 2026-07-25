@@ -12,7 +12,11 @@
 #define VITAMIPS_GXM_WIDTH 960u
 #define VITAMIPS_GXM_HEIGHT 544u
 #define VITAMIPS_GXM_STRIDE 960u
-#define VITAMIPS_GXM_BUFFER_COUNT 2u
+/* Triple buffering: with two buffers and one pending flip, a list that
+   arrives while the previous frame awaits vsync blocks the whole GE
+   dispatcher inside sceGxmDisplayQueueAddEntry; a third buffer absorbs
+   that jitter so 60Hz clients keep streaming. */
+#define VITAMIPS_GXM_BUFFER_COUNT 3u
 #define VITAMIPS_GXM_FRAMEBUFFER_BYTES \
   (VITAMIPS_GXM_STRIDE * VITAMIPS_GXM_HEIGHT * 4u)
 #define VITAMIPS_GXM_MAX_VERTICES 96u

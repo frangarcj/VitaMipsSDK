@@ -312,14 +312,18 @@ int vitamips_raise_virtual_interrupt(uint32_t code)
    which must fail loudly instead of deadlocking on its own response. */
 static volatile uint8_t g_channel_busy[VITAMIPS_NUM_CHANNELS];
 
-int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
-                            volatile VitaMipsKermitRequest *request,
-                            uint64_t *response)
+/* Async split state: the completion snapshot captured when the request was
+   raised, consumed by the matching finish. */
+static uint32_t g_pending_completion[VITAMIPS_NUM_CHANNELS];
+
+int vitamips_kermit_request_begin(uint32_t mode, uint32_t command,
+                                  uint32_t channel,
+                                  volatile VitaMipsKermitRequest *request,
+                                  uint64_t *response)
 {
   volatile VitaMipsCommandSlot *commands =
       (volatile VitaMipsCommandSlot *)0xBFC00800;
   uint32_t request_bit;
-  uint32_t completion;
   uint32_t spin;
 
   if (mode >= VITAMIPS_NUM_MODES || channel >= VITAMIPS_NUM_CHANNELS ||
@@ -331,11 +335,6 @@ int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
 
   g_trace->sequence++;
   g_trace->phase = VITAMIPS_KERMIT_TRACE_WAIT_ARM;
-  /* ARM boot (GXM init, Cg shader compilation, service registration) takes
-     whole seconds before arm_ready is raised; a payload that issues its
-     first request immediately would time out against the per-request bound.
-     This wait tracks boot progress, not a wedged host, so it gets a far
-     larger allowance. */
   for (spin = 0; !g_shared->arm_ready; spin++) {
     if (spin > g_timeout_spins * 64u) {
       g_channel_busy[channel] = 0;
@@ -345,7 +344,7 @@ int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
   }
 
   request_bit = vitamips_kermit_request_bit(channel);
-  completion = g_shared->dbg_response_seen[channel];
+  g_pending_completion[channel] = g_shared->dbg_response_seen[channel];
   g_response_target[channel] = response;
   request->command = command;
   request->semaphore_id = -1;
@@ -365,9 +364,23 @@ int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
   raise_compat_interrupt(request_bit, g_trace);
   g_trace->phase = VITAMIPS_KERMIT_TRACE_RAISED;
   __asm__ volatile ("sync" ::: "memory");
-  g_trace->phase = VITAMIPS_KERMIT_TRACE_WAIT_RESPONSE;
+  return VITAMIPS_MIPS_OK;
+}
 
-  for (spin = 0; g_shared->dbg_response_seen[channel] == completion; spin++) {
+int vitamips_kermit_request_finish(uint32_t channel)
+{
+  uint32_t request_bit;
+  uint32_t spin;
+
+  if (channel >= VITAMIPS_NUM_CHANNELS)
+    return VITAMIPS_MIPS_ERR_ARGUMENT;
+  if (!g_channel_busy[channel])
+    return VITAMIPS_MIPS_ERR_ARGUMENT;
+  request_bit = vitamips_kermit_request_bit(channel);
+  g_trace->phase = VITAMIPS_KERMIT_TRACE_WAIT_RESPONSE;
+  for (spin = 0;
+       g_shared->dbg_response_seen[channel] == g_pending_completion[channel];
+       spin++) {
     if (spin > g_timeout_spins) {
       REG32(0xBC300050) &= ~request_bit;
       g_response_armed[channel] = 0u;
@@ -387,6 +400,34 @@ int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
   g_channel_busy[channel] = 0;
   return VITAMIPS_MIPS_OK;
 }
+
+/* A channel with a begun-but-unfinished request is busy for everyone else.
+   The owner of the async request (the GE submit pipeline) registers a hook
+   so an unrelated service landing on the shared channel drains it instead
+   of failing with BUSY. */
+static void (*g_channel_drain_hook)(void);
+
+void vitamips_kermit_set_drain_hook(void (*hook)(void))
+{
+  g_channel_drain_hook = hook;
+}
+
+int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
+                            volatile VitaMipsKermitRequest *request,
+                            uint64_t *response)
+{
+  int result = vitamips_kermit_request_begin(mode, command, channel, request,
+                                             response);
+  if (result == VITAMIPS_MIPS_ERR_BUSY && g_channel_drain_hook) {
+    g_channel_drain_hook();
+    result = vitamips_kermit_request_begin(mode, command, channel, request,
+                                           response);
+  }
+  if (result != VITAMIPS_MIPS_OK)
+    return result;
+  return vitamips_kermit_request_finish(channel);
+}
+
 
 int vitamips_mips_init(const VitaMipsMipsConfig *config)
 {
