@@ -235,6 +235,13 @@ int vitamips_vita_ge_gxm_draw(void *context,
     return reject_draw(state, primitive, __LINE__);
   vitamips_vita_cache_invalidate(vertices, size);
   memset(texture_pixels, 0, sizeof(texture_pixels));
+  /* No ARM CPU cache invalidation here: whether these mapped ranges are
+   * actually read by the CPU (restage/miss) or never touched at all (cache
+   * hit, or a direct GPU-only CDRAM texture) is a decision only
+   * vitamips_vita_gxm_ge_stage_texture() can make once it has consulted the
+   * TFLUSH-generation cache key. Invalidating unconditionally here is
+   * exactly the per-draw full-source cost the texture cache exists to
+   * avoid; see ge_texture.c and ARCHITECTURE_PERFORMANCE_REVIEW.md P2. */
   if (state->raster.texture_enabled) {
     uint32_t level;
     for (level = 0u; level <= state->texture.max_mip_level; level++) {
@@ -264,8 +271,6 @@ int vitamips_vita_ge_gxm_draw(void *context,
           backend->platform, state->texture.address[level], texture_size);
       if (!texture_pixels[level])
         return reject_draw(state, primitive, __LINE__);
-      vitamips_vita_cache_invalidate(
-          (void *)texture_pixels[level], texture_size);
     }
   }
   clut_pixels = NULL;
@@ -280,7 +285,6 @@ int vitamips_vita_ge_gxm_draw(void *context,
         backend->platform, state->texture.clut_address, clut_size);
     if (!clut_pixels)
       return reject_draw(state, primitive, __LINE__);
-    vitamips_vita_cache_invalidate((void *)clut_pixels, clut_size);
   }
   for (index = 0; index < primitive->count; index++) {
     uint32_t value = indices ? read_index(indices, index_format, index) : index;

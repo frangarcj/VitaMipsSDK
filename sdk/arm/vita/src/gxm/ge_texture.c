@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include <vitamips/arm/vita/platform.h>
 #include <vitamips/ge_texture_codec.h>
 
 extern int sceClibPrintf(const char *format, ...)
@@ -274,16 +275,19 @@ static int texture_cache_all_evictable(const VitaMipsVitaGxm *gxm,
   return 1;
 }
 
+/* O(1)-ish lookup: address+full-descriptor+flush_sequence (folded into
+ * vitamips_ge_texture_descriptor_matches()) fully decides a hit with a
+ * single struct compare per entry -- no source pixel or CLUT bytes are
+ * read to reach this decision. A linear scan over the small, fixed entry
+ * count is the only remaining cost. */
 static int texture_cache_lookup(VitaMipsVitaGxm *gxm,
                                 const VitaMipsGeTextureState *state,
-                                uint64_t pixels_hash, uint64_t clut_hash,
                                 SceGxmTexture *texture)
 {
   uint32_t index;
   for (index = 0u; index < gxm->ge_texture_cache_count; index++) {
     VitaMipsGxmTextureCacheEntry *entry = &gxm->ge_texture_cache[index];
-    if (entry->valid && entry->pixels_hash == pixels_hash &&
-        entry->clut_hash == clut_hash &&
+    if (entry->valid &&
         vitamips_ge_texture_descriptor_matches(&entry->state, state)) {
       *texture = entry->texture;
       /* Re-tag with the fence the current in-flight scene will retire
@@ -308,7 +312,6 @@ static void texture_cache_reset(VitaMipsVitaGxm *gxm)
 
 static void texture_cache_store(VitaMipsVitaGxm *gxm,
                                 const VitaMipsGeTextureState *state,
-                                uint64_t pixels_hash, uint64_t clut_hash,
                                 const SceGxmTexture *texture)
 {
   VitaMipsGxmTextureCacheEntry *entry;
@@ -318,8 +321,6 @@ static void texture_cache_store(VitaMipsVitaGxm *gxm,
   entry = &gxm->ge_texture_cache[gxm->ge_texture_cache_count++];
   entry->state = *state;
   entry->texture = *texture;
-  entry->pixels_hash = pixels_hash;
-  entry->clut_hash = clut_hash;
   entry->valid = 1;
   /* Protected until the scene that is about to consume this texture
      retires -- see ge_vertex_arena_signal() in gxm/ge.c, which assigns
@@ -351,8 +352,6 @@ int vitamips_vita_gxm_ge_stage_texture(
   uint8_t *destination;
   uint32_t *palette;
   SceGxmTextureFormat gxm_format;
-  uint64_t pixels_hash;
-  uint64_t clut_hash;
   int direct;
   int cacheable;
   int result;
@@ -422,28 +421,30 @@ int vitamips_vita_gxm_ge_stage_texture(
       (state->pixel_format >= 5u && state->pixel_format <= 7u ? 256u : 0u);
   palette_bytes = palette_entries * 4u;
   cacheable = !direct || palette_entries != 0u;
-  pixels_hash = 0u;
-  clut_hash = 0u;
-  if (cacheable) {
-    if (state->max_mip_level == 0u) {
-      pixels_hash = vitamips_ge_texture_content_hash(
-          pixels[0], source_bytes[0]);
-    } else {
-      pixels_hash = UINT64_C(14695981039346656037);
-      for (level = 0u; level <= state->max_mip_level; level++) {
-        pixels_hash ^= vitamips_ge_texture_content_hash(
-            pixels[level], source_bytes[level]);
-        pixels_hash *= UINT64_C(1099511628211);
-      }
-    }
-    if (palette_entries != 0u)
-      clut_hash = vitamips_ge_texture_content_hash(
-          clut_pixels, state->clut_blocks * 32u);
-    if (texture_cache_lookup(
-            gxm, state, pixels_hash, clut_hash, texture)) {
-      return 0;
-    }
+  /* address+full-descriptor+flush_sequence decides the hit with a single
+   * struct compare (see texture_cache_lookup()) -- no source pixel or CLUT
+   * bytes are read on this path. Content hashing was dropped from the hot
+   * path entirely (kept only as a portable, unused-by-default utility in
+   * ge_texture_codec.c) rather than wired behind a diagnostic flag here:
+   * threading a debug-only hash comparison through this already-branchy
+   * staging function would obscure the O(1) lookup this change exists to
+   * provide, for a diagnostic that has no current caller. */
+  if (cacheable && texture_cache_lookup(gxm, state, texture)) {
+    return 0;
   }
+  /* Below this point is the restage/miss path: the CPU is about to read
+   * source bytes (copy, unswizzle, DXT-reorder, palette build), so this is
+   * the first point cache maintenance is actually required. Direct
+   * GPU-only textures without a palette never reach here needing pixel
+   * invalidation -- the GPU samples shared CDRAM directly and the CPU never
+   * reads those bytes at all. */
+  if (!direct) {
+    for (level = 0u; level <= state->max_mip_level; level++)
+      vitamips_vita_cache_invalidate((void *)pixels[level], source_bytes[level]);
+  }
+  if (palette_entries != 0u)
+    vitamips_vita_cache_invalidate(
+        (void *)clut_pixels, state->clut_blocks * 32u);
 
   /* Cache entries own monotonically allocated slices of ge_texture_memory.
    * Each entry is tagged with the fence of the scene that last referenced
@@ -553,6 +554,6 @@ int vitamips_vita_gxm_ge_stage_texture(
                                    SCE_GXM_TEXTURE_ADDR_REPEAT)) < 0)
     return result;
   if (cacheable)
-    texture_cache_store(gxm, state, pixels_hash, clut_hash, texture);
+    texture_cache_store(gxm, state, texture);
   return 0;
 }

@@ -107,6 +107,20 @@ static void test_dxt5_and_stride(void)
             10u, source, 8u, 4u, 4u, output, sizeof(output) - 1u) < 0);
 }
 
+/* Semantic flip (see ARCHITECTURE_PERFORMANCE_REVIEW.md P2 "Texture cache
+ * hits still scan and invalidate complete textures"): flush_sequence used to
+ * be masked out of the comparison because TFLUSH was treated as pure
+ * cache-coherency noise, so the cache had to fall back to hashing every
+ * source byte on every draw to know whether a hit was still valid. That is
+ * the expensive path this change removes. PSP titles are already required
+ * to issue TFLUSH after any CPU write to a texture a draw will sample, so a
+ * PSP-faithful cache can trust TFLUSH as its generation counter instead:
+ * same address + same descriptor + same flush_sequence means the source
+ * bytes are provably unchanged, with zero content reads needed to prove it.
+ * A title that TFLUSHes more conservatively than strictly necessary just
+ * costs one extra restage per superfluous flush, never a correctness bug --
+ * the accepted trade described in the review. flush_sequence therefore now
+ * PARTICIPATES in the match instead of being zeroed out first. */
 static void test_texture_cache_key(void)
 {
   VitaMipsGeTextureState cached;
@@ -124,7 +138,7 @@ static void test_texture_cache_key(void)
   candidate = cached;
   CHECK(vitamips_ge_texture_descriptor_matches(&cached, &candidate));
   candidate.flush_sequence++;
-  CHECK(vitamips_ge_texture_descriptor_matches(&cached, &candidate));
+  CHECK(!vitamips_ge_texture_descriptor_matches(&cached, &candidate));
   candidate = cached;
   candidate.address[0] += 64u;
   CHECK(!vitamips_ge_texture_descriptor_matches(&cached, &candidate));
@@ -144,6 +158,40 @@ static void test_texture_cache_key(void)
   CHECK(original_hash !=
         vitamips_ge_texture_content_hash(pixels, sizeof(pixels)));
   CHECK(vitamips_ge_texture_content_hash(NULL, 1u) == 0u);
+}
+
+/* Models the generation lifecycle a real texture cache entry goes through:
+ * stage once per TFLUSH generation, hit on every later draw within that
+ * generation, and restage exactly once when TFLUSH bumps the generation. */
+static void test_texture_cache_generation_lifecycle(void)
+{
+  VitaMipsGeTextureState entry;
+  VitaMipsGeTextureState draw;
+
+  memset(&entry, 0, sizeof(entry));
+  entry.address[0] = 0x09000000u;
+  entry.buffer_width[0] = 16u;
+  entry.width[0] = 16u;
+  entry.height[0] = 16u;
+  entry.pixel_format = 3u;
+  entry.flush_sequence = 5u;
+
+  /* Same generation: repeated draws are cache hits, no restage. */
+  draw = entry;
+  CHECK(vitamips_ge_texture_descriptor_matches(&entry, &draw));
+  draw = entry;
+  CHECK(vitamips_ge_texture_descriptor_matches(&entry, &draw));
+
+  /* TFLUSH bumps the generation: the very next draw must miss exactly
+   * once, signalling exactly one required restage. */
+  draw.flush_sequence = entry.flush_sequence + 1u;
+  CHECK(!vitamips_ge_texture_descriptor_matches(&entry, &draw));
+
+  /* Restage: the cache entry adopts the new generation, and subsequent
+   * draws within it hit again. */
+  entry = draw;
+  draw = entry;
+  CHECK(vitamips_ge_texture_descriptor_matches(&entry, &draw));
 }
 
 static void test_pspsdk_swizzle_layout(void)
@@ -223,6 +271,7 @@ int main(void)
   test_dxt3();
   test_dxt5_and_stride();
   test_texture_cache_key();
+  test_texture_cache_generation_lifecycle();
   test_pspsdk_swizzle_layout();
   test_linear_mip_layout();
   if (failures != 0)

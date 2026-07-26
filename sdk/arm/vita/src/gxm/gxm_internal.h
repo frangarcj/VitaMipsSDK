@@ -45,10 +45,14 @@ typedef struct VitaMipsGxmLegacyVertex {
 } VitaMipsGxmLegacyVertex;
 
 typedef struct VitaMipsGxmTextureCacheEntry {
+  /* Cache key is address+full-descriptor+flush_sequence, all carried inside
+     state: vitamips_ge_texture_descriptor_matches() now folds
+     flush_sequence into the comparison (the PSP's own TFLUSH generation),
+     so a hit is proven by one struct compare with no source-byte content
+     hashing -- see ge_texture_codec.c and
+     ARCHITECTURE_PERFORMANCE_REVIEW.md P2. */
   VitaMipsGeTextureState state;
   SceGxmTexture texture;
-  uint64_t pixels_hash;
-  uint64_t clut_hash;
   int valid;
   /* Fence of the most recent scene that referenced this entry. The slice
      of ge_texture_memory it points at cannot be evicted/overwritten until

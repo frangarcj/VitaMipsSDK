@@ -23,18 +23,20 @@ int vitamips_ge_texture_descriptor_matches(
     const VitaMipsGeTextureState *cached,
     const VitaMipsGeTextureState *candidate)
 {
-  VitaMipsGeTextureState left;
-  VitaMipsGeTextureState right;
-
   if (!cached || !candidate)
     return 0;
-  left = *cached;
-  right = *candidate;
-  /* TFLUSH is a cache-coherency event, not part of the texture descriptor.
-   * Content fingerprints below decide whether transformed bytes stay valid. */
-  left.flush_sequence = 0u;
-  right.flush_sequence = 0u;
-  return memcmp(&left, &right, sizeof(left)) == 0;
+  /* flush_sequence PARTICIPATES in the match: TFLUSH is the PSP's own
+   * cache-coherency contract, and titles are required to issue it after any
+   * CPU write to texture memory a later draw will sample. Treating
+   * flush_sequence as the texture-cache generation lets address+descriptor+
+   * generation prove a cache entry's source bytes are unchanged with zero
+   * content reads on the hit path -- the O(1) lookup this cache needs. A
+   * conservative extra TFLUSH just costs one superfluous restage, never a
+   * correctness bug, which is the accepted trade. (This reverses the
+   * previous deliberate exclusion of flush_sequence; see
+   * ARCHITECTURE_PERFORMANCE_REVIEW.md P2 "Texture cache hits still scan
+   * and invalidate complete textures".) */
+  return memcmp(cached, candidate, sizeof(*cached)) == 0;
 }
 
 int vitamips_ge_unswizzle_texture(const void *source, uint32_t source_stride,
