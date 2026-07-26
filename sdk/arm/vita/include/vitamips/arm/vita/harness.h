@@ -32,6 +32,8 @@ typedef struct VitaMipsHarness {
   uint64_t stop_at;
   int frame_capture_attempted;
   uint64_t next_capture_at;
+  uint32_t presents_at_publish;
+  int publish_seen;
 } VitaMipsHarness;
 
 /* Call after vitamips_host_start so the deadline anchors to the loop clock. */

@@ -39,13 +39,27 @@ static void harness_capture_frame(VitaMipsHarness *harness, VitaMipsHost *host)
      involves no GE list at all. */
   if (harness->config.recapture_interval_us == 0 &&
       (ge->last_primitive_count < 2u ||
-       ge->last_result != VITAMIPS_GE_DECODE_OK || ge->contexts[0].active ||
-       /* The capture reads the swapchain front buffer, which only holds the
-          drawn frame once the sample's sceDisplaySetFrameBuf publication has
-          been scanned out at least once. Capturing at bare list completion
-          recorded a pre-present (black) front buffer. */
-       vitamips_vita_gxm_scanout_presents(host->gxm) == 0u))
+       ge->last_result != VITAMIPS_GE_DECODE_OK || ge->contexts[0].active))
     return;
+  if (harness->config.recapture_interval_us == 0) {
+    /* The capture reads the swapchain front buffer, so it must wait until
+       the GUEST's own sceDisplaySetFrameBuf publication has been scanned
+       out. The power-on latch (sequence 2) also produces presents, and its
+       8888 interpretation of a 565 frame captures as garbage - so require
+       the display sequence to have moved past power-on AND one further
+       scanout present after that observation. */
+    if (!harness->publish_seen) {
+      if (!host->psp_display || host->psp_display->sequence < 4u)
+        return;
+      harness->publish_seen = 1;
+      harness->presents_at_publish =
+          vitamips_vita_gxm_scanout_presents(host->gxm);
+      return;
+    }
+    if (vitamips_vita_gxm_scanout_presents(host->gxm) <=
+        harness->presents_at_publish)
+      return;
+  }
   harness->frame_capture_attempted = 1;
   harness->next_capture_at = vitamips_host_now(host) +
                              harness->config.recapture_interval_us;
