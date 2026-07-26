@@ -731,7 +731,7 @@ runtime ni conocer los registros Kermit.
 
 ## Fase 8 — GE de PSP sobre GXM
 
-Progreso funcional estimado del GE general: **70%**. Es una estimación
+Progreso funcional estimado del GE general: **72%**. Es una estimación
 ponderada por rutas de uso y validación real en Vita, no un porcentaje de
 opcodes: la ruta habitual que necesita gpSP está aproximadamente al 90%, pero
 siguen abiertos depth PSP persistente, clipping, pesos/morph, combinaciones de
@@ -970,7 +970,16 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         `87677a46db0cbf71ef67edbcefe7fbfda2b5e4aa97ce478649daf36d7a0c887c`.
         Samples 31 (textura sin lighting) y 45 (textura+fog) conservan sus
         capturas exactas con el shader ampliado.
-  - [ ] Añadir componente specular y modo separate-specular.
+  - [x] Revertir `sceGuSpecular` (`0x5b` float24) y añadir specular Blinn-Phong
+        con el vector de vista fijo PSP, color de material/vértice y color por
+        luz. Implementar tanto single-color antes de textura como
+        separate-specular añadido después. El sample 51 valida en Vita
+        potencia 2, rutas texturizada/no texturizada y el orden respecto a
+        `MODULATE`: `728` bytes, cinco primitivas, `sync=0`, píxeles
+        `840000`, `210000`, `ff0000`, `840000` y SHA-256
+        `602c6f3be0a3d31beec02186862ee239f6065d0605ebb37d19d30fba35d9aa18`.
+        Samples 47, 50 y 21 conservan sus capturas exactas.
+  - [ ] Añadir ambient por luz y el modo `GU_POWERED_DIFFUSE`.
   - [ ] Reproducir el alpha de material dentro del resultado de iluminación.
   - [ ] Añadir normal matrix inversa-transpuesta para escala no uniforme.
         Hasta entonces esos estados siguen rechazándose explícitamente.

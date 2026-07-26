@@ -689,7 +689,7 @@ quadrant is blue. It passes on hardware with `596` bytes, `sync=0`, four
 primitives and capture SHA-256
 `c95d5c051f0c6a84733bba3cbcaa414cb4e6010a4a783fb5db955a5c9fb71f2b`.
 
-## Directional, point and spot lighting subset
+## Directional, point, spot and specular lighting subset
 
 PSPSDK disassembly fixes the core lighting register contract: light enables
 are `0x18..0x1b`, color-material and model colors are `0x53..0x58`, global
@@ -756,10 +756,30 @@ The same enlarged textured vertex shader preserves sample 31 with lighting
 disabled and sample 45 texture+fog bit for bit; the latter retains SHA-256
 `c95d5c051f0c6a84733bba3cbcaa414cb4e6010a4a783fb5db955a5c9fb71f2b`.
 
+Disassembly of `sceGuSpecular` adds material power register `0x5b` as a
+float24. `sceGuLight(..., GU_DIFFUSE_AND_SPECULAR, ...)` selects light
+computation kind 1, while `sceGuLightMode` writes `0x5e`: single-color adds the
+specular component to the primary vertex color before texturing; separate mode
+carries it independently and adds it after the texture function. The shader
+uses the PSP half vector `normalize(L + (0,0,1))`, raises `max(dot(N,H),0)` to
+the material power and applies the same point/spot attenuation as diffuse.
+The exact opposite light/view vector uses the PSP-compatible `(0,0,1)`
+normalization fallback instead of producing NaN.
+
+Sample `51-gum-specular` covers both vertex programs and the texture ordering.
+With power 2 it produces half red `840000` for an untextured normal whose Z is
+`sqrt(1/2)`. A full highlight inside the primary color becomes `210000` after
+modulation by a `202020` texel; separate-specular produces `ff0000`, and the
+angled separate case returns `840000`. It passes on Vita with `728` bytes,
+five primitives, `sync=0` and capture SHA-256
+`602c6f3be0a3d31beec02186862ee239f6065d0605ebb37d19d30fba35d9aa18`.
+After the change, sample 47 untextured diffuse, sample 50 textured diffuse and
+sample 21 2D texture preserve their exact prior captures.
+
 Point/spot lights with negative, non-finite, all-zero or excessively large
 attenuation coefficients fail explicitly. Spot direction must be nonzero and
 cutoff is restricted to `[0,1]`. Lines/sprites, other framebuffer formats,
-per-light ambient/specular and separate-specular mode remain explicit draw
+per-light ambient and powered-diffuse computation remain explicit draw
 failures.
 Model/view transforms are accepted only when
 their 3x3 bases are orthogonal with uniform scale; non-uniform scale waits for
