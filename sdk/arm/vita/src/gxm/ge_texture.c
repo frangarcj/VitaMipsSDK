@@ -237,6 +237,43 @@ static uint32_t align_texture_offset(uint32_t offset)
   return (offset + 63u) & ~63u;
 }
 
+/* Highest fence value observed complete across every vertex arena
+   notification. GE runs a single GXM context, so fragment notifications for
+   scenes it submits complete in submission order regardless of which
+   rotating vertex arena rendered them: if a later-numbered fence has been
+   observed complete on any one notification address, every earlier-numbered
+   fence -- including ones tagged against a different arena's address -- is
+   also complete. That makes a plain max over the small, fixed arena count a
+   correct (not merely approximate) stand-in for "is fence F done" without
+   texture cache entries needing to remember which arena's notification
+   protects them. */
+static uint32_t texture_cache_completed_fence(const VitaMipsVitaGxm *gxm)
+{
+  uint32_t completed = 0u;
+  uint32_t index;
+  for (index = 0u; index < VITAMIPS_GXM_GE_VERTEX_ARENAS; index++) {
+    const volatile unsigned int *address =
+        gxm->ge_vertex_notifications[index].address;
+    uint32_t value = address ? (uint32_t)*address : 0u;
+    if (value > completed)
+      completed = value;
+  }
+  return completed;
+}
+
+static int texture_cache_all_evictable(const VitaMipsVitaGxm *gxm,
+                                       uint32_t completed_fence)
+{
+  uint32_t index;
+  for (index = 0u; index < gxm->ge_texture_cache_count; index++) {
+    const VitaMipsGxmTextureCacheEntry *entry = &gxm->ge_texture_cache[index];
+    if (entry->valid &&
+        !vitamips_gpu_fence_tag_evictable(&entry->fence, completed_fence))
+      return 0;
+  }
+  return 1;
+}
+
 static int texture_cache_lookup(VitaMipsVitaGxm *gxm,
                                 const VitaMipsGeTextureState *state,
                                 uint64_t pixels_hash, uint64_t clut_hash,
@@ -249,6 +286,10 @@ static int texture_cache_lookup(VitaMipsVitaGxm *gxm,
         entry->clut_hash == clut_hash &&
         vitamips_ge_texture_descriptor_matches(&entry->state, state)) {
       *texture = entry->texture;
+      /* Re-tag with the fence the current in-flight scene will retire
+         with, extending protection past whatever scene originally staged
+         this entry. */
+      vitamips_gpu_fence_tag_set(&entry->fence, gxm->ge_fence_next);
       gxm->ge_texture_cache_hits++;
       return 1;
     }
@@ -280,6 +321,11 @@ static void texture_cache_store(VitaMipsVitaGxm *gxm,
   entry->pixels_hash = pixels_hash;
   entry->clut_hash = clut_hash;
   entry->valid = 1;
+  /* Protected until the scene that is about to consume this texture
+     retires -- see ge_vertex_arena_signal() in gxm/ge.c, which assigns
+     gxm->ge_fence_next to the arena's fence at the matching end-of-scene
+     and only then increments it. */
+  vitamips_gpu_fence_tag_set(&entry->fence, gxm->ge_fence_next);
 }
 
 int vitamips_vita_gxm_ge_stage_texture(
@@ -395,18 +441,21 @@ int vitamips_vita_gxm_ge_stage_texture(
           clut_pixels, state->clut_blocks * 32u);
     if (texture_cache_lookup(
             gxm, state, pixels_hash, clut_hash, texture)) {
-      gxm->ge_texture_cache_reset_safe = 0;
       return 0;
     }
   }
 
-  /* Cache entries own monotonically allocated slices. A completed previous
-   * list is a safe eviction boundary because presentation calls sceGxmFinish.
-   * Never reset while the current scene can still reference an earlier slice. */
+  /* Cache entries own monotonically allocated slices of ge_texture_memory.
+   * Each entry is tagged with the fence of the scene that last referenced
+   * it (see texture_cache_store/texture_cache_lookup); resetting the whole
+   * cache and rewinding the cursor is only safe once every currently valid
+   * entry's fence has been observed complete, i.e. no GXM scene can still
+   * be sampling the memory about to be reused. There is no "presentation
+   * calls sceGxmFinish" shortcut here: normal presentation is a later,
+   * unrelated scanout scene and never waits for GE scenes to finish. */
   if (cacheable &&
-      gxm->ge_texture_cache_count >=
-          VITAMIPS_GXM_GE_TEXTURE_CACHE_ENTRIES &&
-      gxm->ge_texture_cache_reset_safe)
+      gxm->ge_texture_cache_count >= VITAMIPS_GXM_GE_TEXTURE_CACHE_ENTRIES &&
+      texture_cache_all_evictable(gxm, texture_cache_completed_fence(gxm)))
     texture_cache_reset(gxm);
   next_cursor = gxm->ge_texture_cursor;
   offset = 0u;
@@ -427,7 +476,8 @@ int vitamips_vita_gxm_ge_stage_texture(
     else
       next_cursor = palette_offset + palette_bytes;
   }
-  if (next_cursor == UINT32_MAX && gxm->ge_texture_cache_reset_safe) {
+  if (next_cursor == UINT32_MAX &&
+      texture_cache_all_evictable(gxm, texture_cache_completed_fence(gxm))) {
     texture_cache_reset(gxm);
     next_cursor = 0u;
     if (!direct) {
@@ -504,7 +554,5 @@ int vitamips_vita_gxm_ge_stage_texture(
     return result;
   if (cacheable)
     texture_cache_store(gxm, state, pixels_hash, clut_hash, texture);
-  if (cacheable)
-    gxm->ge_texture_cache_reset_safe = 0;
   return 0;
 }

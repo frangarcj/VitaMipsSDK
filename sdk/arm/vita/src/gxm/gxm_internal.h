@@ -8,6 +8,7 @@
 
 #include <vitamips/arm/vita/gxm.h>
 #include <vitamips/ge_primitive.h>
+#include <vitamips/gpu_arena.h>
 
 #define VITAMIPS_GXM_WIDTH 960u
 #define VITAMIPS_GXM_HEIGHT 544u
@@ -24,6 +25,13 @@
 #define VITAMIPS_GXM_PSP_HEIGHT 272u
 #define VITAMIPS_GXM_PSP_MAX_STRIDE 1024u
 #define VITAMIPS_GXM_GE_VERTEX_CAPACITY 4096u
+/* GPU scene submission is asynchronous: sceGxmEndScene() returns before the
+   GPU has finished reading the vertices a scene referenced. A single
+   monotonic arena reused by the very next list would let the CPU overwrite
+   vertices the GPU is still consuming. Three rotating arenas, each guarded
+   by its own completion fence (see vitamips/gpu_arena.h), give the GPU two
+   full lists of slack before a begin_list has to actually wait. */
+#define VITAMIPS_GXM_GE_VERTEX_ARENAS 3u
 #define VITAMIPS_GXM_GE_TEXTURE_CAPACITY (2u * 1024u * 1024u)
 #define VITAMIPS_GXM_GE_TEXTURE_CACHE_ENTRIES 16u
 #define VITAMIPS_GXM_GE_BLEND_CACHE_ENTRIES 32u
@@ -42,6 +50,10 @@ typedef struct VitaMipsGxmTextureCacheEntry {
   uint64_t pixels_hash;
   uint64_t clut_hash;
   int valid;
+  /* Fence of the most recent scene that referenced this entry. The slice
+     of ge_texture_memory it points at cannot be evicted/overwritten until
+     this fence is observed complete. */
+  VitaMipsGpuFenceTag fence;
 } VitaMipsGxmTextureCacheEntry;
 
 typedef struct VitaMipsGxmBlendCacheEntry {
@@ -163,7 +175,18 @@ struct VitaMipsVitaGxm {
   uint8_t *shared_cdram;
   uint32_t shared_cdram_size;
   int shared_cdram_mapped;
-  uint32_t ge_vertex_cursor;
+  /* Rotating fenced vertex staging arenas: ge_vertices holds
+     VITAMIPS_GXM_GE_VERTEX_ARENAS * VITAMIPS_GXM_GE_VERTEX_CAPACITY
+     vertices back to back, and this pool tracks, per arena, the bump
+     cursor and the fence protecting its current contents. */
+  VitaMipsGpuArenaPool ge_vertex_arena_pool;
+  SceGxmNotification ge_vertex_notifications[VITAMIPS_GXM_GE_VERTEX_ARENAS];
+  /* Monotonic fence sequence shared by every vertex arena and by texture
+     cache entries; never zero (0 means "no fence" / untagged). */
+  uint32_t ge_fence_next;
+  /* Count of begin_list calls that had to sceGxmNotificationWait() because
+     the next arena in rotation was still GPU-owned. */
+  uint32_t ge_vertex_arena_stalls;
   uint32_t ge_texture_cursor;
   VitaMipsGxmTextureCacheEntry
       ge_texture_cache[VITAMIPS_GXM_GE_TEXTURE_CACHE_ENTRIES];
@@ -203,7 +226,6 @@ struct VitaMipsVitaGxm {
   uint32_t ge_texture_cache_hits;
   uint32_t ge_texture_cache_misses;
   uint32_t ge_texture_cache_resets;
-  int ge_texture_cache_reset_safe;
 };
 
 /* Flips queued but not yet displayed. Written by the presenter and the

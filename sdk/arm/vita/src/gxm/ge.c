@@ -465,13 +465,29 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
            &gxm->ge_fragment_no_color_program)) < 0)
     return result;
   gxm->ge_vertices = vitamips_vita_gxm_alloc(
-      VITAMIPS_GXM_GE_VERTEX_CAPACITY * sizeof(VitaMipsGeVertex),
+      VITAMIPS_GXM_GE_VERTEX_ARENAS * VITAMIPS_GXM_GE_VERTEX_CAPACITY *
+          sizeof(VitaMipsGeVertex),
       SCE_GXM_MEMORY_ATTRIB_READ, &gxm->ge_vertex_uid);
   gxm->ge_texture_memory = vitamips_vita_gxm_alloc(
       VITAMIPS_GXM_GE_TEXTURE_CAPACITY, SCE_GXM_MEMORY_ATTRIB_READ,
       &gxm->ge_texture_uid);
   if (!gxm->ge_vertices || !gxm->ge_texture_memory)
     return -1;
+  {
+    uint32_t arena;
+    volatile unsigned int *notification_region =
+        sceGxmGetNotificationRegion();
+    vitamips_gpu_arena_pool_init(&gxm->ge_vertex_arena_pool,
+                                 VITAMIPS_GXM_GE_VERTEX_ARENAS,
+                                 VITAMIPS_GXM_GE_VERTEX_CAPACITY);
+    gxm->ge_fence_next = 1u;
+    gxm->ge_vertex_arena_stalls = 0u;
+    for (arena = 0u; arena < VITAMIPS_GXM_GE_VERTEX_ARENAS; arena++) {
+      gxm->ge_vertex_notifications[arena].address =
+          notification_region + arena;
+      gxm->ge_vertex_notifications[arena].value = 0u;
+    }
+  }
   {
     SceGxmRenderTargetParams target;
     void *depth;
@@ -511,6 +527,56 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
   return 0;
 }
 
+/* Signal the fence protecting the vertex arena that is about to stop being
+   current, and return the SceGxmNotification to hand to sceGxmEndScene() as
+   the fragment notification. Must run at every real end-of-scene event
+   (list end, suspend, and the mid-list target switch in ge_begin_scene) so
+   the GPU marks the arena's fence complete only once it has actually
+   finished reading it -- this is what replaces the previous "presentation
+   calls sceGxmFinish" assumption, which was false. */
+static SceGxmNotification *ge_vertex_arena_signal(VitaMipsVitaGxm *gxm)
+{
+  uint32_t arena =
+      vitamips_gpu_arena_pool_current(&gxm->ge_vertex_arena_pool);
+  uint32_t fence;
+  SceGxmNotification *notification;
+  if (arena == VITAMIPS_GPU_ARENA_FULL)
+    return NULL;
+  fence = gxm->ge_fence_next++;
+  notification = &gxm->ge_vertex_notifications[arena];
+  notification->value = fence;
+  vitamips_gpu_arena_pool_retire(&gxm->ge_vertex_arena_pool, fence);
+  return notification;
+}
+
+/* begin_list boundary: rotate to the next vertex arena in the fixed
+   VITAMIPS_GXM_GE_VERTEX_ARENAS rotation, blocking on that arena's own
+   notification only if the GPU has not yet finished the scene that last
+   used it. This is never called by resume_list: a suspended list keeps
+   writing into the arena the top-level begin_list already acquired, so the
+   cursor (and the arena's identity) survives suspend/resume exactly like
+   the old monotonic ge_vertex_cursor did, and an in-flight arena can never
+   be reset mid-list. */
+static int ge_vertex_arena_acquire(VitaMipsVitaGxm *gxm)
+{
+  uint32_t next =
+      vitamips_gpu_arena_pool_peek_next(&gxm->ge_vertex_arena_pool);
+  const SceGxmNotification *pending = &gxm->ge_vertex_notifications[next];
+  uint32_t completed = pending->address ? *pending->address : 0u;
+  uint32_t wait_fence;
+  if (vitamips_gpu_arena_pool_acquire(&gxm->ge_vertex_arena_pool, completed,
+                                      &wait_fence) == 0)
+    return 0;
+  gxm->ge_vertex_arena_stalls++;
+  {
+    SceGxmNotification wait_copy = *pending;
+    wait_copy.value = wait_fence;
+    sceGxmNotificationWait(&wait_copy);
+  }
+  return vitamips_gpu_arena_pool_acquire(&gxm->ge_vertex_arena_pool,
+                                         wait_fence, NULL);
+}
+
 int vitamips_vita_gxm_ge_begin_list(VitaMipsVitaGxm *gxm)
 {
   if (!gxm || !gxm->ge_initialized ||
@@ -520,11 +586,18 @@ int vitamips_vita_gxm_ge_begin_list(VitaMipsVitaGxm *gxm)
     vitamips_vita_gxm_unlock(gxm);
     return -1;
   }
+  if (ge_vertex_arena_acquire(gxm) < 0) {
+    vitamips_vita_gxm_unlock(gxm);
+    return -1;
+  }
   gxm->ge_list_active = 1;
   gxm->ge_scene_active = 0;
-  gxm->ge_vertex_cursor = 0;
-  gxm->ge_texture_cache_reset_safe = 1;
   return 0;
+}
+
+uint32_t vitamips_vita_gxm_ge_vertex_arena_stalls(const VitaMipsVitaGxm *gxm)
+{
+  return gxm ? gxm->ge_vertex_arena_stalls : 0u;
 }
 
 uint32_t vitamips_vita_gxm_ge_texture_cache_hits(
@@ -548,12 +621,15 @@ uint32_t vitamips_vita_gxm_ge_texture_cache_resets(
 static VitaMipsGeVertex *ge_reserve_vertices(VitaMipsVitaGxm *gxm,
                                              uint32_t count)
 {
-  VitaMipsGeVertex *vertices;
-  if (count > VITAMIPS_GXM_GE_VERTEX_CAPACITY - gxm->ge_vertex_cursor)
+  uint32_t arena =
+      vitamips_gpu_arena_pool_current(&gxm->ge_vertex_arena_pool);
+  uint32_t offset;
+  if (arena == VITAMIPS_GPU_ARENA_FULL)
     return NULL;
-  vertices = gxm->ge_vertices + gxm->ge_vertex_cursor;
-  gxm->ge_vertex_cursor += count;
-  return vertices;
+  offset = vitamips_gpu_arena_pool_reserve(&gxm->ge_vertex_arena_pool, count);
+  if (offset == VITAMIPS_GPU_ARENA_FULL)
+    return NULL;
+  return gxm->ge_vertices + arena * VITAMIPS_GXM_GE_VERTEX_CAPACITY + offset;
 }
 
 static SceGxmColorFormat ge_frame_color_format(uint32_t psp_format)
@@ -581,7 +657,7 @@ static int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
         gxm->ge_frame_format == frame_format)
       return 0;
     gxm->last_stage = "GE endScene target switch";
-    sceGxmEndScene(gxm->context, NULL, NULL);
+    sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm));
     gxm->ge_scene_active = 0;
   }
   /* An FBW of 960+ signals the Vita-extended 960x544 mode; those scenes
@@ -637,9 +713,11 @@ int vitamips_vita_gxm_ge_end_list(VitaMipsVitaGxm *gxm)
     return -1;
   if (gxm->ge_scene_active) {
     /* The frame lives in the PSP framebuffer memory now; the 60Hz scanout
-       presents whatever sceDisplaySetFrameBuf points at, like hardware. */
+       presents whatever sceDisplaySetFrameBuf points at, like hardware. The
+       fragment notification lets the *next* acquire of this arena (three
+       lists from now) know when the GPU is actually done reading it. */
     gxm->last_stage = "GE endScene";
-    result = sceGxmEndScene(gxm->context, NULL, NULL);
+    result = sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm));
   }
   gxm->ge_scene_active = 0;
   gxm->ge_list_active = 0;
@@ -648,7 +726,10 @@ int vitamips_vita_gxm_ge_end_list(VitaMipsVitaGxm *gxm)
 }
 
 /* Stall boundary of an incomplete list: flush the scene without presenting
-   and release the shared mutex so framebuffer blits can interleave. */
+   and release the shared mutex so framebuffer blits can interleave. The
+   scene genuinely ends here (sceGxmEndScene is called for real), so the
+   arena must be signaled exactly as at list end; resume_list does not
+   re-acquire, so the arena stays current and its cursor is untouched. */
 int vitamips_vita_gxm_ge_suspend_list(VitaMipsVitaGxm *gxm)
 {
   int result = 0;
@@ -656,7 +737,7 @@ int vitamips_vita_gxm_ge_suspend_list(VitaMipsVitaGxm *gxm)
     return -1;
   if (gxm->ge_scene_active) {
     gxm->last_stage = "GE endScene suspend";
-    result = sceGxmEndScene(gxm->context, NULL, NULL);
+    result = sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm));
     gxm->ge_scene_active = 0;
   }
   gxm->ge_list_active = 0;
@@ -675,9 +756,11 @@ int vitamips_vita_gxm_ge_resume_list(VitaMipsVitaGxm *gxm)
   }
   gxm->ge_list_active = 1;
   gxm->ge_scene_active = 0;
-  /* The list continues: keep the vertex arena cursor, and forbid texture
-     cache eviction because earlier segments may still be in flight. */
-  gxm->ge_texture_cache_reset_safe = 0;
+  /* The list continues: ge_vertex_arena_acquire() is deliberately not
+     called here, so the arena (and its bump cursor) acquired by the
+     top-level begin_list stays current across the stall. Texture cache
+     eviction safety no longer depends on list boundaries at all -- it is
+     gated per-entry by VitaMipsGpuFenceTag (see ge_texture.c). */
   return 0;
 }
 

@@ -60,6 +60,9 @@ uint32_t vitamips_vita_gxm_ge_texture_cache_misses(
     const VitaMipsVitaGxm *gxm);
 uint32_t vitamips_vita_gxm_ge_texture_cache_resets(
     const VitaMipsVitaGxm *gxm);
+/* Count of begin_list calls that had to sceGxmNotificationWait() because
+   the next vertex arena in rotation was still GPU-owned. */
+uint32_t vitamips_vita_gxm_ge_vertex_arena_stalls(const VitaMipsVitaGxm *gxm);
 
 /* Historical transport regression. Not part of the public GE design. */
 int vitamips_vita_gxm_draw_legacy(VitaMipsVitaGxm *gxm,
