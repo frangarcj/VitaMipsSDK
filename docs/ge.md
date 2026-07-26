@@ -671,10 +671,14 @@ the float24 of `far` and `0xCE` with the float24 of `1/(far - near)`; the
 `sceGuEnable` table maps `GU_FOG` to enable command `0x1F`. The portable
 decoder persists all four registers. The fog factor these registers imply
 is linear in eye depth — 1 at `far - 1/slope` (near) and 0 at `far` — but
-lowering it needs new shader variants across the 3D matrix, which requires
-hardware-in-the-loop iteration with vitaShaRK. Until then fogged 3D draws
-fail explicitly like lighting, and through-mode draws ignore fog as the PSP
-does.
+is now lowered in the transformed 3D vertex shaders, both textured and
+untextured. The vertex shader computes the factor from view-space Z and the
+fragment shader mixes RGB while preserving alpha; through-mode outputs a
+constant factor of 1 and therefore ignores fog as the PSP does. Sample
+`44-gum-fog` validates equal-size white panels at near=3, midpoint=6 and
+far=9. Hardware produces white, the exact 5650 midpoint `0x8482ff`, and blue,
+with `sync=0`, four primitives and capture SHA-256
+`2eb49ba7319912414efff98f00a0abedc417de94299fd2e9aa64687d2a0f01e9`.
 
 Alpha test is performed on the fragment's rounded 8-bit alpha and supports all
 eight PSP comparisons and every 8-bit mask. ARM converts the mask into eight

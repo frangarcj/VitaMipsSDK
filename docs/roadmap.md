@@ -915,11 +915,14 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         `verify-blend-fix-frame.sh`.
   - [x] Revertir el contrato de fog: `sceGuFog` emite `0xCF` color, `0xCD`
         far float24 y `0xCE` slope `1/(far-near)`; `GU_FOG` habilita `0x1F`.
-        Persistido en el decoder con regresión host; los draws 3D con fog
-        fallan explícitamente (through-mode lo ignora, como PSP).
-  - [ ] Bajar fog a variantes de shader (matriz 3D/texturizado) con
-        iteración vitaShaRK en hardware; después iluminación y el sistema
-        de shaders por clave de estado.
+        Persistido en el decoder con regresión host.
+  - [x] Bajar fog lineal a los shaders 3D con y sin textura, calculando el
+        factor en espacio de vista y mezclando sólo RGB; through-mode conserva
+        el color sin fog. El sample 44 GUM valida en Vita blanco a near=3,
+        mezcla 50% a z=6 y azul exacto a far=9: `532` bytes, cuatro primitivas,
+        `sync=0`, píxeles deterministas y SHA-256
+        `2eb49ba7319912414efff98f00a0abedc417de94299fd2e9aa64687d2a0f01e9`.
+        Quedan iluminación y el sistema más amplio de shaders por estado.
   - [x] Cerrar la proyección con `w` negativo: un vértice detrás del ojo
         dividía por `|w|` y proyectaba geometría espejada; ahora
         `w <= 0` falla el draw con regresión host. El culling real por
