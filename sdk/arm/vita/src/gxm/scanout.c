@@ -122,6 +122,8 @@ static int scanout_init_locked(VitaMipsVitaGxm *gxm)
       return result;
     gxm->shark_initialized = 1;
   }
+  if (gxm->shark_initialized)
+    vitamips_vita_gxm_enable_shader_log();
   if (!gxm->scanout_vertex_gxp) {
     gxm->last_stage = "compile scanout Cg";
     gxm->scanout_vertex_gxp = scanout_compile(scanout_vertex_cg,

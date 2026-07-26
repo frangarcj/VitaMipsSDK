@@ -79,6 +79,13 @@ static void light_position(VitaMipsGeState *state, uint32_t index,
   state->lighting.light[index].position[component] = decode_float24(argument);
 }
 
+static void light_attenuation(VitaMipsGeState *state, uint32_t index,
+                              uint32_t component, uint32_t argument)
+{
+  state->lighting.light[index].attenuation[component] =
+      decode_float24(argument);
+}
+
 static void light_color(VitaMipsGeState *state, uint32_t index,
                         uint32_t component, uint32_t argument)
 {
@@ -120,6 +127,10 @@ void vitamips_ge_state_init(VitaMipsGeState *state)
     state->lighting.light[1].diffuse_color = 0x00ffffffu;
     state->lighting.light[2].diffuse_color = 0x00ffffffu;
     state->lighting.light[3].diffuse_color = 0x00ffffffu;
+    state->lighting.light[0].attenuation[0] = 1.0f;
+    state->lighting.light[1].attenuation[0] = 1.0f;
+    state->lighting.light[2].attenuation[0] = 1.0f;
+    state->lighting.light[3].attenuation[0] = 1.0f;
   }
 }
 
@@ -493,6 +504,42 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
       break;
     case VITAMIPS_GE_CMD_LIGHT3_Z:
       light_position(state, 3u, 2u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT0_ATTENUATION_0:
+      light_attenuation(state, 0u, 0u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT0_ATTENUATION_1:
+      light_attenuation(state, 0u, 1u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT0_ATTENUATION_2:
+      light_attenuation(state, 0u, 2u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT1_ATTENUATION_0:
+      light_attenuation(state, 1u, 0u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT1_ATTENUATION_1:
+      light_attenuation(state, 1u, 1u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT1_ATTENUATION_2:
+      light_attenuation(state, 1u, 2u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT2_ATTENUATION_0:
+      light_attenuation(state, 2u, 0u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT2_ATTENUATION_1:
+      light_attenuation(state, 2u, 1u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT2_ATTENUATION_2:
+      light_attenuation(state, 2u, 2u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT3_ATTENUATION_0:
+      light_attenuation(state, 3u, 0u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT3_ATTENUATION_1:
+      light_attenuation(state, 3u, 1u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT3_ATTENUATION_2:
+      light_attenuation(state, 3u, 2u, argument);
       break;
     case VITAMIPS_GE_CMD_LIGHT0_AMBIENT:
       light_color(state, 0u, 0u, argument);

@@ -151,6 +151,7 @@ struct VitaMipsVitaGxm {
   const SceGxmProgramParameter *ge_fog_parameter;
   const SceGxmProgramParameter *ge_fog_color_parameter;
   const SceGxmProgramParameter *ge_light_direction_parameter[4];
+  const SceGxmProgramParameter *ge_light_attenuation_parameter[4];
   const SceGxmProgramParameter *ge_ambient_light_parameter;
   const SceGxmProgramParameter *ge_material_ambient_parameter;
   const SceGxmProgramParameter *ge_material_diffuse_parameter;
@@ -286,6 +287,7 @@ struct VitaMipsVitaGxm {
    display-queue thread; read by the scanout to stay non-blocking. */
 extern volatile int vitamips_gxm_pending_flips;
 
+void vitamips_vita_gxm_enable_shader_log(void);
 int vitamips_vita_gxm_lock(VitaMipsVitaGxm *gxm);
 /* Non-blocking counterpart to vitamips_vita_gxm_lock(): returns 0 and holds
    the mutex on success, or a negative result immediately (including
