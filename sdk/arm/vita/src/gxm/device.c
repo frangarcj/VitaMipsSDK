@@ -608,6 +608,13 @@ int vitamips_vita_gxm_lock(VitaMipsVitaGxm *gxm)
   return sceKernelLockMutex(gxm->mutex, 1, NULL);
 }
 
+int vitamips_vita_gxm_try_lock(VitaMipsVitaGxm *gxm)
+{
+  if (!gxm || gxm->mutex < 0)
+    return -1;
+  return sceKernelTryLockMutex(gxm->mutex, 1);
+}
+
 void vitamips_vita_gxm_unlock(VitaMipsVitaGxm *gxm)
 {
   if (gxm && gxm->mutex >= 0)

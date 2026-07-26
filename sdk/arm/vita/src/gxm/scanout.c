@@ -285,10 +285,25 @@ int vitamips_vita_gxm_scanout_memory(VitaMipsVitaGxm *gxm, const void *pixels,
                                      uint32_t pixel_format)
 {
   int result;
-  if (vitamips_vita_gxm_lock(gxm) < 0)
+  if (!gxm)
     return -1;
+  /* Non-blocking: a GE list can hold this mutex through a whole decode plus
+     draw callbacks (CDRAM cache maintenance, vertex conversion, texture
+     staging, GXM emission). Blocking here would stall the host tick's clock
+     publication, input polling and log drain for the full decode duration.
+     Skip this vblank instead -- a pure counter bump, no dirty/front/back
+     state touched -- and let the next tick retry. */
+  if (vitamips_vita_gxm_try_lock(gxm) < 0) {
+    gxm->scanout_skips++;
+    return 2;
+  }
   result = scanout_locked(gxm, pixels, width, height, stride_pixels,
                           pixel_format);
   vitamips_vita_gxm_unlock(gxm);
   return result;
+}
+
+uint32_t vitamips_vita_gxm_scanout_skips(const VitaMipsVitaGxm *gxm)
+{
+  return gxm ? gxm->scanout_skips : 0u;
 }

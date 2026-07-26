@@ -35,6 +35,10 @@ static void host_default_log_sink(void *context, const char *data, size_t size)
 
 static void host_suspend_quiesce(void *context)
 {
+  /* drain_presents now takes the GXM mutex (blocking) before draining, so
+     this cannot race a GE list still mid-decode/mid-emission on the
+     transport thread -- unlike the periodic scanout tick, suspend must
+     actually wait for exclusive ownership rather than skip. */
   int drain_result = vitamips_vita_gxm_drain_presents(context);
   /* ScePspemu calls LCDCSync only for its Compat-owned framebuffer. VitaMips
      presents through native GXM; draining that queue is its matching

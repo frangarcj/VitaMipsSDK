@@ -235,6 +235,10 @@ struct VitaMipsVitaGxm {
   uint32_t ge_texture_cache_hits;
   uint32_t ge_texture_cache_misses;
   uint32_t ge_texture_cache_resets;
+  /* Count of periodic host-tick scanout calls that found the GXM mutex
+     held by an in-progress GE list and skipped the vblank instead of
+     blocking (see vitamips_vita_gxm_scanout_memory()/try_lock). */
+  uint32_t scanout_skips;
 };
 
 /* Flips queued but not yet displayed. Written by the presenter and the
@@ -242,6 +246,13 @@ struct VitaMipsVitaGxm {
 extern volatile int vitamips_gxm_pending_flips;
 
 int vitamips_vita_gxm_lock(VitaMipsVitaGxm *gxm);
+/* Non-blocking counterpart to vitamips_vita_gxm_lock(): returns 0 and holds
+   the mutex on success, or a negative result immediately (including
+   SCE_KERNEL_ERROR_WAIT_TIMEOUT-shaped failures from sceKernelTryLockMutex)
+   if another thread -- in practice the GE transport thread decoding a list
+   -- already owns it. Used by the periodic host-tick scanout path, which
+   must never stall waiting for a long GE list. */
+int vitamips_vita_gxm_try_lock(VitaMipsVitaGxm *gxm);
 void vitamips_vita_gxm_unlock(VitaMipsVitaGxm *gxm);
 void *vitamips_vita_gxm_alloc(uint32_t size, uint32_t attributes,
                               SceUID *uid);

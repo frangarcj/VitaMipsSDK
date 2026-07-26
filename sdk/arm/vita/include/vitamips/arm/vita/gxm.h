@@ -23,15 +23,22 @@ int vitamips_vita_gxm_scanout_memory(VitaMipsVitaGxm *gxm, const void *pixels,
                                      uint32_t width, uint32_t height,
                                      uint32_t stride_pixels,
                                      uint32_t pixel_format);
+/* Count of vblanks where scanout_memory found the GXM mutex held by an
+   in-progress GE list (sceKernelTryLockMutex busy) and skipped rather than
+   blocked; a nonzero rate under a heavy GE workload is expected, not an
+   error. */
+uint32_t vitamips_vita_gxm_scanout_skips(const VitaMipsVitaGxm *gxm);
 
 /* PSP framebuffer and GE rendering share this presenter and final surface. */
 int vitamips_vita_gxm_blit(VitaMipsVitaGxm *gxm, const void *pixels,
                            uint32_t width, uint32_t height, uint32_t stride,
                            uint32_t pixel_format);
 int vitamips_vita_gxm_capture_ppm(VitaMipsVitaGxm *gxm, const char *path);
-/* Suspend quiesce: wait for pending flips so the process is not frozen
-   mid-present. The CDRAM swapchain persists across the freeze, so no
-   framebuffer snapshot is needed (ScePspemu's LCDCSync + memcpy analogue). */
+/* Suspend quiesce: take exclusive GXM ownership (blocking -- suspend must
+   wait out an in-flight GE list, unlike periodic scanout) and wait for
+   pending flips so the process is not frozen mid-present or mid-decode. The
+   CDRAM swapchain persists across the freeze, so no framebuffer snapshot is
+   needed (ScePspemu's LCDCSync + memcpy analogue). */
 int vitamips_vita_gxm_drain_presents(VitaMipsVitaGxm *gxm);
 
 int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm);

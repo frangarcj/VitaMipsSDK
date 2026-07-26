@@ -226,9 +226,24 @@ int vitamips_vita_gxm_blit(VitaMipsVitaGxm *gxm, const void *pixels,
 
 int vitamips_vita_gxm_drain_presents(VitaMipsVitaGxm *gxm)
 {
+  int lock_result;
   if (!gxm || !gxm->initialized)
     return -1;
+  /* Suspend quiesce, unlike the periodic scanout path, must actually wait:
+     the kernel is about to freeze the process, so draining while a GE list
+     is mid-decode/mid-emission on the transport thread would race that
+     list's use of framebuffers/sync objects. Take the same mutex GE holds
+     for a whole list (ge.c begin_list/end_list) so this cannot overlap one.
+     No deadlock: the caller is the suspend-ack worker thread (platform.c),
+     which never itself holds this mutex, and sceGxmDisplayQueueFinish()
+     only waits on the GPU/display-queue thread -- display_flip_callback()
+     (device.c) never touches gxm->mutex, so it cannot be blocked behind us
+     while we wait for it. */
+  lock_result = vitamips_vita_gxm_lock(gxm);
+  if (lock_result < 0)
+    return lock_result;
   sceGxmDisplayQueueFinish();
+  vitamips_vita_gxm_unlock(gxm);
   return 0;
 }
 
