@@ -157,6 +157,16 @@ green. Vita reports a 220-byte list, three primitives and `sync=0`; framebuffer
 SHA-256 is
 `f1ef1ca6d3c05a51bb3efa31f87f87715ce5e35bf76e5754f70cde258eed32c5`.
 
+`55-gu-depth-targets` alternates two real `sceGuDepthBuffer` addresses four
+times in one list. Each D16 target retains an independent depth winner, the
+MIPS reads the exact `40000/50000` values back from eDRAM after GPU retirement,
+and the framebuffer checker fixes both failed replacement draws.
+
+`56-gum-homogeneous-clip` covers CPU-projected screen primitives crossing the
+near/far planes or changing W sign. It proves clipped elements do not reject
+valid siblings in one `PRIM`, and fixes the visible point, line, two sprites
+and four outside regions by exact framebuffer pixels.
+
 `23-gu-lena` is the visual real-asset test: at
 build time it validates and extracts the 128x128 direct-16 TIM from the
 adjacent SuperPSX checkout, then passes its pixel block to unmodified PSPSDK

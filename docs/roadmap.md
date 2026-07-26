@@ -731,13 +731,13 @@ runtime ni conocer los registros Kermit.
 
 ## Fase 8 — GE de PSP sobre GXM
 
-Progreso funcional estimado del GE general: **75%**. Es una estimación
+Progreso funcional estimado del GE general: **78%**. Es una estimación
 ponderada por rutas de uso y validación real en Vita, no un porcentaje de
-opcodes: la ruta habitual que necesita gpSP está aproximadamente al 90%, pero
-siguen abiertos depth PSP persistente, clipping, pesos/morph, combinaciones de
-textura/LOD y coordenadas por normal/environment, coherencia stencil-alpha y
-scheduler completo. El núcleo de iluminación definido para triángulos 3D queda
-cerrado; esas tareas restantes pertenecen a otros bloques del GE.
+opcodes: la ruta habitual que necesita gpSP está aproximadamente al 92%, pero
+siguen abiertos pesos/morph, combinaciones de textura/LOD y coordenadas por
+normal/environment, coherencia stencil-alpha y scheduler completo. Depth D16,
+clipping homogéneo e iluminación quedan cerrados en sus subconjuntos definidos;
+las tareas restantes pertenecen a otros bloques del GE.
 
 Decisión de arquitectura: el antiguo `VitaMipsDrawList` no es una API pública
 ni la base del renderer. Sólo queda como evidencia histórica del puente
@@ -784,9 +784,15 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         scissor (`x=831` dentro, `x=832` fuera en la superficie Vita).
   - [x] Añadir patrones enfrentados que distingan inequívocamente cull y depth
         y verificarlos por píxel en una captura de hardware.
-- [ ] Completar el backend de depth PSP: `ZBP`/`ZBW` ya se decodifican y se
-      trazan, pero falta crear/reutilizar superficies por target, conservarlas
-      entre listas y exponer correctamente su contenido visible al MIPS.
+- [x] Completar el backend D16 de depth PSP: mapear `ZBP`/`ZBW` directamente
+      como superficie GXM D16 lineal sobre CDRAM, incluir el target en la
+      identidad de escena y forzar load/store entre cambios. El sample 55
+      alterna A→B→A→B, observa `switches=3`, recupera desde MIPS
+      A=`40000/0` y B=`0/50000`, conserva ambos rechazos `GEQUAL`, termina con
+      `520` bytes, seis primitivas, `sync=0` y SHA-256
+      `21c988488d55094adbaa721ba9bdd7a821332398b847ddc3e255b8d9c1ce04fd`.
+      GXM no ofrece D16+S8: stencil permanece privado y su alias con alpha
+      sigue en 8.5; un clear depth+stencil se divide sin alterar el SHA de 34.
 - [ ] Fase 8.3 — formatos de vértice, índices y transformaciones 3D/GUM.
   - [x] Revertir `sceGumDrawArray`, `sceGumUpdateMatrix` y los comandos
         model/view/projection/texture emitidos por `sceGuSetMatrix`.
@@ -806,8 +812,15 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         `GU_TRANSFORM_2D`, con galería y validación por framebuffer.
   - [x] Expandir points, lines y sprites 3D después de model/view/projection y
         viewport, no en coordenadas de objeto.
-  - [ ] Añadir clipping homogéneo de points/lines/sprites que crucen los planos
-        near/far o cambien el signo de W.
+  - [x] Añadir clipping homogéneo portable de points/lines/sprites contra
+        near, far y W positivo antes de la expansión en pantalla. Los line
+        strips recortados se emiten como pares independientes para no unir
+        huecos; un elemento fuera no descarta los válidos del mismo `PRIM`.
+        El sample 56 valida los tres planos, `512` bytes, `sync=0`, ocho
+        píxeles exactos y SHA-256
+        `00a541b625135d22feb46c81845d6ab40062695233f72685177205bcf9cf8e2b`.
+        El sample 19 conserva todos sus oráculos con SHA actualizado
+        `5ec41a2e5f17a99ff6359583770b83d702f8c5965ce21881d5a773aeb8c66c84`.
 - [ ] Fase 8.4 — texturas, swizzle, mipmaps y CLUT.
   - [x] Revertir en `libpspgu.a` los registros emitidos por
         `sceGuTexMode/Image/Filter/Wrap/Func/Scale/Offset`.
@@ -1009,11 +1022,15 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         `d112b955f6f42c6baf3e874a61a8551549416fb4fb4421b0e04588a3e0f9e582`.
         Samples 52 y 53 conservan bit a bit sus capturas anteriores.
   - [x] Cerrar la proyección con `w` negativo: un vértice detrás del ojo
-        dividía por `|w|` y proyectaba geometría espejada; ahora
-        `w <= 0` falla el draw con regresión host. El culling real por
-        primitiva del GE necesita sondeo en hardware.
+        dividía por `|w|` y proyectaba geometría espejada. El rechazo inicial
+        de todo el draw queda sustituido por el clipping por elemento del
+        sample 56, que conserva los hermanos válidos del mismo `PRIM`.
 - [ ] Fase 8.6 — scheduler fiel: listas múltiples, `CALL/RET`, `SIGNAL`,
       callbacks, break/continue y actualización incremental del stall.
+  - [ ] Hacer que `sceGuSync`/`sceGeListSync` espere también la notificación
+        de fragmentos GXM. Hoy sincroniza el retiro del decoder; la memoria
+        D16 es visible al MIPS tras el retiro real del GPU, que el sample 55
+        espera explícitamente antes de leer.
   - [x] Revertir en `libpspgu.a` `sceGuCallList` (`BASE`+`CALL`, y la pareja
         `SIGNAL_CALL 0x11`+`END` del call mode 1), el `RET` que emite
         `sceGuFinish` en contexto `GU_CALL`, y `sceGuSignal`

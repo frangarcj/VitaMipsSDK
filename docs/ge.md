@@ -147,17 +147,25 @@ exactly mirroring `FBP 0x9c`/`FBW 0x9d`. The decoder now retains
 retains `frame_address`/`frame_stride`, and they persist across list
 boundaries like the rest of the register file.
 
-This is decode fidelity only. The Vita backend does not yet select a
-depth/stencil surface from `depth_address`: every classic-resolution PSP
-render target still shares one private `psp_depth_surface`, and every
-extended scene still shares the device's `depth_surface` (see Stencil,
-below). Building per-target GXM depth surfaces, exposing PSP-visible depth
-results and reconciling PSP framebuffer-alpha/stencil aliasing needs
-hardware validation and its own design pass
-(`ARCHITECTURE_PERFORMANCE_REVIEW.md` P2); until then the backend only
-counts how often `depth_address` changes between scenes
-(`vitamips_vita_gxm_ge_depth_target_switches()`), so the gap is measurable
-on hardware without changing any rendering.
+The Vita backend maps those PSP-visible bytes directly as a GXM linear D16
+surface. A ZBP/ZBW change is part of scene identity, ends the previous scene,
+and binds a new descriptor over the mapped CDRAM address; forced load/store
+preserves its contents across list boundaries, stalls and target switches.
+Sample `55-gu-depth-targets` alternates A→B→A→B in one list. Vita reports
+three target switches, six primitives, `520` bytes and `sync=0`; MIPS reads
+back A=`40000/0` and B=`0/50000`, while both lower-depth replacement draws are
+rejected. The six exact framebuffer probes produce SHA-256
+`21c988488d55094adbaa721ba9bdd7a821332398b847ddc3e255b8d9c1ce04fd`.
+
+GXM has no combined D16+S8 format. Stencil-only operation therefore retains
+the private S8D24 surface, and a clear requesting both depth and stencil is
+split into a color+depth D16 draw and a depth+stencil private mirror draw.
+Sample 34 retains SHA-256
+`f1ef1ca6d3c05a51bb3efa31f87f87715ce5e35bf76e5754f70cde258eed32c5`.
+Framebuffer-alpha/stencil aliasing remains the separate gap documented below.
+The current scheduler retires decoded lists before the asynchronous GXM
+fragment notification; sample 55 therefore reads after GPU retirement, while
+exact `sceGuSync` GPU completion remains a phase-8.6 scheduler item.
 
 ## Fidelity rules
 
@@ -218,10 +226,11 @@ The completed phase-8.2 pattern emits two opposite windings while `GU_CCW` is
 active, then disables culling and emits a red triangle at depth `49152`
 followed by the same green triangle at `16384` under `GU_GEQUAL`. PSPSDK's
 `sceGuFrontFace` disassembly confirms that `GU_CCW` becomes GE direction `0`,
-meaning clockwise primitives are culled. On Vita the resulting list is `484`
-bytes (`121` words, `67` consumed), executes five primitives and synchronizes
-with result zero. Its capture has SHA-256
-`eb2792f02c058dedbcbb1876156ed228e69a4e22333000847aeb7fb88b1b53b2`.
+meaning clockwise primitives are culled. With the direct D16 backend the
+current Vita list is `512` bytes, executes five primitives and synchronizes
+with result zero. Its interior cull/depth oracles remain exact; the direct-D16
+path updates the complete capture SHA-256 to
+`e5b94714d0aef6b28c01b304f88f89a903831695334a631018ea98f17f31bde7`.
 
 `verify-ge-frame.sh` checks interior pixels without depending on antialiased
 edges: the retained winding is cyan at `(240,160)`, its reversed counterpart
@@ -230,12 +239,10 @@ though green was submitted later. The latter fails if depth testing, `GEQUAL`
 mapping or depth writes are missing. `capture-frame.sh` runs this verifier
 automatically after retrieval.
 
-The KU-managed direct-list path was validated on 2026-07-16 without changing
-that framebuffer. `15-gu-triangle` reported `484` bytes, `sync=0`,
-`direct=1 copy=1` and retained SHA-256
-`eb2792f02c058dedbcbb1876156ed228e69a4e22333000847aeb7fb88b1b53b2` with all
-pixel assertions passing. `direct=1` is the application list; the single copy
-is only libpspgu's internal K0 initialization list.
+The KU-managed direct-list path remains active (`direct=1`); all four exact
+framebuffer assertions and the MIPS uncached probes `ffe0/001f/1881` pass with
+the D16 target. The one published copy is only libpspgu's internal K0
+initialization list.
 
 `22-gu-texture-formats` then reported `628` bytes, `sync=0`, `direct=1`, 157
 decoded words, 111 consumed words and six primitives. All five direct/CLUT
@@ -291,10 +298,10 @@ the explicit subset described below; unsupported texture or lighting state
 still fails the draw instead of silently producing an approximation.
 
 `17-gum-perspective` draws a rotated cube from eight RGB565/S16 vertices and
-thirty-six U8 indices under `sceGumPerspective`. On Vita its `380`-byte list
-contains `95` words (`89` consumed), executes clear plus one draw, returns
-`sync=0` and has no Kermit timeout. The capture SHA-256 is
-`704a42dec87786da5e3a6d40173000d528be69b106d1a912b41a64f7523bb45e`.
+thirty-six U8 indices under `sceGumPerspective`. The D16 regression on Vita
+reports `408` bytes, executes clear plus one draw, returns `sync=0` and has no
+Kermit timeout. Its six perspective/depth probes pass and capture SHA-256 is
+`c79e2122ab6ae5ff4b0681792c6fdd51985860433ec1fd8e91a6dfad8c905b4e`.
 The three visible faces and a depth-controlled center pixel are checked with:
 
 ```sh
@@ -604,13 +611,16 @@ before a perspective matrix would look plausible but be wrong. VitaMips now
 has a portable model/view/projection and viewport stage for these 3D forms,
 then feeds its output into the same verified through-mode lowering. Generated
 screen quads disable culling because PSP culling does not apply to points,
-lines or rectangles. Triangle lists, strips and fans remain on the shader 3D
-path. Homogeneous clipping for primitives crossing near/far is still a
-separate fidelity step that needs a hardware probe of the GE's
-per-primitive culling; until then any vertex with clip `w <= 0` fails the
-draw loudly. The previous check used `|w|`, so a vertex behind the eye
-divided by negative w and projected mirrored geometry; that path is now
-closed and covered by a host regression.
+lines or rectangles. Triangle lists, strips and fans remain on the native
+shader 3D path, where GXM clips them. CPU-projected points, lines, line strips
+and sprites are clipped homogeneously against near, far and positive W before
+screen expansion. Clipped line strips become independent pairs so removed
+spans are never reconnected, and a rejected element no longer discards valid
+siblings from the same `PRIM`. X/Y clipping remains native raster
+region/scissor work. Sample `56-gum-homogeneous-clip` combines a visible and
+negative-W sprite pair, near-crossing line/sprite and inside/outside points.
+Vita reports `512` bytes, `sync=0`, eight exact probes and SHA-256
+`00a541b625135d22feb46c81845d6ab40062695233f72685177205bcf9cf8e2b`.
 
 `18-gu-primitives` emits clear plus all six previously missing forms through
 the real PSPSDK `libpspgu.a`. The 2026-07-16 Vita run reports a `272`-byte list,
@@ -630,10 +640,11 @@ VERIFY=./verify-primitives-frame.sh \
 perspective and view matrices. It enables culling deliberately, emits three
 points, a line, a line strip and a sprite whose diagonal vertices have
 different object-space Z values. The resulting rectangle therefore proves
-that corner mixing happens after the perspective divide. The Vita run reports
-a `416`-byte list, `104` words (`98` consumed), five primitives, four draws
-with `project=1`, `sync=0` and no Kermit timeout. Its capture SHA-256 is
-`148a9f5a0f1d0bb91db1696b86c41bc91e48b2d598b58493f72e25357030ff8e`.
+that corner mixing happens after the perspective divide. The clipping
+regression reports a `444`-byte list, five primitives, `sync=0` and no Kermit
+timeout. Every existing pixel oracle remains exact; independent clipped line
+segments update the full capture SHA-256 to
+`5ec41a2e5f17a99ff6359583770b83d702f8c5965ce21881d5a773aeb8c66c84`.
 
 ```sh
 VERIFY=./verify-screen-primitives-frame.sh \

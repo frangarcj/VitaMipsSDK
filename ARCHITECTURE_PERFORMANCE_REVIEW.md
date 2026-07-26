@@ -380,38 +380,20 @@ Acceptance criteria:
 - Test a list exceeding 4096 normalized vertices.
 - Verify triangle strip/fan seams and indexed continuity across chunks.
 
-### P2: Depth-buffer addressing is absent from the renderer state
+### P2: Depth-buffer addressing (resolved for D16; stencil alias open)
 
-Evidence:
+Resolution:
 
-- `VitaMipsGeRasterState` in `sdk/common/include/vitamips/ge.h:169-226` stores
-  only color framebuffer address/stride/format.
-- The command model does not retain the PSP depth-buffer pointer/width pair.
-- `sdk/arm/vita/src/gxm/ge.c:476-507` allocates one private PSP depth/stencil
-  surface and reuses it for all PSP render targets.
-
-Impact:
-
-The current architecture cannot faithfully preserve depth memory, switch depth
-targets, support offscreen depth passes or expose depth results through PSP
-memory. PSP stencil semantics also interact with framebuffer alpha, while the
-current GXM stencil storage is private.
-
-Required direction:
-
-- Decode and retain ZBP/ZBW address and stride in the GE raster state.
-- Decide which PSP depth formats can map directly to GXM and which require a
-  mirror/conversion strategy.
-- Associate depth/stencil ownership with the selected PSP render target rather
-  than with one global private surface.
-- Document and test framebuffer-alpha/stencil behavior explicitly.
-
-Acceptance criteria:
-
-- Switch between two color/depth target pairs and recover the previous depth
-  contents.
-- Run an offscreen depth pass followed by reuse.
-- Validate stencil and framebuffer alpha observations from PSP-visible memory.
+- `VitaMipsGeRasterState` retains ZBP/ZBW address and stride.
+- The backend binds mapped PSP memory directly as a linear GXM D16 surface;
+  target switches end the scene and force store/load preserves contents.
+- Sample 55 switches A→B→A→B, reads exact values from MIPS and passes six
+  framebuffer probes (`switches=3`, SHA-256 `21c98848...`).
+- GXM exposes no D16+S8 format. Stencil remains private S8D24 and the PSP
+  framebuffer-alpha alias is still the explicit phase-8.5 gap. A combined
+  depth+stencil clear is split so both stores remain valid.
+- Exact GPU-completion semantics for `sceGuSync` belong to scheduler phase
+  8.6; D16 memory is visible after the GXM fragment notification.
 
 ### P3: Fixed shaders are compiled at runtime on every start
 
@@ -444,7 +426,8 @@ Required direction:
 5. Make periodic scanout nonblocking on the GXM mutex.
 6. Replace per-draw texture hashing with `TFLUSH` generations.
 7. Lift primitive/arena limits using chunking and the fenced allocator.
-8. Model ZBP/ZBW and target-specific depth/stencil memory.
+8. Model ZBP/ZBW and target-specific depth memory. **Done for D16; stencil
+   alias remains.**
 9. Precompile fixed shaders and reserve runtime compilation for real variants.
 
 The first two items should be treated as correctness blockers. Avoid combining
@@ -509,8 +492,8 @@ All ten findings are confirmed in substance. Corrections and additions:
   exclusive ownership" is not true even today — `host_suspend_quiesce` →
   `vitamips_vita_gxm_drain_presents` never takes the GXM mutex. Closing that
   gap is additional, unlisted work.
-- P2 depth: understated — ZBP/ZBW are absent from the command enum entirely;
-  the decoder silently ignores those opcodes.
+- P2 depth: resolved for native D16 target memory; the remaining issue is the
+  deliberately separate stencil/framebuffer-alpha alias.
 - P3 shaders: easier than implied. The build already embeds precompiled GXP
   (`runner/vita/shaders/clear_{v,f}.gxp` via `add_resources`), so the
   precedent exists; but the repo contains no offline Cg compiler step, so new
