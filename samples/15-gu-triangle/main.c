@@ -98,6 +98,21 @@ int main(void)
          finish_bytes, sync_result, direct_lists, published_lists,
          pass ? "PASS" : "FAIL");
 
+  /* Log-based frame oracle: read rendered pixels straight from eDRAM (the
+     framebuffer memory is the source of truth) through the uncached mirror,
+     well after the GPU has retired the list. Expected 565 values: cyan
+     triangle 0xffe0, depth-test red winner 0x001f, background 0x1881. A
+     verifier that greps these survives display/capture-path changes. */
+  {
+    volatile uint16_t *fb = (volatile uint16_t *)(0xA0000000u |
+        (uint32_t)(uintptr_t)sceGeEdramGetAddr());
+    int probe_wait;
+    for (probe_wait = 0; probe_wait < 30; probe_wait++)
+      sceDisplayWaitVblankStart();
+    printf("probe cyan(120,80)=%04x depth(240,200)=%04x bg(450,20)=%04x\n",
+           fb[80 * 512 + 120], fb[200 * 512 + 240], fb[20 * 512 + 450]);
+  }
+
   for (;;)
     sceDisplayWaitVblankStart();
   return 0;
