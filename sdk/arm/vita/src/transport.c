@@ -123,6 +123,7 @@ int vitamips_vita_transport_register(VitaMipsVitaTransport *transport,
 int vitamips_vita_transport_start(VitaMipsVitaTransport *transport)
 {
   uint32_t i;
+  uint32_t started;
   int result;
   if (!transport || !transport->platform || !transport->route_count)
     return -1;
@@ -134,6 +135,8 @@ int vitamips_vita_transport_start(VitaMipsVitaTransport *transport)
                               0x10000100, 0x10000, 0, 0, 0);
     if (transport->routes[i].thread < 0)
     {
+      /* None of these threads ever ran; deleting them directly is safe,
+         no Stop/join needed. */
       result = transport->routes[i].thread;
       transport->running = 0;
       while (i > 0)
@@ -145,21 +148,64 @@ int vitamips_vita_transport_start(VitaMipsVitaTransport *transport)
       return result;
     }
   }
-  for (i = 0; i < transport->route_count; i++)
+  for (started = 0; started < transport->route_count; started++)
   {
-    VitaMipsVitaThreadArg argument = {transport, i};
-    result = sceKernelStartThread(transport->routes[i].thread,
+    VitaMipsVitaThreadArg argument = {transport, started};
+    result = sceKernelStartThread(transport->routes[started].thread,
                                   sizeof(argument), &argument);
     if (result < 0)
+      goto fail_started;
+  }
+  /* Bound the readiness wait (~2s of 100us polls) instead of spinning
+     forever if a route thread never reports ready; treat that the same as
+     a start failure so a stuck host does not hang before host_unwind can
+     run. */
+  for (i = 0; i < transport->route_count; i++)
+  {
+    uint32_t spins;
+    for (spins = 0; !transport->routes[i].ready && spins < 20000u; spins++)
+      sceKernelDelayThread(100);
+    if (!transport->routes[i].ready)
     {
-      transport->running = 0;
-      return result;
+      result = -1;
+      goto fail_started;
     }
   }
-  for (i = 0; i < transport->route_count; i++)
-    while (!transport->routes[i].ready)
-      sceKernelDelayThread(100);
   return 0;
+
+fail_started:
+  /* Routes [0, started) are running threads that may already be parked in
+     sceCompatWaitAndGetRequest(); there is no poison primitive, so
+     sceCompatStop() is the only way to unblock them (mirrors host_unwind's
+     Stop-before-join rule; transport->platform is the same VitaMipsVitaPlatform
+     the host owns, so this leaves compat_started/compat state consistent
+     for whatever unwind path the caller takes next). Routes
+     [started, route_count) were created but never ran and can be deleted
+     directly. */
+  transport->running = 0;
+  vitamips_vita_platform_stop(transport->platform);
+  for (i = 0; i < started; i++)
+  {
+    SceUInt timeout = 500000;
+    if (transport->routes[i].thread < 0)
+      continue;
+    if (sceKernelWaitThreadEnd(transport->routes[i].thread, 0, &timeout) >= 0)
+    {
+      sceKernelDeleteThread(transport->routes[i].thread);
+      transport->routes[i].thread = -1;
+    }
+    /* else: leave the UID live so a later vitamips_vita_transport_join()
+       retry (host_unwind always calls it) can attempt cleanup again. */
+    transport->routes[i].ready = 0;
+  }
+  for (i = started; i < transport->route_count; i++)
+  {
+    if (transport->routes[i].thread >= 0)
+      sceKernelDeleteThread(transport->routes[i].thread);
+    transport->routes[i].thread = -1;
+    transport->routes[i].ready = 0;
+  }
+  return result;
 }
 
 void vitamips_vita_transport_request_stop(VitaMipsVitaTransport *transport)
@@ -168,18 +214,30 @@ void vitamips_vita_transport_request_stop(VitaMipsVitaTransport *transport)
     transport->running = 0;
 }
 
-void vitamips_vita_transport_join(VitaMipsVitaTransport *transport)
+int vitamips_vita_transport_join(VitaMipsVitaTransport *transport)
 {
   uint32_t i;
+  int status = 0;
   if (!transport)
-    return;
+    return -1;
   for (i = 0; i < transport->route_count; i++)
   {
     SceUInt timeout = 500000;
+    int wait_result;
     if (transport->routes[i].thread < 0)
       continue;
-    if (sceKernelWaitThreadEnd(transport->routes[i].thread, 0, &timeout) >= 0)
-      sceKernelDeleteThread(transport->routes[i].thread);
+    wait_result = sceKernelWaitThreadEnd(transport->routes[i].thread, 0,
+                                        &timeout);
+    if (wait_result < 0)
+    {
+      /* Still live: keep the UID so a retry can attempt the join again
+         instead of silently forgetting a worker that may still touch
+         service/platform state after teardown proceeds. */
+      status = wait_result;
+      continue;
+    }
+    sceKernelDeleteThread(transport->routes[i].thread);
     transport->routes[i].thread = -1;
   }
+  return status;
 }

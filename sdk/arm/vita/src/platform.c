@@ -37,6 +37,9 @@ int vitamips_vita_platform_start(VitaMipsVitaPlatform *platform,
     return -1;
   memset(platform, 0, sizeof(*platform));
   platform->last_compat_status = -1;
+  platform->suspend_thread = -1;
+  platform->suspend_prepare_sema = -1;
+  platform->suspend_prepared_sema = -1;
   platform->last_stage = "alloc-cdram";
   result = sceCompatAllocCdramWithHole(&platform->cdram);
   if (result < 0)
@@ -94,12 +97,18 @@ void vitamips_vita_platform_stop(VitaMipsVitaPlatform *platform)
 
 void vitamips_vita_platform_finish(VitaMipsVitaPlatform *platform)
 {
-  if (platform && platform->compat_initialized) {
+  if (!platform)
+    return;
+  /* Defensive: the normal path stops the suspend-ack worker explicitly in
+     host_unwind before this runs. Cover callers that reach finish directly
+     (e.g. the fail: path in start above) without leaking a live thread. */
+  if (platform->suspend_thread >= 0)
+    vitamips_vita_platform_stop_suspend_ack(platform);
+  if (platform->compat_initialized) {
     sceCompatUninit();
     platform->compat_initialized = 0;
   }
-  if (platform)
-    platform->shared = 0;
+  platform->shared = 0;
 }
 
 static uint64_t wall_calendar_us(void)
@@ -153,12 +162,6 @@ static int complete_resume(VitaMipsVitaPlatform *platform)
   return vitamips_lifecycle_complete_resume(lifecycle);
 }
 
-static struct {
-  VitaMipsVitaPlatform *platform;
-  void (*quiesce)(void *context);
-  void *context;
-} g_suspend_ack;
-
 extern int sceClibPrintf(const char *format, ...);
 
 /* ScePspemu imports these two user functions from SceAppMgrUser. VitaSDK
@@ -175,24 +178,29 @@ extern int sceAppMgrReceiveEvent(SceAppMgrSystemEvent *event);
    edge and must not be turned into one. */
 #define VITAMIPS_APPMGR_EVENT_EXIT_REQUEST 0x20000001u
 
-/* Mirror ScePspemuPrepareSuspend (FUN_8100465c, reversed): register the sema
-   pair so the kernel raises `prepare` on a power event and then blocks the
-   whole transition on our `prepared` ack before it freezes the process. */
+/* Mirror ScePspemuPrepareSuspend (FUN_8100465c, reversed): the kernel raises
+   `prepare` on a power event and then blocks the whole transition on our
+   `prepared` ack before it freezes the process. The semaphore pair is now
+   created/registered by vitamips_vita_platform_start_suspend_ack() below and
+   owned by the platform, not by this worker; the worker only waits on and
+   signals the UIDs it is handed through argp. */
 static int vitamips_suspend_thread(SceSize args, void *argp)
 {
+  VitaMipsVitaPlatform *platform;
   SceUID prepare;
   SceUID prepared;
   (void)args;
-  (void)argp;
-  prepare = sceKernelCreateSema("VitaMipsPrepareSuspend", 0, 0, 1, 0);
-  prepared = sceKernelCreateSema("VitaMipsPreparedSuspend", 0, 0, 1, 0);
-  if (prepare < 0 || prepared < 0)
-    return -1;
-  sceCompatSetSuspendSema(prepare, prepared);
+  platform = *(VitaMipsVitaPlatform **)argp;
+  prepare = platform->suspend_prepare_sema;
+  prepared = platform->suspend_prepared_sema;
   for (;;) {
     int status;
     int ack_result;
     if (sceKernelWaitSema(prepare, 1, 0) != 0)
+      break;
+    /* Woken either by a real power event or by stop_suspend_ack's wakeup
+       signal; check the stop flag before touching Compat/lifecycle state. */
+    if (platform->suspend_stop_requested)
       break;
     status = sceCompatGetStatus();
     /* ScePspemu waits at 1 ms intervals, with a 10 s bound, for a transient
@@ -208,9 +216,9 @@ static int vitamips_suspend_thread(SceSize args, void *argp)
                     "signal=%d\n", status, ack_result);
       continue;
     }
-    if (g_suspend_ack.quiesce)
-      g_suspend_ack.quiesce(g_suspend_ack.context);
-    if (begin_suspend(g_suspend_ack.platform) < 0) {
+    if (platform->suspend_quiesce)
+      platform->suspend_quiesce(platform->suspend_quiesce_context);
+    if (begin_suspend(platform) < 0) {
       sceClibPrintf("[VitaMips] suspend lifecycle begin failed\n");
       continue;
     }
@@ -349,22 +357,95 @@ int vitamips_vita_platform_start_suspend_ack(VitaMipsVitaPlatform *platform,
                                              void (*quiesce)(void *context),
                                              void *context)
 {
+  SceUID prepare;
+  SceUID prepared;
   SceUID thread;
   int result;
   if (!platform)
     return -1;
-  g_suspend_ack.platform = platform;
-  g_suspend_ack.quiesce = quiesce;
-  g_suspend_ack.context = context;
-  thread = sceKernelCreateThread("VitaMipsSuspendAck",
-                                 vitamips_suspend_thread, 0x5F, 0x1000,
-                                 0, 0, 0);
-  if (thread < 0)
-    return thread;
-  result = sceKernelStartThread(thread, 0, 0);
-  if (result < 0)
+  platform->last_stage = "suspend-ack";
+  prepare = sceKernelCreateSema("VitaMipsPrepareSuspend", 0, 0, 1, 0);
+  if (prepare < 0)
+    return prepare;
+  prepared = sceKernelCreateSema("VitaMipsPreparedSuspend", 0, 0, 1, 0);
+  if (prepared < 0) {
+    sceKernelDeleteSema(prepare);
+    return prepared;
+  }
+  result = sceCompatSetSuspendSema(prepare, prepared);
+  if (result < 0) {
+    sceKernelDeleteSema(prepared);
+    sceKernelDeleteSema(prepare);
+    return result;
+  }
+  platform->suspend_prepare_sema = prepare;
+  platform->suspend_prepared_sema = prepared;
+  platform->suspend_quiesce = quiesce;
+  platform->suspend_quiesce_context = context;
+  platform->suspend_stop_requested = 0;
+  thread = sceKernelCreateThread("VitaMipsSuspendAck", vitamips_suspend_thread,
+                                 0x5F, 0x1000, 0, 0, 0);
+  if (thread < 0) {
+    result = thread;
+    goto fail;
+  }
+  result = sceKernelStartThread(thread, sizeof(platform), &platform);
+  if (result < 0) {
     sceKernelDeleteThread(thread);
+    goto fail;
+  }
+  platform->suspend_thread = thread;
+  return 0;
+
+fail:
+  /* No documented sceCompat call unregisters or neutralizes a suspend sema
+     pair (compat.h only exposes Set, never Clear/unregister), and
+     re-registering with invalid IDs is unverified on hardware we cannot
+     test against here. Deleting the semaphores we just created is still
+     correct kernel-object hygiene; the residual risk is a real power event
+     racing this failure path before vitamips_host_start's caller unwinds
+     and exits the process, which is an existing hardware-only risk this
+     change cannot close without a documented unregister API. */
+  sceKernelDeleteSema(prepared);
+  sceKernelDeleteSema(prepare);
+  platform->suspend_prepare_sema = -1;
+  platform->suspend_prepared_sema = -1;
   return result;
+}
+
+int vitamips_vita_platform_stop_suspend_ack(VitaMipsVitaPlatform *platform)
+{
+  SceUInt timeout;
+  int wait_result;
+  if (!platform || platform->suspend_thread < 0)
+    return 0;
+  platform->suspend_stop_requested = 1;
+  /* Wake the worker if it is parked on prepare; a genuine power event that
+     signals concurrently is harmless; the worker checks the stop flag
+     immediately after waking, before touching Compat/lifecycle state. */
+  sceKernelSignalSema(platform->suspend_prepare_sema, 1);
+  timeout = 2000000; /* 2s bound, matching the transport route-ready cap. */
+  wait_result = sceKernelWaitThreadEnd(platform->suspend_thread, 0, &timeout);
+  if (wait_result < 0)
+    /* Still live: keep the UID (and the stop flag set) so a retry can
+       attempt the join again instead of silently forgetting a live
+       thread with a pointer to a host/GXM object that may be destroyed
+       next. */
+    return wait_result;
+  sceKernelDeleteThread(platform->suspend_thread);
+  platform->suspend_thread = -1;
+  /* See the matching comment in start_suspend_ack's fail: path: there is no
+     documented way to unregister/neutralize the Compat suspend sema pair,
+     so we do not attempt to re-register it here. Deleting the semaphores is
+     safe on the normal teardown path because the caller (host_unwind) stops
+     this worker before or alongside sceCompatStop(); once Compat is being
+     torn down no further prepare edge is expected. */
+  sceKernelDeleteSema(platform->suspend_prepared_sema);
+  sceKernelDeleteSema(platform->suspend_prepare_sema);
+  platform->suspend_prepared_sema = -1;
+  platform->suspend_prepare_sema = -1;
+  platform->suspend_stop_requested = 0;
+  return 0;
 }
 
 void *vitamips_vita_map_token(VitaMipsVitaPlatform *platform, int token)

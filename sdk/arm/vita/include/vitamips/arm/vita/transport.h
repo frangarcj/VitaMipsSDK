@@ -32,6 +32,11 @@ int vitamips_vita_transport_register(VitaMipsVitaTransport *transport,
                                      const VitaMipsArmService *service);
 int vitamips_vita_transport_start(VitaMipsVitaTransport *transport);
 void vitamips_vita_transport_request_stop(VitaMipsVitaTransport *transport);
-void vitamips_vita_transport_join(VitaMipsVitaTransport *transport);
+/* Join every route thread with a bounded per-route wait. Returns 0 if every
+   route joined; on a per-route timeout returns the negative
+   sceKernelWaitThreadEnd status, leaves that route's thread UID intact (so
+   a later retry can attempt the join again) and does not delete or
+   terminate the still-live thread. */
+int vitamips_vita_transport_join(VitaMipsVitaTransport *transport);
 
 #endif

@@ -146,24 +146,45 @@ int vitamips_host_add_service(VitaMipsHost *host, VitaMipsServiceOps *ops)
   return 0;
 }
 
-/* The one teardown path, shared by shutdown and every start failure. The
-   ordering difference is deliberate and hardware-derived: after a clean
-   start, join every Compat producer before Stop so Compat never drops to
-   state 1 mid sceCompatWaitAndGetRequest/sceCompatReturnValueEx
-   (research/pspemu_shutdown_flow.md). When start itself failed, workers may
-   be parked in the scanner with MIPS never driving requests, so Stop first
-   to unblock them, then join. */
+/* The one teardown path, shared by shutdown and every start failure.
+   Ordering is hardware-derived (research/pspemu_shutdown_flow.md): on a
+   clean shutdown no worker may be mid sceCompatWaitAndGetRequest/
+   sceCompatReturnValueEx when sceCompatStop() flips the Compat provider,
+   so the first join runs before Stop. But there is no poison/cancel
+   primitive in the RPC command space or the SceCompat API, so a worker
+   parked idle in the scanner can only be unblocked by Stop itself: when
+   the bounded first join reports stragglers, Stop then re-join is the
+   documented fallback (pending hardware validation of that edge). Whenever
+   platform_started is set, sceCompatStart() already succeeded inside
+   vitamips_vita_platform_start(), so vitamips_vita_platform_stop() always
+   has a real Compat session to stop, whether or not transport ever
+   started.
+
+   The suspend-ack worker is stopped first, ahead of Compat: it is only
+   ever woken through our own semaphore (never Compat's), so it does not
+   need Stop to unblock, and stopping the most-recently-started resource
+   first keeps this path LIFO with how vitamips_host_start brought things
+   up. */
 static void host_unwind(VitaMipsHost *host)
 {
   uint32_t index;
-  if (host->transport_started) {
+  int suspend_result = vitamips_vita_platform_stop_suspend_ack(&host->platform);
+  if (suspend_result < 0)
+    sceClibPrintf("[VitaMips] suspend-ack stop timed out: %d\n",
+                  suspend_result);
+  if (host->transport_started || host->platform_started) {
+    int join_result;
     vitamips_vita_transport_request_stop(&host->transport);
-    vitamips_vita_transport_join(&host->transport);
+    join_result = host->transport_started
+                      ? vitamips_vita_transport_join(&host->transport)
+                      : 0;
     vitamips_vita_platform_stop(&host->platform);
-  } else if (host->platform_started) {
-    vitamips_vita_transport_request_stop(&host->transport);
-    vitamips_vita_platform_stop(&host->platform);
-    vitamips_vita_transport_join(&host->transport);
+    if (join_result < 0) {
+      join_result = vitamips_vita_transport_join(&host->transport);
+      if (join_result < 0)
+        sceClibPrintf("[VitaMips] transport join timed out after Stop: %d "
+                      "(worker may still be live)\n", join_result);
+    }
   }
   for (index = host->services_started; index-- > 0;) {
     VitaMipsServiceOps *ops = host->services[index];
@@ -339,8 +360,16 @@ int vitamips_host_start(VitaMipsHost *host)
   result = vitamips_vita_platform_start_suspend_ack(&host->platform,
                                                     host_suspend_quiesce,
                                                     host->gxm);
-  if (result < 0)
-    sceClibPrintf("[VitaMips] suspend ack thread failed: %d\n", result);
+  if (result < 0) {
+    /* A host that advertises suspend support to the shell but cannot
+       actually quiesce/ack it is unsafe: the kernel would block the whole
+       suspend transition forever with the LED blinking. Treat this as
+       fatal rather than continuing silently. */
+    sceClibPrintf("[VitaMips] suspend ack install failed at %s: %d\n",
+                  vitamips_vita_platform_last_stage(&host->platform), result);
+    host_unwind(host);
+    return result;
+  }
   /* A homebrew titleid never receives AppMgr's cooperative close event, so
      Shell's PS/close gesture would kill the process mid-flight. Lock PS_BTN_2
      so that gesture cannot act; SELECT+START in the tick is the controlled

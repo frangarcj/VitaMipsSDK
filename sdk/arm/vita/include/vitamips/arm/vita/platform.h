@@ -29,6 +29,16 @@ typedef struct VitaMipsVitaPlatform {
   int last_compat_status;
   const char *last_stage;
   int exit_requested;
+  /* Suspend-ack worker state (see vitamips_vita_platform_start_suspend_ack
+     and _stop_suspend_ack below). -1 in a SceUID field means "no live
+     kernel object"; these replace what used to be a process-global
+     singleton so the platform fully owns and can join this thread. */
+  SceUID suspend_thread;
+  SceUID suspend_prepare_sema;
+  SceUID suspend_prepared_sema;
+  void (*suspend_quiesce)(void *context);
+  void *suspend_quiesce_context;
+  volatile int suspend_stop_requested;
 } VitaMipsVitaPlatform;
 
 int vitamips_vita_platform_start(VitaMipsVitaPlatform *platform,
@@ -66,6 +76,16 @@ void vitamips_vita_platform_exit_to_liveboard(VitaMipsVitaPlatform *platform);
 int vitamips_vita_platform_start_suspend_ack(VitaMipsVitaPlatform *platform,
                                              void (*quiesce)(void *context),
                                              void *context);
+/* Stop and fully tear down the suspend-ack worker: signal it to wake, join
+   with a bounded timeout, then delete the thread and both Compat
+   semaphores. A no-op if the worker was never started or was already
+   stopped. Returns 0 on success; on a join timeout returns the negative
+   sceKernelWaitThreadEnd status and retains the thread UID so a caller can
+   retry cleanup instead of leaking/forgetting a still-live thread. Call
+   this before sceCompatUninit(); it does not itself require Compat to be
+   stopped, since the worker is woken through our own semaphore, not
+   Compat's. */
+int vitamips_vita_platform_stop_suspend_ack(VitaMipsVitaPlatform *platform);
 void *vitamips_vita_map_token(VitaMipsVitaPlatform *platform, int token);
 void *vitamips_vita_map_mips(VitaMipsVitaPlatform *platform,
                              uint32_t address, uint32_t size);
