@@ -275,6 +275,12 @@ static int scanout_locked(VitaMipsVitaGxm *gxm, const void *pixels,
                                  &gxm->surfaces[gxm->back],
                                  &gxm->depth_surface)) < 0)
     return result;
+  /* Restore both the full-surface region clip and viewport before drawing
+     the fullscreen quad. These are context state too: a guest list may end
+     with a narrow scissor or a custom 3D viewport. */
+  sceGxmSetDefaultRegionClipAndViewport(gxm->context,
+                                        VITAMIPS_GXM_WIDTH - 1u,
+                                        VITAMIPS_GXM_HEIGHT - 1u);
   sceGxmSetFrontDepthFunc(gxm->context, SCE_GXM_DEPTH_FUNC_ALWAYS);
   sceGxmSetBackDepthFunc(gxm->context, SCE_GXM_DEPTH_FUNC_ALWAYS);
   sceGxmSetFrontDepthWriteEnable(gxm->context, SCE_GXM_DEPTH_WRITE_DISABLED);

@@ -16,17 +16,21 @@ void vitamips_harness_init(VitaMipsHarness *harness, VitaMipsHost *host,
     harness->config = *config;
   if (harness->config.stop_after_us)
     harness->stop_at = vitamips_host_now(host) + harness->config.stop_after_us;
+  if (harness->config.capture_delay_us)
+    harness->next_capture_at =
+        vitamips_host_now(host) + harness->config.capture_delay_us;
 }
 
 static void harness_capture_frame(VitaMipsHarness *harness, VitaMipsHost *host)
 {
   VitaMipsArmGeService *ge = harness->config.ge;
   int result;
-  /* Capture only once a list has fully completed (OK, no continuation
-     pending): a capture between spans would miss the draws of the later
-     spans, and the multi-second ux0 write blocks the dispatcher, timing
-     out any Kermit request the MIPS issues meanwhile. */
-  if (!ge || !harness->config.ge_capture_path)
+  /* GE captures wait until a list has fully completed (OK, no continuation
+     pending): a capture between spans would miss later draws. Direct-display
+     captures instead use an explicit delay. The multi-second ux0 write blocks
+     the dispatcher, so either path must avoid in-flight Kermit requests. */
+  if (!harness->config.ge_capture_path ||
+      (!ge && !harness->config.capture_display))
     return;
   if (harness->config.recapture_interval_us == 0) {
     if (harness->frame_capture_attempted)
@@ -38,6 +42,10 @@ static void harness_capture_frame(VitaMipsHarness *harness, VitaMipsHost *host)
      mode also wants frames produced by the direct LCDC blit path, which
      involves no GE list at all. */
   if (harness->config.recapture_interval_us == 0 &&
+      vitamips_host_now(host) < harness->next_capture_at)
+    return;
+  if (harness->config.recapture_interval_us == 0 &&
+      !harness->config.capture_display &&
       (ge->last_primitive_count < 2u ||
        ge->last_result != VITAMIPS_GE_DECODE_OK || ge->contexts[0].active))
     return;
@@ -75,15 +83,19 @@ int vitamips_harness_should_stop(VitaMipsHarness *harness, VitaMipsHost *host)
   if (!harness || !host)
     return 1;
   harness_capture_frame(harness, host);
-  if (harness->stop_at && vitamips_host_now(host) >= harness->stop_at)
+  if (harness->stop_at && vitamips_host_now(host) >= harness->stop_at) {
+    harness->stop_reason = "timeout";
     return 1;
+  }
   {
     /* Interactive payloads own the pad; a bare START belongs to the game.
        The classic PSP-homebrew exit chord stops the runner. */
     uint32_t exit_chord = SCE_CTRL_LTRIGGER | SCE_CTRL_RTRIGGER |
                           SCE_CTRL_SELECT | SCE_CTRL_START;
-    if ((vitamips_host_buttons(host) & exit_chord) == exit_chord)
+    if ((vitamips_host_buttons(host) & exit_chord) == exit_chord) {
+      harness->stop_reason = "exit-chord";
       return 1;
+    }
   }
   return 0;
 }
@@ -93,14 +105,25 @@ void vitamips_harness_report(const VitaMipsHarness *harness,
 {
   volatile VitaMipsShared *shared;
   volatile VitaMipsKermitTrace *kermit_trace;
+  const char *stop_reason;
   if (!harness || !host || !host->platform.shared)
     return;
   shared = host->platform.shared;
   kermit_trace = host->kermit_trace;
-  sceClibPrintf("[VitaMips] runner stopping: stage=%d arm=%d "
+  stop_reason = harness->stop_reason;
+  if (!stop_reason && shared->exception_count != 0u)
+    stop_reason = "mips-exception";
+  else if (!stop_reason && host->platform.exit_requested)
+    stop_reason = "exit-request";
+  else if (!stop_reason && shared->last_error >= 0x100 &&
+           shared->last_error < 0x200)
+    stop_reason = "payload-exit";
+  else if (!stop_reason)
+    stop_reason = "host-tick";
+  sceClibPrintf("[VitaMips] runner stopping: reason=%s stage=%d arm=%d "
                 "ch0=%u/%u/%u/%u ch1=%u/%u/%u/%u "
                 "irq=%u pending=%08x seen=%u/%u/%u\n",
-                shared->last_error, shared->arm_ready,
+                stop_reason, shared->last_error, shared->arm_ready,
                 shared->mips_request[0], shared->mips_heartbeat[0],
                 shared->wk_requests[0], shared->wk_getreq_fail[0],
                 shared->mips_request[1], shared->mips_heartbeat[1],

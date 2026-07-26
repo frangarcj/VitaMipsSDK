@@ -1,9 +1,9 @@
+#include <pspdebug.h>
 #include <pspdisplay.h>
 #include <psploadexec.h>
 #include <pspuser.h>
 
 #include <stdint.h>
-#include <stdio.h>
 
 #include <vitamips/echo.h>
 #include <vitamips/mips/service.h>
@@ -22,7 +22,13 @@ int main(void)
   int index;
   int pass;
 
-  printf("VitaMips negotiated service test\n");
+  /* stdout is intentionally log-only in VitaMips.  Initialise the debug
+     framebuffer explicitly so this display sample never scans out stale
+     eDRAM contents that can look like a bad stride. */
+  pspDebugScreenInit();
+  pspDebugScreenPrintf("VitaMips negotiated service test\n");
+  pspDebugScreenPrintf("display: 480x272, stride=512, format=8888\n");
+  pspDebugScreenPrintf("| left edge                              right edge |\n");
   negotiate_result = vitamips_service_negotiate(
       VITAMIPS_SERVICE_ECHO, VITAMIPS_ECHO_ABI, VITAMIPS_ECHO_CAP_MIX,
       &echo);
@@ -53,11 +59,12 @@ int main(void)
          echo.dynamic == 1 &&
          reject_result == (int)VITAMIPS_NEGOTIATE_UNKNOWN_SERVICE &&
          calls_ok == 8;
-  printf("service echo mode=%u channel=%u base=%x abi=%x calls=%d/8 "
-         "reject=%d %s\n",
-         (unsigned)echo.mode, (unsigned)echo.channel,
-         (unsigned)echo.command_base, (unsigned)echo.abi_version,
-         calls_ok, reject_result, pass ? "PASS" : "FAIL");
+  pspDebugScreenPrintf("service echo mode=%u channel=%u base=%x abi=%x "
+                       "calls=%d/8 reject=%d %s\n",
+                       (unsigned)echo.mode, (unsigned)echo.channel,
+                       (unsigned)echo.command_base,
+                       (unsigned)echo.abi_version, calls_ok, reject_result,
+                       pass ? "PASS" : "FAIL");
   for (;;)
     sceDisplayWaitVblankStart();
   return 0;

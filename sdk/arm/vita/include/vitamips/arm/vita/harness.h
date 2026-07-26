@@ -18,9 +18,16 @@ typedef struct VitaMipsHarnessConfig {
   /* 0 disables the timeout. Process time stops during suspend, so the
      deadline does not consume the sleeping interval. */
   uint64_t stop_after_us;
-  /* Both must be set to arm the one-shot frame capture. */
+  /* A path plus either a completed GE list or capture_display arms the
+     one-shot frame capture. */
   VitaMipsArmGeService *ge;
   const char *ge_capture_path;
+  /* Capture a direct display scanout even when the payload submits no GE
+     list. Useful for validating framebuffer address/format/stride paths. */
+  int capture_display;
+  /* Delay a one-shot capture so guest-side setup/RPC work can finish before
+     the blocking ux0 write temporarily pauses the dispatcher. */
+  uint64_t capture_delay_us;
   /* 0 keeps the one-shot capture. Nonzero re-captures the latest completed
      frame at most once per interval - a bring-up aid; each ux0 write blocks
      the dispatcher, so keep the interval in seconds. */
@@ -34,6 +41,7 @@ typedef struct VitaMipsHarness {
   uint64_t next_capture_at;
   uint32_t presents_at_publish;
   int publish_seen;
+  const char *stop_reason;
 } VitaMipsHarness;
 
 /* Call after vitamips_host_start so the deadline anchors to the loop clock. */

@@ -344,10 +344,14 @@ int main(void)
 #else
   harness_config.stop_after_us = 9000000ull;
 #endif
-  /* Capture only fires once a GE list actually completed, so non-GE
-     payloads never write the file. */
+  /* GE samples capture after a completed list. A sample may opt into a
+     direct-display capture when it specifically validates scanout. */
   harness_config.ge = &ge;
   harness_config.ge_capture_path = "ux0:data/VitaMips/ge-frame.ppm";
+#ifdef VITAMIPS_DISPLAY_CAPTURE_SAMPLE
+  harness_config.capture_display = 1;
+  harness_config.capture_delay_us = 2000000ull;
+#endif
 #ifdef VITAMIPS_PAYLOAD_FROM_FILE
   /* Frame recapture stays off by default even for bring-up: each multi-second
      ux0 write blocks the dispatcher and times out in-flight Kermit requests,
@@ -408,15 +412,15 @@ int main(void)
                         (unsigned)shared->log.tail,
                         (unsigned)shared->log.dropped);
         {
-          uint32_t presents = vitamips_vita_gxm_rendered_present_count(
-              host.gxm);
+          uint32_t presents = vitamips_vita_gxm_scanout_presents(host.gxm);
+          uint32_t skips = vitamips_vita_gxm_scanout_skips(host.gxm);
           if (last_heartbeat != 0 && now > last_heartbeat) {
             uint64_t elapsed = now - last_heartbeat;
             uint32_t fps_x10 = (uint32_t)((uint64_t)(presents -
                 last_presents) * 10000000ull / elapsed);
-            sceClibPrintf("[VitaMips] hb fps: %u.%u (presents=%u) "
-                          "tex=%u/%u/%u stage=%s\n",
-                          fps_x10 / 10u, fps_x10 % 10u, presents,
+            sceClibPrintf("[VitaMips] hb scanout: %u.%u fps "
+                          "presents=%u skips=%u tex=%u/%u/%u stage=%s\n",
+                          fps_x10 / 10u, fps_x10 % 10u, presents, skips,
                           (unsigned)vitamips_vita_gxm_ge_texture_cache_hits(
                               host.gxm),
                           (unsigned)
