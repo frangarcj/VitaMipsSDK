@@ -7,8 +7,12 @@
 #include <vitamips/msfs.h>
 #include <vitamips/rpc.h>
 
+/* Private staging storage: the runtime copies this into channel 0's own
+   stable slot, draining GE's in-flight owner first if one is active, so
+   MSFS can never overwrite bytes GE (or control) is still using. */
+static VitaMipsKermitRequest g_request_storage;
 static volatile VitaMipsKermitRequest *const request =
-    (volatile VitaMipsKermitRequest *)VITAMIPS_REQUEST_BASE;
+    (volatile VitaMipsKermitRequest *)&g_request_storage;
 static uint8_t g_msfs_bounce[3][VITAMIPS_MSFS_MAX_TRANSFER]
     __attribute__((aligned(64)));
 static VitaMipsMsfsDeviceArg g_msfs_device_arg __attribute__((aligned(64)));

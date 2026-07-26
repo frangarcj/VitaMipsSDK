@@ -58,8 +58,13 @@ static uint32_t g_enq_noslot;
 static int g_edram_translation;
 static VitaMipsCdramUserRegion g_ge_list_region;
 
+/* Private staging storage: vitamips_kermit_request{,_begin}() copies this
+   into channel 0's own stable slot, draining any prior owner first, so a
+   concurrent MSFS/control request on the same channel can never alias
+   bytes GE is still using. */
+static VitaMipsKermitRequest g_request_storage;
 static volatile VitaMipsKermitRequest *const g_request =
-    (volatile VitaMipsKermitRequest *)VITAMIPS_REQUEST_BASE;
+    (volatile VitaMipsKermitRequest *)&g_request_storage;
 
 /* Capped bring-up diagnostic: a wedged queue freezes the display while the
    application keeps running, so shout the first few causes to the log. */
@@ -87,7 +92,7 @@ static void ge_drain_hook(void)
 
 static int ge_module_start(void *context)
 {
-  vitamips_kermit_set_drain_hook(ge_drain_hook);
+  vitamips_kermit_set_drain_hook(VITAMIPS_GE_CHANNEL, ge_drain_hook);
   (void)context;
   return vitamips_cdram_user_region_acquire(
       VITAMIPS_GE_LIST_ARENA_ADDR, VITAMIPS_GE_LIST_ARENA_SIZE,

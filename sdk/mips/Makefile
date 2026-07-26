@@ -5,7 +5,7 @@ BUILD_DIR := $(SDK_ROOT)/build/mips
 PSPSDK := $(shell psp-config --pspsdk-path)
 TARGET := $(BUILD_DIR)/libvitamips_mips.a
 PSPCOMPAT_TARGET := $(BUILD_DIR)/libvitamips_pspcompat.a
-OBJS := $(BUILD_DIR)/runtime.o $(BUILD_DIR)/interrupt.o \
+OBJS := $(BUILD_DIR)/runtime.o $(BUILD_DIR)/kermit_slots.o $(BUILD_DIR)/interrupt.o \
         $(BUILD_DIR)/power.o $(BUILD_DIR)/power_context.o \
         $(BUILD_DIR)/crt0.o $(BUILD_DIR)/libcglue.o $(BUILD_DIR)/time.o \
         $(BUILD_DIR)/timer.o $(BUILD_DIR)/mmu.o $(BUILD_DIR)/cdram.o \
@@ -49,8 +49,15 @@ $(PSPCOMPAT_TARGET): $(PSPCOMPAT_OBJS)
 
 $(BUILD_DIR)/runtime.o: src/runtime.c include/vitamips/mips/runtime.h \
                         include/vitamips/mips/kermit_hw.h \
+                        include/vitamips/mips/kermit_slots.h \
                         src/power_internal.h \
                         $(COMMON_INCLUDE)/vitamips/rpc.h
+	@mkdir -p $(BUILD_DIR)
+	$(MIPS_CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/kermit_slots.o: src/kermit_slots.c \
+                             include/vitamips/mips/kermit_slots.h \
+                             $(COMMON_INCLUDE)/vitamips/rpc.h
 	@mkdir -p $(BUILD_DIR)
 	$(MIPS_CC) $(CFLAGS) -c $< -o $@
 

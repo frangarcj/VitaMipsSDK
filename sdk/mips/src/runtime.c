@@ -3,6 +3,7 @@
 
 #include <vitamips/mips/runtime.h>
 #include <vitamips/mips/kermit_hw.h>
+#include <vitamips/mips/kermit_slots.h>
 #include <vitamips/mips/time.h>
 
 #include "power_internal.h"
@@ -365,11 +366,14 @@ int vitamips_raise_virtual_interrupt(uint32_t code)
   return VITAMIPS_MIPS_OK;
 }
 
-/* Serializes services sharing a response channel: on a single-core
-   cooperative MIPS the only way to observe a busy channel is a nested
-   request issued from a callback while the outer one is still in flight,
-   which must fail loudly instead of deadlocking on its own response. */
-static volatile uint8_t g_channel_busy[VITAMIPS_NUM_CHANNELS];
+/* Owns per-channel slot storage/state (idle/owned) and per-channel drain
+   hooks; see kermit_slots.h. A channel with a begun-but-unfinished request
+   is owned for everyone else: the owner of an async request (the GE submit
+   pipeline) registers a hook so an unrelated service landing on the shared
+   channel drains it - observing the in-flight response and releasing the
+   channel - before a single byte of the new request touches the slot,
+   instead of aliasing the in-flight request or failing with BUSY. */
+static VitaMipsKermitSlots g_kermit_slots;
 
 /* Async split state: the completion snapshot captured when the request was
    raised, consumed by the matching finish. */
@@ -382,21 +386,34 @@ int vitamips_kermit_request_begin(uint32_t mode, uint32_t command,
 {
   volatile VitaMipsCommandSlot *commands =
       (volatile VitaMipsCommandSlot *)0xBFC00800;
+  volatile VitaMipsKermitRequest *slot;
   uint32_t request_bit;
   uint32_t spin;
 
   if (mode >= VITAMIPS_NUM_MODES || channel >= VITAMIPS_NUM_CHANNELS ||
       request == 0 || response == 0)
     return VITAMIPS_MIPS_ERR_ARGUMENT;
-  if (g_channel_busy[channel])
+
+  /* Fill in the wire fields on the caller's private staging request before
+     it is copied: the copy that lands in the shared slot must already be
+     complete, never partially built in place there. */
+  request->command = command;
+  request->semaphore_id = -1;
+  request->response_addr = (uint32_t)response;
+
+  /* Publishing drains any in-flight owner on this channel first (per-channel
+     hook) and only then copies `request` into the channel's own stable
+     slot; a still-owned channel with nothing able to drain it is reported
+     as BUSY without touching the slot. */
+  slot = vitamips_kermit_slots_publish(&g_kermit_slots, channel, request);
+  if (!slot)
     return VITAMIPS_MIPS_ERR_BUSY;
-  g_channel_busy[channel] = 1;
 
   g_trace->sequence++;
   g_trace->phase = VITAMIPS_KERMIT_TRACE_WAIT_ARM;
   for (spin = 0; !g_shared->arm_ready; spin++) {
     if (spin > g_timeout_spins * 64u) {
-      g_channel_busy[channel] = 0;
+      vitamips_kermit_slots_mark_idle(&g_kermit_slots, channel);
       return VITAMIPS_MIPS_ERR_TIMEOUT;
     }
     __asm__ volatile ("nop");
@@ -405,17 +422,14 @@ int vitamips_kermit_request_begin(uint32_t mode, uint32_t command,
   request_bit = vitamips_kermit_request_bit(channel);
   g_pending_completion[channel] = g_shared->dbg_response_seen[channel];
   g_response_target[channel] = response;
-  request->command = command;
-  request->semaphore_id = -1;
-  request->response_addr = (uint32_t)response;
   commands[channel].command = (mode << 16) | (uint16_t)command;
-  commands[channel].request = (uint32_t)request;
+  commands[channel].request = (uint32_t)slot;
   g_trace->mode_command = commands[channel].command;
   g_trace->request_addr = commands[channel].request;
   g_trace->request_bit = request_bit;
   g_trace->phase = VITAMIPS_KERMIT_TRACE_SLOT_READY;
   vitamips_cache_writeback_invalidate_range(
-      (const void *)request, sizeof(*request));
+      (const void *)slot, sizeof(*slot));
   g_trace->phase = VITAMIPS_KERMIT_TRACE_WAIT_BUS;
   wait_compat_ready(g_trace);
   g_response_armed[channel] = 1u;
@@ -430,7 +444,8 @@ int vitamips_kermit_request_begin(uint32_t mode, uint32_t command,
    block. */
 int vitamips_kermit_request_poll(uint32_t channel)
 {
-  if (channel >= VITAMIPS_NUM_CHANNELS || !g_channel_busy[channel])
+  if (channel >= VITAMIPS_NUM_CHANNELS ||
+      !vitamips_kermit_slots_is_owned(&g_kermit_slots, channel))
     return 1;
   return g_shared->dbg_response_seen[channel] !=
          g_pending_completion[channel];
@@ -443,7 +458,7 @@ int vitamips_kermit_request_finish(uint32_t channel)
 
   if (channel >= VITAMIPS_NUM_CHANNELS)
     return VITAMIPS_MIPS_ERR_ARGUMENT;
-  if (!g_channel_busy[channel])
+  if (!vitamips_kermit_slots_is_owned(&g_kermit_slots, channel))
     return VITAMIPS_MIPS_ERR_ARGUMENT;
   request_bit = vitamips_kermit_request_bit(channel);
   g_trace->phase = VITAMIPS_KERMIT_TRACE_WAIT_RESPONSE;
@@ -456,7 +471,7 @@ int vitamips_kermit_request_finish(uint32_t channel)
       g_response_target[channel] = 0;
       g_trace->timeouts++;
       g_trace->phase = VITAMIPS_KERMIT_TRACE_TIMEOUT;
-      g_channel_busy[channel] = 0;
+      vitamips_kermit_slots_mark_idle(&g_kermit_slots, channel);
       return VITAMIPS_MIPS_ERR_TIMEOUT;
     }
     __asm__ volatile ("nop");
@@ -466,32 +481,23 @@ int vitamips_kermit_request_finish(uint32_t channel)
   REG32(0xBC300050) &= ~request_bit;
   g_trace->responses++;
   g_trace->phase = VITAMIPS_KERMIT_TRACE_COMPLETE;
-  g_channel_busy[channel] = 0;
+  vitamips_kermit_slots_mark_idle(&g_kermit_slots, channel);
   return VITAMIPS_MIPS_OK;
 }
 
-/* A channel with a begun-but-unfinished request is busy for everyone else.
-   The owner of the async request (the GE submit pipeline) registers a hook
-   so an unrelated service landing on the shared channel drains it instead
-   of failing with BUSY. */
-static void (*g_channel_drain_hook)(void);
-
-void vitamips_kermit_set_drain_hook(void (*hook)(void))
+void vitamips_kermit_set_drain_hook(uint32_t channel, void (*hook)(void))
 {
-  g_channel_drain_hook = hook;
+  vitamips_kermit_slots_set_drain_hook(&g_kermit_slots, channel, hook);
 }
 
 int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
                             volatile VitaMipsKermitRequest *request,
                             uint64_t *response)
 {
+  /* Draining a busy channel now happens inside begin() (via slot publish),
+     so a single attempt already reflects the drained state. */
   int result = vitamips_kermit_request_begin(mode, command, channel, request,
                                              response);
-  if (result == VITAMIPS_MIPS_ERR_BUSY && g_channel_drain_hook) {
-    g_channel_drain_hook();
-    result = vitamips_kermit_request_begin(mode, command, channel, request,
-                                           response);
-  }
   if (result != VITAMIPS_MIPS_OK)
     return result;
   return vitamips_kermit_request_finish(channel);
@@ -551,7 +557,9 @@ int vitamips_mips_init(const VitaMipsMipsConfig *config)
   for (i = 0; i < VITAMIPS_NUM_CHANNELS; i++) {
     g_response_target[i] = 0;
     g_response_armed[i] = 0;
+    g_pending_completion[i] = 0;
   }
+  vitamips_kermit_slots_init(&g_kermit_slots);
   g_shared->magic = VITAMIPS_RPC_MAGIC;
   g_shared->version = VITAMIPS_RPC_VERSION;
   g_shared->interrupt_count = 0;

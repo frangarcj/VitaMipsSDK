@@ -6,8 +6,13 @@
 #include <vitamips/mips/runtime.h>
 #include <vitamips/rpc_contract.h>
 
+/* Private staging storage: the runtime copies this into the target
+   channel's own stable slot, draining any in-flight owner first, so a
+   negotiate/RPC call can never overwrite bytes another module is still
+   using on the same channel. */
+static VitaMipsKermitRequest g_request_storage;
 static volatile VitaMipsKermitRequest *const g_request =
-    (volatile VitaMipsKermitRequest *)VITAMIPS_REQUEST_BASE;
+    (volatile VitaMipsKermitRequest *)&g_request_storage;
 
 /* ARM writes the negotiated descriptor here; exclusive cache lines and
    uncached access follow the GE event-block pattern. */

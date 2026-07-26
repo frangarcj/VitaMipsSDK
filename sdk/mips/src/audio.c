@@ -8,8 +8,12 @@
 #include <vitamips/mips/time.h>
 #include <vitamips/rpc.h>
 
+/* Private staging storage: the runtime copies this into channel 1's own
+   stable slot before publishing, so it can never alias another channel's
+   in-flight request. */
+static VitaMipsKermitRequest g_request_storage;
 static volatile VitaMipsKermitRequest *const request =
-    (volatile VitaMipsKermitRequest *)VITAMIPS_REQUEST_BASE;
+    (volatile VitaMipsKermitRequest *)&g_request_storage;
 static int16_t g_audio_bounce[VITAMIPS_AUDIO_MAX_FRAMES * 2u]
     __attribute__((aligned(64)));
 

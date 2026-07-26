@@ -29,6 +29,7 @@ GE_VERTEX_TARGET := $(BUILD_DIR)/test_ge_vertex
 GE_PRIMITIVE_TARGET := $(BUILD_DIR)/test_ge_primitive
 GE_TRANSFORM_TARGET := $(BUILD_DIR)/test_ge_transform
 GE_TEXTURE_CODEC_TARGET := $(BUILD_DIR)/test_ge_texture_codec
+KERMIT_CHANNELS_TARGET := $(BUILD_DIR)/test_kermit_channels
 TARGETS := $(RPC_TARGET) $(DISPATCH_TARGET) $(LOG_TARGET) $(MEMORY_TARGET) \
            $(MIPS_MEMORY_TARGET) \
            $(CLOCK_TARGET) $(SERVICE_TARGET) $(SERVICE_OPS_TARGET) \
@@ -38,7 +39,7 @@ TARGETS := $(RPC_TARGET) $(DISPATCH_TARGET) $(LOG_TARGET) $(MEMORY_TARGET) \
            $(INPUT_TARGET) $(DISPLAY_TARGET) $(MSFS_TARGET) $(AUDIOTARGET) \
            $(AUDIO_QUEUE_TARGET) $(ME_TARGET) $(GE_TARGET) $(GE_VERTEX_TARGET) \
            $(GE_PRIMITIVE_TARGET) $(GE_TRANSFORM_TARGET) \
-           $(GE_TEXTURE_CODEC_TARGET)
+           $(GE_TEXTURE_CODEC_TARGET) $(KERMIT_CHANNELS_TARGET)
 SOURCE := test_rpc.c
 
 .PHONY: all test clean
@@ -207,6 +208,13 @@ $(GE_TEXTURE_CODEC_TARGET): test_ge_texture_codec.c \
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) \
 		test_ge_texture_codec.c ../sdk/common/src/ge_texture_codec.c -o $@
 
+$(KERMIT_CHANNELS_TARGET): test_kermit_channels.c \
+                          ../sdk/mips/src/kermit_slots.c \
+                          ../sdk/mips/include/vitamips/mips/kermit_slots.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) -I../sdk/mips/include $(CFLAGS) $(SANITIZERS) \
+		test_kermit_channels.c ../sdk/mips/src/kermit_slots.c -o $@
+
 test: $(TARGETS)
 	ASAN_OPTIONS=abort_on_error=1 $(RPC_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(DISPATCH_TARGET)
@@ -232,6 +240,7 @@ test: $(TARGETS)
 	ASAN_OPTIONS=abort_on_error=1 $(GE_PRIMITIVE_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(GE_TRANSFORM_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(GE_TEXTURE_CODEC_TARGET)
+	ASAN_OPTIONS=abort_on_error=1 $(KERMIT_CHANNELS_TARGET)
 
 clean:
 	rm -rf $(BUILD_DIR)

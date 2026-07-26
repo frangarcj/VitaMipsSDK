@@ -38,13 +38,20 @@ void vitamips_cache_invalidate_instruction_all(void);
 int vitamips_register_virtual_interrupt(
     uint32_t code, VitaMipsVirtualInterruptHandler handler);
 int vitamips_raise_virtual_interrupt(uint32_t code);
+/* `request` is the caller's private staging storage (stack or module-local,
+   never a shared/fixed hardware address): the runtime copies it into the
+   channel's own stable slot at VITAMIPS_REQUEST_BASE +
+   channel * VITAMIPS_REQUEST_STRIDE before wiring hardware to it, draining
+   any in-flight owner on that channel first. `request` is not touched again
+   after this call returns. */
 int vitamips_kermit_request(uint32_t mode, uint32_t command, uint32_t channel,
                             volatile VitaMipsKermitRequest *request,
                             uint64_t *response);
-/* Async split of vitamips_kermit_request: begin raises the request and
-   returns without waiting (the channel stays busy and `request`/`response`
-   must stay untouched); finish blocks until the response lands and releases
-   the channel. Exactly one finish per successful begin. */
+/* Async split of vitamips_kermit_request: begin publishes the request into
+   the channel's stable slot and returns without waiting (the channel stays
+   owned; the published slot, not `request`, must stay untouched); finish
+   blocks until the response lands and releases the channel. Exactly one
+   finish per successful begin. */
 int vitamips_kermit_request_begin(uint32_t mode, uint32_t command,
                                   uint32_t channel,
                                   volatile VitaMipsKermitRequest *request,
@@ -52,9 +59,11 @@ int vitamips_kermit_request_begin(uint32_t mode, uint32_t command,
 int vitamips_kermit_request_finish(uint32_t channel);
 /* Nonzero once the begun request's response landed (finish won't block). */
 int vitamips_kermit_request_poll(uint32_t channel);
-/* Called when a synchronous request finds its channel busy: the async
-   owner drains its in-flight request so the caller can proceed. */
-void vitamips_kermit_set_drain_hook(void (*hook)(void));
+/* Called when a publish finds its channel still owned by an in-flight async
+   request: the owner drains it (observes the response, releases the
+   channel) so the new request can proceed. One hook per channel, since more
+   than one module can share a physical channel. */
+void vitamips_kermit_set_drain_hook(uint32_t channel, void (*hook)(void));
 
 #ifdef __cplusplus
 }
