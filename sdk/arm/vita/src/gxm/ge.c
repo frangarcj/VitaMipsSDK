@@ -13,20 +13,27 @@ extern int sceClibPrintf(const char *format, ...)
 static const char ge_vertex_cg[] =
     "void main(float3 aPosition, float4 aColor, "
     "uniform float2 uInvHalf, "
-    "float4 out vPosition : POSITION, float4 out vColor : COLOR) { "
+    "float4 out vPosition : POSITION, float4 out vColor : COLOR, "
+    "float out vFog : TEXCOORD1, float3 out vFogColor : TEXCOORD2) { "
     "vPosition = float4(aPosition.x * uInvHalf.x - 1.0f, "
     "1.0f - aPosition.y * uInvHalf.y, "
     "aPosition.z * (2.0f / 65535.0f) - 1.0f, 1.0f); "
-    "vColor = aColor; }";
+    "vColor = aColor; vFog = 1.0f; vFogColor = float3(0.0f); }";
 
 static const char ge_vertex_3d_cg[] =
     "void main(float3 aPosition, float4 aColor, "
     "uniform float4x4 uModel, uniform float4x4 uView, "
-    "uniform float4x4 uProjection, "
-    "float4 out vPosition : POSITION, float4 out vColor : COLOR) { "
+    "uniform float4x4 uProjection, uniform float3 uFogParams, "
+    "uniform float3 uFogColor, "
+    "float4 out vPosition : POSITION, float4 out vColor : COLOR, "
+    "float out vFog : TEXCOORD1, float3 out vFogColor : TEXCOORD2) { "
     "float4 p = float4(aPosition, 1.0f); "
-    "vPosition = mul(mul(mul(p, uModel), uView), uProjection); "
-    "vColor = aColor; }";
+    "float4 eye = mul(mul(p, uModel), uView); "
+    "vPosition = mul(eye, uProjection); "
+    "vColor = aColor; "
+    "vFog = saturate((uFogParams.x + eye.z) * uFogParams.y) * "
+    "uFogParams.z + (1.0f-uFogParams.z); "
+    "vFogColor = uFogColor; }";
 
 #define GE_ALPHA_HELPERS \
     "float geAlphaPass(float alpha, float4 state, " \
@@ -46,34 +53,43 @@ static const char ge_vertex_3d_cg[] =
     "if (f == 7.0f && masked >= r) return 1.0f; return 0.0f; } "
 
 static const char ge_fragment_cg[] =
-    "float4 main(float4 vColor : COLOR) : COLOR { return vColor; }";
+    "float4 main(float4 vColor : COLOR, float vFog : TEXCOORD1, "
+    "float3 vFogColor : TEXCOORD2) : COLOR { "
+    "float f = saturate(vFog); "
+    "return float4(vFogColor*(1.0f-f)+vColor.rgb*f, vColor.a); }";
 
 static const char ge_alpha_fragment_cg[] =
     GE_ALPHA_HELPERS
-    "float4 main(float4 vColor : COLOR, uniform float4 uAlphaTest, "
+    "float4 main(float4 vColor : COLOR, float vFog : TEXCOORD1, "
+    "float3 vFogColor : TEXCOORD2, uniform float4 uAlphaTest, "
     "uniform float4 uAlphaMaskLo, uniform float4 uAlphaMaskHi) : COLOR { "
     "if (geAlphaPass(vColor.a,uAlphaTest,uAlphaMaskLo,uAlphaMaskHi)<0.5f) "
     "discard; "
-    "return vColor; }";
+    "float f = saturate(vFog); "
+    "return float4(vFogColor*(1.0f-f)+vColor.rgb*f, vColor.a); }";
 
 static const char ge_texture_vertex_cg[] =
     "void main(float3 aPosition, float4 aColor, float2 aTexCoord, "
     "uniform float2 uInvHalf, "
     "float4 out vPosition : POSITION, float4 out vColor : COLOR, "
-    "float3 out vTexCoord : TEXCOORD0) { "
+    "float3 out vTexCoord : TEXCOORD0, float out vFog : TEXCOORD1, "
+    "float3 out vFogColor : TEXCOORD2) { "
     "vPosition = float4(aPosition.x * uInvHalf.x - 1.0f, "
     "1.0f - aPosition.y * uInvHalf.y, "
     "aPosition.z * (2.0f / 65535.0f) - 1.0f, 1.0f); "
-    "vColor = aColor; vTexCoord = float3(aTexCoord, 1.0f); }";
+    "vColor = aColor; vTexCoord = float3(aTexCoord, 1.0f); "
+    "vFog = 1.0f; vFogColor = float3(0.0f); }";
 
 static const char ge_texture_vertex_3d_cg[] =
     "void main(float3 aPosition, float4 aColor, float2 aTexCoord, "
     "uniform float4x4 uModel, uniform float4x4 uView, "
     "uniform float4x4 uProjection, uniform float4x4 uTextureMatrix, "
     "uniform float4 uTextureScaleOffset, uniform float uTextureMatrixMode, "
-    "uniform float uUvProjection, "
+    "uniform float uUvProjection, uniform float3 uFogParams, "
+    "uniform float3 uFogColor, "
     "float4 out vPosition : POSITION, float4 out vColor : COLOR, "
-    "float3 out vTexCoord : TEXCOORD0) { "
+    "float3 out vTexCoord : TEXCOORD0, float out vFog : TEXCOORD1, "
+    "float3 out vFogColor : TEXCOORD2) { "
     "float4 p = float4(aPosition, 1.0f); "
     "float4 uvSource = float4(aTexCoord, 0.0f, 1.0f); "
     "float4 source = p * (1.0f-uUvProjection) + "
@@ -82,24 +98,31 @@ static const char ge_texture_vertex_3d_cg[] =
     "float3 direct = float3(aTexCoord * uTextureScaleOffset.xy + "
     "uTextureScaleOffset.zw, 1.0f); "
     "projected.xy *= uTextureScaleOffset.xy; "
-    "vPosition = mul(mul(mul(p, uModel), uView), uProjection); "
+    "float4 eye = mul(mul(p, uModel), uView); "
+    "vPosition = mul(eye, uProjection); "
     "vColor = aColor; "
     "vTexCoord = direct * (1.0f-uTextureMatrixMode) + "
-    "projected * uTextureMatrixMode; }";
+    "projected * uTextureMatrixMode; "
+    "vFog = saturate((uFogParams.x + eye.z) * uFogParams.y) * "
+    "uFogParams.z + (1.0f-uFogParams.z); "
+    "vFogColor = uFogColor; }";
 
 static const char ge_texture_fragment_cg[] =
     "float4 main(float4 vColor : COLOR, float3 vTexCoord : TEXCOORD0, "
+    "float vFog : TEXCOORD1, float3 vFogColor : TEXCOORD2, "
     "uniform sampler2D uTexture, uniform float uModulate, "
     "uniform float uTextureAlpha) : COLOR { "
     "float4 t = tex2D(uTexture, vTexCoord.xy / vTexCoord.z); "
     "float3 rgb = t.rgb * (uModulate * vColor.rgb + (1.0f-uModulate)); "
     "float alpha = (1.0f-uTextureAlpha) * vColor.a + uTextureAlpha * "
     "t.a * (uModulate * vColor.a + (1.0f-uModulate)); "
-    "return float4(rgb, alpha); }";
+    "float f = saturate(vFog); "
+    "return float4(vFogColor*(1.0f-f)+rgb*f, alpha); }";
 
 static const char ge_texture_alpha_fragment_cg[] =
     GE_ALPHA_HELPERS
     "float4 main(float4 vColor : COLOR, float3 vTexCoord : TEXCOORD0, "
+    "float vFog : TEXCOORD1, float3 vFogColor : TEXCOORD2, "
     "uniform sampler2D uTexture, uniform float uModulate, "
     "uniform float uTextureAlpha, uniform float4 uAlphaTest, "
     "uniform float4 uAlphaMaskLo, uniform float4 uAlphaMaskHi) : COLOR { "
@@ -110,7 +133,8 @@ static const char ge_texture_alpha_fragment_cg[] =
     "float4 result = float4(rgb, alpha); "
     "if (geAlphaPass(result.a,uAlphaTest,uAlphaMaskLo,uAlphaMaskHi)<0.5f) "
     "discard; "
-    "return result; }";
+    "float f = saturate(vFog); "
+    "return float4(vFogColor*(1.0f-f)+result.rgb*f, result.a); }";
 
 #undef GE_ALPHA_HELPERS
 
@@ -503,12 +527,20 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
       gxm->ge_vertex_3d_gxp, "uView");
   gxm->ge_projection_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_vertex_3d_gxp, "uProjection");
+  gxm->ge_fog_parameter = sceGxmProgramFindParameterByName(
+      gxm->ge_vertex_3d_gxp, "uFogParams");
+  gxm->ge_fog_color_parameter = sceGxmProgramFindParameterByName(
+      gxm->ge_vertex_3d_gxp, "uFogColor");
   gxm->ge_texture_model_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_texture_vertex_3d_gxp, "uModel");
   gxm->ge_texture_view_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_texture_vertex_3d_gxp, "uView");
   gxm->ge_texture_projection_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_texture_vertex_3d_gxp, "uProjection");
+  gxm->ge_texture_fog_parameter = sceGxmProgramFindParameterByName(
+      gxm->ge_texture_vertex_3d_gxp, "uFogParams");
+  gxm->ge_texture_fog_color_parameter = sceGxmProgramFindParameterByName(
+      gxm->ge_texture_vertex_3d_gxp, "uFogColor");
   gxm->ge_texture_matrix_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_texture_vertex_3d_gxp, "uTextureMatrix");
   gxm->ge_texture_scale_offset_parameter = sceGxmProgramFindParameterByName(
@@ -534,9 +566,12 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
       !gxm->ge_texture_alpha_component_parameter ||
       !gxm->ge_model_parameter ||
       !gxm->ge_view_parameter || !gxm->ge_projection_parameter ||
+      !gxm->ge_fog_parameter || !gxm->ge_fog_color_parameter ||
       !gxm->ge_texture_model_parameter ||
       !gxm->ge_texture_view_parameter ||
       !gxm->ge_texture_projection_parameter ||
+      !gxm->ge_texture_fog_parameter ||
+      !gxm->ge_texture_fog_color_parameter ||
       !gxm->ge_texture_matrix_parameter ||
       !gxm->ge_texture_scale_offset_parameter ||
       !gxm->ge_texture_matrix_mode_parameter ||
@@ -1293,6 +1328,8 @@ static int ge_set_inv_half(VitaMipsVitaGxm *gxm,
 static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
                               const VitaMipsGeState *state)
 {
+  float fog[3];
+  float fog_color[3];
   float model[16];
   float view[16];
   float texture[16];
@@ -1302,6 +1339,8 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
   const SceGxmProgramParameter *model_parameter;
   const SceGxmProgramParameter *view_parameter;
   const SceGxmProgramParameter *projection_parameter;
+  const SceGxmProgramParameter *fog_parameter;
+  const SceGxmProgramParameter *fog_color_parameter;
   void *uniforms;
   int result;
 
@@ -1313,6 +1352,18 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
       gxm->ge_texture_view_parameter : gxm->ge_view_parameter;
   projection_parameter = state->raster.texture_enabled ?
       gxm->ge_texture_projection_parameter : gxm->ge_projection_parameter;
+  fog_parameter = state->raster.texture_enabled ?
+      gxm->ge_texture_fog_parameter : gxm->ge_fog_parameter;
+  fog_color_parameter = state->raster.texture_enabled ?
+      gxm->ge_texture_fog_color_parameter : gxm->ge_fog_color_parameter;
+  fog[0] = state->raster.fog_far;
+  fog[1] = state->raster.fog_slope;
+  fog[2] = state->raster.fog_enabled ? 1.0f : 0.0f;
+  fog_color[0] = (float)(state->raster.fog_color & 0xffu) / 255.0f;
+  fog_color[1] =
+      (float)((state->raster.fog_color >> 8) & 0xffu) / 255.0f;
+  fog_color[2] =
+      (float)((state->raster.fog_color >> 16) & 0xffu) / 255.0f;
   result = sceGxmReserveVertexDefaultUniformBuffer(gxm->context, &uniforms);
   if (result < 0)
     return result;
@@ -1322,7 +1373,11 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
            uniforms, view_parameter, 0, 16, view)) < 0 ||
       (result = sceGxmSetUniformDataF(
            uniforms, projection_parameter, 0, 16,
-           state->projection_matrix)) < 0)
+           state->projection_matrix)) < 0 ||
+      (result = sceGxmSetUniformDataF(
+           uniforms, fog_parameter, 0, 3, fog)) < 0 ||
+      (result = sceGxmSetUniformDataF(
+           uniforms, fog_color_parameter, 0, 3, fog_color)) < 0)
     return result;
   if (!state->raster.texture_enabled)
     return 0;

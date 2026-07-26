@@ -83,12 +83,29 @@ static void test_negative_w_rejected(void)
   assert(vitamips_ge_project_to_screen(&state, &input, 1u, &output) < 0);
 }
 
+static void test_fog_factor(void)
+{
+  assert(close_enough(vitamips_ge_fog_factor(-20.0f, 9.0f, 1.0f / 6.0f,
+                                             0), 1.0f));
+  assert(close_enough(vitamips_ge_fog_factor(-2.0f, 9.0f, 1.0f / 6.0f,
+                                             1), 1.0f));
+  assert(close_enough(vitamips_ge_fog_factor(-3.0f, 9.0f, 1.0f / 6.0f,
+                                             1), 1.0f));
+  assert(close_enough(vitamips_ge_fog_factor(-6.0f, 9.0f, 1.0f / 6.0f,
+                                             1), 0.5f));
+  assert(close_enough(vitamips_ge_fog_factor(-9.0f, 9.0f, 1.0f / 6.0f,
+                                             1), 0.0f));
+  assert(close_enough(vitamips_ge_fog_factor(-10.0f, 9.0f, 1.0f / 6.0f,
+                                             1), 0.0f));
+}
+
 int main(void)
 {
   test_default_viewport();
   test_affine_and_perspective_divide();
   test_zero_w_rejected();
   test_negative_w_rejected();
+  test_fog_factor();
   puts("ge transform tests: PASS");
   return 0;
 }

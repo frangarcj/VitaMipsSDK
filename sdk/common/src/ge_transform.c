@@ -26,6 +26,20 @@ static void multiply(float output[4], const float input[4],
   }
 }
 
+float vitamips_ge_fog_factor(float view_z, float fog_far, float fog_slope,
+                             int enabled)
+{
+  float factor;
+  if (!enabled)
+    return 1.0f;
+  factor = (fog_far + view_z) * fog_slope;
+  if (factor < 0.0f)
+    return 0.0f;
+  if (factor > 1.0f)
+    return 1.0f;
+  return factor;
+}
+
 int vitamips_ge_project_to_screen(
     const VitaMipsGeState *state,
     const VitaMipsGeVertex *input, uint32_t count,
