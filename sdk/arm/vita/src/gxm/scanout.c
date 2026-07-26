@@ -1,4 +1,5 @@
 #include "gxm_internal.h"
+#include "shader_disk_cache.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -103,7 +104,17 @@ static int scanout_init_locked(VitaMipsVitaGxm *gxm)
 
   if (gxm->scanout_initialized)
     return 0;
-  if (!gxm->shark_initialized) {
+
+  /* Same on-disk cache as the GE fixed shaders (ge.c,
+     ARCHITECTURE_PERFORMANCE_REVIEW.md P3): a warm cache skips vitaShaRK
+     for these two as well. */
+  gxm->scanout_vertex_gxp = vitamips_vita_shader_disk_cache_load(
+      "scanout_vertex", scanout_vertex_cg);
+  gxm->scanout_fragment_gxp = vitamips_vita_shader_disk_cache_load(
+      "scanout_fragment", scanout_fragment_cg);
+
+  if (!gxm->shark_initialized &&
+      (!gxm->scanout_vertex_gxp || !gxm->scanout_fragment_gxp)) {
     result = shark_init(NULL);
     if (result < 0)
       result = shark_init("ur0:data/external/libshacccg.suprx");
@@ -111,11 +122,21 @@ static int scanout_init_locked(VitaMipsVitaGxm *gxm)
       return result;
     gxm->shark_initialized = 1;
   }
-  gxm->last_stage = "compile scanout Cg";
-  gxm->scanout_vertex_gxp = scanout_compile(scanout_vertex_cg,
-                                            SHARK_VERTEX_SHADER);
-  gxm->scanout_fragment_gxp = scanout_compile(scanout_fragment_cg,
-                                              SHARK_FRAGMENT_SHADER);
+  if (!gxm->scanout_vertex_gxp) {
+    gxm->last_stage = "compile scanout Cg";
+    gxm->scanout_vertex_gxp = scanout_compile(scanout_vertex_cg,
+                                              SHARK_VERTEX_SHADER);
+    vitamips_vita_shader_disk_cache_store(
+        "scanout_vertex", scanout_vertex_cg, gxm->scanout_vertex_gxp);
+  }
+  if (!gxm->scanout_fragment_gxp) {
+    gxm->last_stage = "compile scanout Cg";
+    gxm->scanout_fragment_gxp = scanout_compile(scanout_fragment_cg,
+                                                SHARK_FRAGMENT_SHADER);
+    vitamips_vita_shader_disk_cache_store(
+        "scanout_fragment", scanout_fragment_cg,
+        gxm->scanout_fragment_gxp);
+  }
   if (!gxm->scanout_vertex_gxp || !gxm->scanout_fragment_gxp) {
     result = -1;
     goto fail;

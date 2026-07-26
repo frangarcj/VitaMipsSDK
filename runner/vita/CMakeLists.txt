@@ -95,6 +95,8 @@ add_executable(VitaMipsRunner
   ${SDK_ROOT}/sdk/common/src/ge_transform.c
   ${SDK_ROOT}/sdk/common/src/ge_vertex.c
   ${SDK_ROOT}/sdk/common/src/gpu_arena.c
+  ${SDK_ROOT}/sdk/common/src/shader_cache.c
+  ${SDK_ROOT}/sdk/arm/vita/src/gxm/shader_disk_cache.c
   ${SDK_ROOT}/sdk/arm/vita/src/platform.c
   ${SDK_ROOT}/sdk/arm/vita/src/controller.c
   ${SDK_ROOT}/sdk/arm/vita/src/transport.c

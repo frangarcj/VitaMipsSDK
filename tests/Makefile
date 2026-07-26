@@ -31,6 +31,7 @@ GE_TRANSFORM_TARGET := $(BUILD_DIR)/test_ge_transform
 GE_TEXTURE_CODEC_TARGET := $(BUILD_DIR)/test_ge_texture_codec
 KERMIT_CHANNELS_TARGET := $(BUILD_DIR)/test_kermit_channels
 GPU_ARENA_TARGET := $(BUILD_DIR)/test_gpu_arena
+SHADER_CACHE_TARGET := $(BUILD_DIR)/test_shader_cache
 TARGETS := $(RPC_TARGET) $(DISPATCH_TARGET) $(LOG_TARGET) $(MEMORY_TARGET) \
            $(MIPS_MEMORY_TARGET) \
            $(CLOCK_TARGET) $(SERVICE_TARGET) $(SERVICE_OPS_TARGET) \
@@ -41,7 +42,7 @@ TARGETS := $(RPC_TARGET) $(DISPATCH_TARGET) $(LOG_TARGET) $(MEMORY_TARGET) \
            $(AUDIO_QUEUE_TARGET) $(ME_TARGET) $(GE_TARGET) $(GE_VERTEX_TARGET) \
            $(GE_PRIMITIVE_TARGET) $(GE_TRANSFORM_TARGET) \
            $(GE_TEXTURE_CODEC_TARGET) $(KERMIT_CHANNELS_TARGET) \
-           $(GPU_ARENA_TARGET)
+           $(GPU_ARENA_TARGET) $(SHADER_CACHE_TARGET)
 SOURCE := test_rpc.c
 
 .PHONY: all test clean
@@ -223,6 +224,13 @@ $(GPU_ARENA_TARGET): test_gpu_arena.c ../sdk/common/src/gpu_arena.c \
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) \
 		test_gpu_arena.c ../sdk/common/src/gpu_arena.c -o $@
 
+$(SHADER_CACHE_TARGET): test_shader_cache.c \
+                       ../sdk/common/src/shader_cache.c \
+                       ../sdk/common/include/vitamips/shader_cache.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) \
+		test_shader_cache.c ../sdk/common/src/shader_cache.c -o $@
+
 test: $(TARGETS)
 	ASAN_OPTIONS=abort_on_error=1 $(RPC_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(DISPATCH_TARGET)
@@ -250,6 +258,7 @@ test: $(TARGETS)
 	ASAN_OPTIONS=abort_on_error=1 $(GE_TEXTURE_CODEC_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(KERMIT_CHANNELS_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(GPU_ARENA_TARGET)
+	ASAN_OPTIONS=abort_on_error=1 $(SHADER_CACHE_TARGET)
 
 clean:
 	rm -rf $(BUILD_DIR)

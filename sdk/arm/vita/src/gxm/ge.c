@@ -1,4 +1,5 @@
 #include "gxm_internal.h"
+#include "shader_disk_cache.h"
 
 #include <stddef.h>
 #include <stdlib.h>
@@ -300,7 +301,38 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
     return -1;
   if (gxm->ge_initialized)
     return 0;
-  if (!gxm->shark_initialized) {
+
+  /* Try the on-disk cache for every fixed shader before touching
+     vitaShaRK at all (ARCHITECTURE_PERFORMANCE_REVIEW.md P3): with no
+     offline Cg compiler in this toolchain, caching the vitaShaRK output
+     across starts is the reproducible way to skip the runtime compiler
+     on a warm start. */
+  gxm->last_stage = "load GE shaders from disk cache";
+  gxm->ge_vertex_gxp =
+      vitamips_vita_shader_disk_cache_load("ge_vertex", ge_vertex_cg);
+  gxm->ge_vertex_3d_gxp = vitamips_vita_shader_disk_cache_load(
+      "ge_vertex_3d", ge_vertex_3d_cg);
+  gxm->ge_fragment_gxp =
+      vitamips_vita_shader_disk_cache_load("ge_fragment", ge_fragment_cg);
+  gxm->ge_alpha_fragment_gxp = vitamips_vita_shader_disk_cache_load(
+      "ge_alpha_fragment", ge_alpha_fragment_cg);
+  gxm->ge_texture_vertex_gxp = vitamips_vita_shader_disk_cache_load(
+      "ge_texture_vertex", ge_texture_vertex_cg);
+  gxm->ge_texture_vertex_3d_gxp = vitamips_vita_shader_disk_cache_load(
+      "ge_texture_vertex_3d", ge_texture_vertex_3d_cg);
+  gxm->ge_texture_fragment_gxp = vitamips_vita_shader_disk_cache_load(
+      "ge_texture_fragment", ge_texture_fragment_cg);
+  gxm->ge_texture_alpha_fragment_gxp = vitamips_vita_shader_disk_cache_load(
+      "ge_texture_alpha_fragment", ge_texture_alpha_fragment_cg);
+
+  /* A fully warm cache never initializes vitaShaRK/SceShaccCg -- init is
+     deferred until here, the first shader that actually missed. */
+  if (!gxm->shark_initialized &&
+      (!gxm->ge_vertex_gxp || !gxm->ge_vertex_3d_gxp ||
+       !gxm->ge_fragment_gxp || !gxm->ge_alpha_fragment_gxp ||
+       !gxm->ge_texture_vertex_gxp || !gxm->ge_texture_vertex_3d_gxp ||
+       !gxm->ge_texture_fragment_gxp ||
+       !gxm->ge_texture_alpha_fragment_gxp)) {
     gxm->last_stage = "vitaShaRK init";
     result = shark_init(NULL);
     if (result < 0)
@@ -310,29 +342,67 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
     gxm->shark_initialized = 1;
   }
 
-  gxm->last_stage = "compile GE vertex Cg";
-  gxm->ge_vertex_gxp = compile_ge_shader(ge_vertex_cg, SHARK_VERTEX_SHADER);
-  gxm->last_stage = "compile GE 3D vertex Cg";
-  gxm->ge_vertex_3d_gxp = compile_ge_shader(ge_vertex_3d_cg,
-                                            SHARK_VERTEX_SHADER);
-  gxm->last_stage = "compile GE fragment Cg";
-  gxm->ge_fragment_gxp = compile_ge_shader(ge_fragment_cg,
-                                        SHARK_FRAGMENT_SHADER);
-  gxm->last_stage = "compile GE alpha fragment Cg";
-  gxm->ge_alpha_fragment_gxp = compile_ge_shader(
-      ge_alpha_fragment_cg, SHARK_FRAGMENT_SHADER);
-  gxm->last_stage = "compile GE texture vertex Cg";
-  gxm->ge_texture_vertex_gxp = compile_ge_shader(
-      ge_texture_vertex_cg, SHARK_VERTEX_SHADER);
-  gxm->last_stage = "compile GE texture 3D vertex Cg";
-  gxm->ge_texture_vertex_3d_gxp = compile_ge_shader(
-      ge_texture_vertex_3d_cg, SHARK_VERTEX_SHADER);
-  gxm->last_stage = "compile GE texture fragment Cg";
-  gxm->ge_texture_fragment_gxp = compile_ge_shader(
-      ge_texture_fragment_cg, SHARK_FRAGMENT_SHADER);
-  gxm->last_stage = "compile GE texture alpha fragment Cg";
-  gxm->ge_texture_alpha_fragment_gxp = compile_ge_shader(
-      ge_texture_alpha_fragment_cg, SHARK_FRAGMENT_SHADER);
+  if (!gxm->ge_vertex_gxp) {
+    gxm->last_stage = "compile GE vertex Cg";
+    gxm->ge_vertex_gxp = compile_ge_shader(ge_vertex_cg, SHARK_VERTEX_SHADER);
+    vitamips_vita_shader_disk_cache_store("ge_vertex", ge_vertex_cg,
+                                          gxm->ge_vertex_gxp);
+  }
+  if (!gxm->ge_vertex_3d_gxp) {
+    gxm->last_stage = "compile GE 3D vertex Cg";
+    gxm->ge_vertex_3d_gxp = compile_ge_shader(ge_vertex_3d_cg,
+                                              SHARK_VERTEX_SHADER);
+    vitamips_vita_shader_disk_cache_store("ge_vertex_3d", ge_vertex_3d_cg,
+                                          gxm->ge_vertex_3d_gxp);
+  }
+  if (!gxm->ge_fragment_gxp) {
+    gxm->last_stage = "compile GE fragment Cg";
+    gxm->ge_fragment_gxp = compile_ge_shader(ge_fragment_cg,
+                                          SHARK_FRAGMENT_SHADER);
+    vitamips_vita_shader_disk_cache_store("ge_fragment", ge_fragment_cg,
+                                          gxm->ge_fragment_gxp);
+  }
+  if (!gxm->ge_alpha_fragment_gxp) {
+    gxm->last_stage = "compile GE alpha fragment Cg";
+    gxm->ge_alpha_fragment_gxp = compile_ge_shader(
+        ge_alpha_fragment_cg, SHARK_FRAGMENT_SHADER);
+    vitamips_vita_shader_disk_cache_store(
+        "ge_alpha_fragment", ge_alpha_fragment_cg,
+        gxm->ge_alpha_fragment_gxp);
+  }
+  if (!gxm->ge_texture_vertex_gxp) {
+    gxm->last_stage = "compile GE texture vertex Cg";
+    gxm->ge_texture_vertex_gxp = compile_ge_shader(
+        ge_texture_vertex_cg, SHARK_VERTEX_SHADER);
+    vitamips_vita_shader_disk_cache_store(
+        "ge_texture_vertex", ge_texture_vertex_cg,
+        gxm->ge_texture_vertex_gxp);
+  }
+  if (!gxm->ge_texture_vertex_3d_gxp) {
+    gxm->last_stage = "compile GE texture 3D vertex Cg";
+    gxm->ge_texture_vertex_3d_gxp = compile_ge_shader(
+        ge_texture_vertex_3d_cg, SHARK_VERTEX_SHADER);
+    vitamips_vita_shader_disk_cache_store(
+        "ge_texture_vertex_3d", ge_texture_vertex_3d_cg,
+        gxm->ge_texture_vertex_3d_gxp);
+  }
+  if (!gxm->ge_texture_fragment_gxp) {
+    gxm->last_stage = "compile GE texture fragment Cg";
+    gxm->ge_texture_fragment_gxp = compile_ge_shader(
+        ge_texture_fragment_cg, SHARK_FRAGMENT_SHADER);
+    vitamips_vita_shader_disk_cache_store(
+        "ge_texture_fragment", ge_texture_fragment_cg,
+        gxm->ge_texture_fragment_gxp);
+  }
+  if (!gxm->ge_texture_alpha_fragment_gxp) {
+    gxm->last_stage = "compile GE texture alpha fragment Cg";
+    gxm->ge_texture_alpha_fragment_gxp = compile_ge_shader(
+        ge_texture_alpha_fragment_cg, SHARK_FRAGMENT_SHADER);
+    vitamips_vita_shader_disk_cache_store(
+        "ge_texture_alpha_fragment", ge_texture_alpha_fragment_cg,
+        gxm->ge_texture_alpha_fragment_gxp);
+  }
+
   if (!gxm->ge_vertex_gxp || !gxm->ge_vertex_3d_gxp ||
       !gxm->ge_fragment_gxp || !gxm->ge_alpha_fragment_gxp ||
       !gxm->ge_texture_vertex_gxp ||
