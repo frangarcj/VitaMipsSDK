@@ -86,6 +86,23 @@ static void light_attenuation(VitaMipsGeState *state, uint32_t index,
       decode_float24(argument);
 }
 
+static void light_spot_direction(VitaMipsGeState *state, uint32_t index,
+                                 uint32_t component, uint32_t argument)
+{
+  state->lighting.light[index].spot_direction[component] =
+      decode_float24(argument);
+}
+
+static void light_spot_parameter(VitaMipsGeState *state, uint32_t index,
+                                 int cutoff, uint32_t argument)
+{
+  float value = decode_float24(argument);
+  if (cutoff)
+    state->lighting.light[index].spot_cutoff = value;
+  else
+    state->lighting.light[index].spot_exponent = value;
+}
+
 static void light_color(VitaMipsGeState *state, uint32_t index,
                         uint32_t component, uint32_t argument)
 {
@@ -505,6 +522,42 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
     case VITAMIPS_GE_CMD_LIGHT3_Z:
       light_position(state, 3u, 2u, argument);
       break;
+    case VITAMIPS_GE_CMD_LIGHT0_SPOT_X:
+      light_spot_direction(state, 0u, 0u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT0_SPOT_Y:
+      light_spot_direction(state, 0u, 1u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT0_SPOT_Z:
+      light_spot_direction(state, 0u, 2u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT1_SPOT_X:
+      light_spot_direction(state, 1u, 0u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT1_SPOT_Y:
+      light_spot_direction(state, 1u, 1u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT1_SPOT_Z:
+      light_spot_direction(state, 1u, 2u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT2_SPOT_X:
+      light_spot_direction(state, 2u, 0u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT2_SPOT_Y:
+      light_spot_direction(state, 2u, 1u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT2_SPOT_Z:
+      light_spot_direction(state, 2u, 2u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT3_SPOT_X:
+      light_spot_direction(state, 3u, 0u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT3_SPOT_Y:
+      light_spot_direction(state, 3u, 1u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT3_SPOT_Z:
+      light_spot_direction(state, 3u, 2u, argument);
+      break;
     case VITAMIPS_GE_CMD_LIGHT0_ATTENUATION_0:
       light_attenuation(state, 0u, 0u, argument);
       break;
@@ -540,6 +593,30 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
       break;
     case VITAMIPS_GE_CMD_LIGHT3_ATTENUATION_2:
       light_attenuation(state, 3u, 2u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT0_SPOT_EXPONENT:
+      light_spot_parameter(state, 0u, 0, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT1_SPOT_EXPONENT:
+      light_spot_parameter(state, 1u, 0, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT2_SPOT_EXPONENT:
+      light_spot_parameter(state, 2u, 0, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT3_SPOT_EXPONENT:
+      light_spot_parameter(state, 3u, 0, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT0_SPOT_CUTOFF:
+      light_spot_parameter(state, 0u, 1, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT1_SPOT_CUTOFF:
+      light_spot_parameter(state, 1u, 1, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT2_SPOT_CUTOFF:
+      light_spot_parameter(state, 2u, 1, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT3_SPOT_CUTOFF:
+      light_spot_parameter(state, 3u, 1, argument);
       break;
     case VITAMIPS_GE_CMD_LIGHT0_AMBIENT:
       light_color(state, 0u, 0u, argument);

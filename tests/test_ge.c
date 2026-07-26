@@ -314,10 +314,16 @@ int main(void)
     0x5c101820u, 0x5d0000e0u, 0x5e000000u,
     0x5f000000u,
     0x633f8000u, 0x64000000u, 0x65bf8000u,
+    0x6f3f8000u, 0x70000000u, 0x71bf8000u,
+    0x723f0000u, 0x73000000u, 0x743f8000u,
+    0x75000000u, 0x763f8000u, 0x77000000u,
+    0x78bf8000u, 0x79000000u, 0x7a3f0000u,
     0x7b3f8000u, 0x7c3f0000u, 0x7d3e8000u,
     0x7e400000u, 0x7f3f8000u, 0x803f0000u,
     0x81408000u, 0x82400000u, 0x833f8000u,
     0x84410000u, 0x85408000u, 0x86400000u,
+    0x873f8000u, 0x88400000u, 0x89408000u, 0x8a410000u,
+    0x8b3e8000u, 0x8c3f0000u, 0x8d3f4000u, 0x8e3f8000u,
     0x8f112233u, 0x90445566u, 0x91778899u,
     0x60000000u, 0x663f0000u, 0x67000000u, 0x683f8000u,
     0x93abcdefu,
@@ -522,6 +528,11 @@ int main(void)
         capture.lighting_history[0].light[0].attenuation[0] == 1.0f &&
         capture.lighting_history[0].light[0].attenuation[1] == 0.5f &&
         capture.lighting_history[0].light[0].attenuation[2] == 0.25f &&
+        capture.lighting_history[0].light[0].spot_direction[0] == 1.0f &&
+        capture.lighting_history[0].light[0].spot_direction[1] == 0.0f &&
+        capture.lighting_history[0].light[0].spot_direction[2] == -1.0f &&
+        capture.lighting_history[0].light[0].spot_exponent == 1.0f &&
+        capture.lighting_history[0].light[0].spot_cutoff == 0.25f &&
         capture.lighting_history[0].light[0].ambient_color == 0x112233u &&
         capture.lighting_history[0].light[0].diffuse_color == 0x445566u &&
         capture.lighting_history[0].light[0].specular_color == 0x778899u);
@@ -534,13 +545,28 @@ int main(void)
         capture.lighting_history[0].light[1].attenuation[0] == 2.0f &&
         capture.lighting_history[0].light[1].attenuation[1] == 1.0f &&
         capture.lighting_history[0].light[1].attenuation[2] == 0.5f &&
+        capture.lighting_history[0].light[1].spot_direction[0] == 0.5f &&
+        capture.lighting_history[0].light[1].spot_direction[1] == 0.0f &&
+        capture.lighting_history[0].light[1].spot_direction[2] == 1.0f &&
+        capture.lighting_history[0].light[1].spot_exponent == 2.0f &&
+        capture.lighting_history[0].light[1].spot_cutoff == 0.5f &&
         capture.lighting_history[0].light[1].diffuse_color == 0xabcdefu);
   CHECK(capture.lighting_history[0].light[2].attenuation[0] == 4.0f &&
         capture.lighting_history[0].light[2].attenuation[1] == 2.0f &&
         capture.lighting_history[0].light[2].attenuation[2] == 1.0f &&
+        capture.lighting_history[0].light[2].spot_direction[0] == 0.0f &&
+        capture.lighting_history[0].light[2].spot_direction[1] == 1.0f &&
+        capture.lighting_history[0].light[2].spot_direction[2] == 0.0f &&
+        capture.lighting_history[0].light[2].spot_exponent == 4.0f &&
+        capture.lighting_history[0].light[2].spot_cutoff == 0.75f &&
         capture.lighting_history[0].light[3].attenuation[0] == 8.0f &&
         capture.lighting_history[0].light[3].attenuation[1] == 4.0f &&
-        capture.lighting_history[0].light[3].attenuation[2] == 2.0f);
+        capture.lighting_history[0].light[3].attenuation[2] == 2.0f &&
+        capture.lighting_history[0].light[3].spot_direction[0] == -1.0f &&
+        capture.lighting_history[0].light[3].spot_direction[1] == 0.0f &&
+        capture.lighting_history[0].light[3].spot_direction[2] == 0.5f &&
+        capture.lighting_history[0].light[3].spot_exponent == 8.0f &&
+        capture.lighting_history[0].light[3].spot_cutoff == 1.0f);
 
   memset(&capture, 0, sizeof(capture));
   vitamips_ge_state_init(&state);

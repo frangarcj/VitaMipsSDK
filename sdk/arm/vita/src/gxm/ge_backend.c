@@ -152,6 +152,16 @@ static int valid_light_attenuation(const float attenuation[3])
       attenuation[0] + attenuation[1] + attenuation[2] > 0.0f;
 }
 
+static int valid_spot_light(const VitaMipsGeLightState *light)
+{
+  float length = light->spot_direction[0] * light->spot_direction[0] +
+      light->spot_direction[1] * light->spot_direction[1] +
+      light->spot_direction[2] * light->spot_direction[2];
+  return length > 1.0e-8f && length < 1.0e20f &&
+      light->spot_exponent >= 0.0f && light->spot_exponent < 1.0e20f &&
+      light->spot_cutoff >= 0.0f && light->spot_cutoff <= 1.0f;
+}
+
 static int lighting_supported(const VitaMipsGeState *state,
                               const VitaMipsGeVertexLayout *layout,
                               const VitaMipsGePrimitive *primitive)
@@ -161,8 +171,8 @@ static int lighting_supported(const VitaMipsGeState *state,
   if (!state->raster.lighting_enabled)
     return 1;
   /* Hardware-backed subset: untextured transformed geometry with up to four
-     directional or point diffuse lights. Unsupported fixed-function lighting
-     keeps failing loudly rather than being approximated. */
+     directional, point or spot diffuse lights. Unsupported fixed-function
+     lighting keeps failing loudly rather than being approximated. */
   if (layout->transformed_2d || layout->normal_size == 0u ||
       state->raster.texture_enabled || state->raster.frame_format != 0u ||
       primitive->type < VITAMIPS_GE_PRIMITIVE_TRIANGLES ||
@@ -174,13 +184,15 @@ static int lighting_supported(const VitaMipsGeState *state,
     return 0;
   for (light = 0u; light < 4u; light++) {
     if (lighting->light[light].enabled &&
-        (lighting->light[light].type > 1u ||
+        (lighting->light[light].type > 2u ||
          lighting->light[light].kind != 0u ||
          lighting->light[light].ambient_color != 0u ||
          lighting->light[light].specular_color != 0u ||
-         (lighting->light[light].type == 1u &&
+         (lighting->light[light].type != 0u &&
           !valid_light_attenuation(
-              lighting->light[light].attenuation))))
+              lighting->light[light].attenuation)) ||
+         (lighting->light[light].type == 2u &&
+          !valid_spot_light(&lighting->light[light]))))
       return 0;
   }
   return 1;
