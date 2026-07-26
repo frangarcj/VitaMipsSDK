@@ -114,34 +114,29 @@ static int reject_draw(const VitaMipsGeState *state,
   return -1;
 }
 
-static float absolute(float value)
+static int invertible_matrix(const float matrix[12])
 {
-  return value < 0.0f ? -value : value;
-}
-
-static int uniform_orthogonal_matrix(const float matrix[12])
-{
-  float length0 = matrix[0] * matrix[0] + matrix[1] * matrix[1] +
-                  matrix[2] * matrix[2];
-  float length1 = matrix[3] * matrix[3] + matrix[4] * matrix[4] +
-                  matrix[5] * matrix[5];
-  float length2 = matrix[6] * matrix[6] + matrix[7] * matrix[7] +
-                  matrix[8] * matrix[8];
-  float scale = length0 > length1 ? length0 : length1;
-  float tolerance;
-  if (length2 > scale)
-    scale = length2;
-  if (scale < 1.0e-8f)
+  float normalized[9];
+  float maximum = 0.0f;
+  float determinant;
+  uint32_t index;
+  for (index = 0u; index < 9u; index++) {
+    float magnitude = matrix[index] < 0.0f ? -matrix[index] : matrix[index];
+    if (magnitude > maximum)
+      maximum = magnitude;
+  }
+  if (!(maximum > 1.0e-20f && maximum < 1.0e20f))
     return 0;
-  tolerance = scale * 0.001f;
-  return absolute(length0 - length1) <= tolerance &&
-      absolute(length0 - length2) <= tolerance &&
-      absolute(matrix[0] * matrix[3] + matrix[1] * matrix[4] +
-               matrix[2] * matrix[5]) <= tolerance &&
-      absolute(matrix[0] * matrix[6] + matrix[1] * matrix[7] +
-               matrix[2] * matrix[8]) <= tolerance &&
-      absolute(matrix[3] * matrix[6] + matrix[4] * matrix[7] +
-               matrix[5] * matrix[8]) <= tolerance;
+  for (index = 0u; index < 9u; index++)
+    normalized[index] = matrix[index] / maximum;
+  determinant =
+      normalized[0] * (normalized[4] * normalized[8] -
+                       normalized[7] * normalized[5]) -
+      normalized[3] * (normalized[1] * normalized[8] -
+                       normalized[7] * normalized[2]) +
+      normalized[6] * (normalized[1] * normalized[5] -
+                       normalized[4] * normalized[2]);
+  return determinant > 1.0e-8f || determinant < -1.0e-8f;
 }
 
 static int valid_light_attenuation(const float attenuation[3])
@@ -177,8 +172,8 @@ static int lighting_supported(const VitaMipsGeState *state,
       state->raster.frame_format != 0u ||
       primitive->type < VITAMIPS_GE_PRIMITIVE_TRIANGLES ||
       primitive->type == VITAMIPS_GE_PRIMITIVE_SPRITES ||
-      !uniform_orthogonal_matrix(state->model_matrix) ||
-      !uniform_orthogonal_matrix(state->view_matrix) ||
+      !invertible_matrix(state->model_matrix) ||
+      !invertible_matrix(state->view_matrix) ||
       !(lighting->material_specular_power >= 0.0f &&
         lighting->material_specular_power < 1.0e20f))
     return 0;
