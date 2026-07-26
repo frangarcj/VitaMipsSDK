@@ -942,8 +942,15 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         primitivas, `sync=0`, píxeles `b51010`, `10b210`, `848210`, `101010`
         y SHA-256
         `084f15449c04d8630a9e6b417e3929ae793960d90c5926cc51c579aaa90fc7ed`.
-  - [ ] Añadir point/spot, atenuación, specular separado, alpha de material y
-        combinación textura+lighting;
+  - [x] Revertir `sceGuLightAtt` (`0x7b..0x86`) e implementar luces point en
+        los cuatro slots con atenuación constante, lineal y cuadrática en
+        espacio de vista. El sample 48 mantiene `dot(N,L)=1` y valida factores
+        3/4, 1/2 y 1/4: `608` bytes, cuatro primitivas, `sync=0`, píxeles
+        `a51010`, `731010`, `421010` y SHA-256
+        `595068775b042373b806ef4e66331b6a3efbe50091662a49a612b7b1150d89cb`.
+        El sample 47 conserva bit a bit su SHA direccional después del cambio.
+  - [ ] Añadir spot, specular separado, alpha de material y combinación
+        textura+lighting;
         añadir normal matrix para escala no uniforme. Hasta entonces esos
         estados siguen rechazándose explícitamente.
   - [x] Cerrar la proyección con `w` negativo: un vértice detrás del ojo

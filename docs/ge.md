@@ -76,6 +76,9 @@ The backend generates Cg from a normalized GE state key. vitaShaRK loads
 `ur0:data/libshacccg.suprx`, invokes SceShaccCg and returns a GXP program. The
 backend copies the GXP before releasing compiler output, registers it with the
 GXM shader patcher and caches both source key and registered program.
+Compiler info, warnings and errors are forwarded to the VitaMips debug log at
+the maximum vitaShaRK warning level whenever a cache miss invokes SceShaccCg;
+warm-cache startup remains silent because it does not load the compiler.
 
 The first key represents untextured 2D vertices with RGBA8888 color. The 3D
 key accepts the same color/float-position layout and applies the persistent PSP
@@ -686,20 +689,24 @@ quadrant is blue. It passes on hardware with `596` bytes, `sync=0`, four
 primitives and capture SHA-256
 `c95d5c051f0c6a84733bba3cbcaa414cb4e6010a4a783fb5db955a5c9fb71f2b`.
 
-## Directional lighting subset
+## Directional and point lighting subset
 
 PSPSDK disassembly fixes the core lighting register contract: light enables
 are `0x18..0x1b`, color-material and model colors are `0x53..0x58`, global
 ambient is `0x5c/0x5d`, light type is `0x5f..0x62`, positions are
-`0x63..0x6e`, and ambient/diffuse/specular light colors are `0x8f..0x9a`.
+`0x63..0x6e`, point attenuation coefficients are `0x7b..0x86`, and
+ambient/diffuse/specular light colors are `0x8f..0x9a`.
 The portable state now persists those registers, and canonical vertex decode
 retains S8/S16/F32 normals rather than only skipping their input bytes.
 
 The hardware-backed lowering intentionally starts with 5650 triangle
 primitives, no texture, model emissive/ambient/diffuse, global ambient and up
-to four directional diffuse lights. The vertex shader transforms and normalizes the
-normal, computes `max(dot(N,L),0)`, and combines fixed or vertex-driven
-ambient/diffuse material colors. Sample `46-gum-directional-light` exercises
+to four directional or point diffuse lights. The vertex shader transforms and
+normalizes the normal. Directional lights compute `max(dot(N,L),0)`; point
+lights derive L and distance in view space and multiply diffuse by
+`1/(constant + linear*d + quadratic*d*d)`. Both combine fixed or
+vertex-driven ambient/diffuse material colors. Sample
+`46-gum-directional-light` exercises
 factors 1, `sqrt(1/2)` and 0. Vita produces `e72021`, `ad2021` and `212021`,
 with `572` list bytes, four primitives, `sync=0` and capture SHA-256
 `dbe125e0dfd7127527688372d17ee918230dc284b70d16554581490270f04b76`.
@@ -710,9 +717,18 @@ four panels produce `b51010`, `10b210`, additive `848210` and ambient-only
 SHA-256 is
 `084f15449c04d8630a9e6b417e3929ae793960d90c5926cc51c579aaa90fc7ed`.
 Sample 46 retains its exact prior capture under the four-light shader.
-Lines/sprites, other framebuffer formats, textured lighting, point/spot,
-per-light ambient/specular and separate-specular mode remain explicit draw
-failures. Model/view transforms are accepted only when
+Sample `48-gum-point-light` changes light 0 between constant `4/3`, linear
+`0.5*d` and quadratic `(16/81)*d*d` attenuation while keeping `dot(N,L)=1`.
+Vita produces the exact 5650 pixels `a51010`, `731010` and `421010`, matching
+factors 3/4, 1/2 and 1/4. The list is `608` bytes, four primitives, `sync=0`,
+and capture SHA-256 is
+`595068775b042373b806ef4e66331b6a3efbe50091662a49a612b7b1150d89cb`.
+Re-running sample 47 after this shader extension preserves its prior capture
+bit for bit. Point lights with negative, non-finite, all-zero or excessively
+large attenuation coefficients fail explicitly. Lines/sprites, other
+framebuffer formats, textured lighting, spot lights, per-light
+ambient/specular and separate-specular mode remain explicit draw failures.
+Model/view transforms are accepted only when
 their 3x3 bases are orthogonal with uniform scale; non-uniform scale waits for
 an inverse-transpose normal matrix and is rejected.
 
