@@ -57,6 +57,11 @@ int main(void)
   }
 
   sceGuStart(GU_DIRECT, list);
+  /* A real PSP program must claim an explicit, legal draw target before
+     drawing - relying on whatever the loader left latched is undefined
+     behavior on real hardware. */
+  sceGuDrawBuffer(GU_PSM_5650, (void *)0, 512);
+  sceGuDepthBuffer((void *)0x44000, 512);
   sceGuDisable(GU_TEXTURE_2D);
   sceGuDisable(GU_CULL_FACE);
   sceGuOffset(2048 - 240, 2048 - 136);
@@ -87,6 +92,11 @@ int main(void)
                   36, indices, vertices);
   finish_bytes = sceGuFinish();
   sync_result = sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
+  /* Publish the drawn buffer like any correct PSP program - the display
+     controller only ever shows what was last explicitly published. */
+  sceDisplaySetFrameBuf((void *)0x04000000, 512,
+                       PSP_DISPLAY_PIXEL_FORMAT_565,
+                       PSP_DISPLAY_SETBUF_IMMEDIATE);
   printf("GUM perspective list bytes=%d sync=%d %s\n",
          finish_bytes, sync_result,
          sync_result == PSP_GE_LIST_DONE ? "PASS" : "FAIL");

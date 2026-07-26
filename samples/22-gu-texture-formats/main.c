@@ -118,6 +118,12 @@ int main(void)
     return 1;
   }
   sceGuStart(GU_DIRECT, list);
+  /* A real PSP program must claim an explicit, legal draw target before
+     drawing - relying on whatever the loader left latched is undefined
+     behavior on real hardware. 8888 to preserve the 5551/4444 texture
+     alpha this sample draws. */
+  sceGuDrawBuffer(GU_PSM_8888, (void *)0, 512);
+  sceGuDepthBuffer((void *)0x88000, 512);
   sceGuDisable(GU_LIGHTING);
   sceGuDisable(GU_CULL_FACE);
   sceGuDisable(GU_DEPTH_TEST);
@@ -145,6 +151,11 @@ int main(void)
 
   finish_bytes = sceGuFinish();
   sync_result = sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
+  /* Publish the drawn buffer like any correct PSP program - the display
+     controller only ever shows what was last explicitly published. */
+  sceDisplaySetFrameBuf((void *)0x04000000, 512,
+                       PSP_DISPLAY_PIXEL_FORMAT_8888,
+                       PSP_DISPLAY_SETBUF_IMMEDIATE);
   direct_lists = (unsigned int)vitamips_ge_direct_list_count();
   pass = sync_result == PSP_GE_LIST_DONE && direct_lists >= 1u;
   printf("GU texture formats bytes=%d sync=%d direct=%u %s\n",

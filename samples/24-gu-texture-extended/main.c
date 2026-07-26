@@ -94,6 +94,11 @@ static int draw_frame(void *list, int *finish_bytes)
   int sync_result;
 
   sceGuStart(GU_DIRECT, list);
+  /* A real PSP program must claim an explicit, legal draw target before
+     drawing - relying on whatever the loader left latched is undefined
+     behavior on real hardware. */
+  sceGuDrawBuffer(GU_PSM_8888, (void *)0, 512);
+  sceGuDepthBuffer((void *)0x88000, 512);
   sceGuDisable(GU_LIGHTING);
   sceGuDisable(GU_CULL_FACE);
   sceGuDisable(GU_DEPTH_TEST);
@@ -120,6 +125,11 @@ static int draw_frame(void *list, int *finish_bytes)
 
   *finish_bytes = sceGuFinish();
   sync_result = sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
+  /* Publish the drawn buffer like any correct PSP program - the display
+     controller only ever shows what was last explicitly published. */
+  sceDisplaySetFrameBuf((void *)0x04000000, 512,
+                       PSP_DISPLAY_PIXEL_FORMAT_8888,
+                       PSP_DISPLAY_SETBUF_IMMEDIATE);
   return sync_result;
 }
 
