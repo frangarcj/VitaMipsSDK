@@ -731,7 +731,7 @@ runtime ni conocer los registros Kermit.
 
 ## Fase 8 — GE de PSP sobre GXM
 
-Progreso funcional estimado del GE general: **72%**. Es una estimación
+Progreso funcional estimado del GE general: **73%**. Es una estimación
 ponderada por rutas de uso y validación real en Vita, no un porcentaje de
 opcodes: la ruta habitual que necesita gpSP está aproximadamente al 90%, pero
 siguen abiertos depth PSP persistente, clipping, pesos/morph, combinaciones de
@@ -979,7 +979,15 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         `840000`, `210000`, `ff0000`, `840000` y SHA-256
         `602c6f3be0a3d31beec02186862ee239f6065d0605ebb37d19d30fba35d9aa18`.
         Samples 47, 50 y 21 conservan sus capturas exactas.
-  - [ ] Añadir ambient por luz y el modo `GU_POWERED_DIFFUSE`.
+  - [x] Añadir ambient por luz con atenuación/cono compartidos y el modo
+        `GU_POWERED_DIFFUSE`, conservando los dos bits del tipo de cálculo en
+        vez de degradar el valor 2 a diffuse normal. El sample 52 valida en
+        Vita ambient con normal invertida, diffuse ordinario, powered diffuse
+        con potencia 2 y powered diffuse texturizado: `756` bytes, cinco
+        primitivas, `sync=0`, píxeles `0000ff`, `b50000`, `840000`, `100000`
+        y SHA-256
+        `a07de0d9c79e1fb2a4653a4517fd6c0a3802039215edbea68fac83b3900f4659`.
+        Sample 51 conserva su captura exacta.
   - [ ] Reproducir el alpha de material dentro del resultado de iluminación.
   - [ ] Añadir normal matrix inversa-transpuesta para escala no uniforme.
         Hasta entonces esos estados siguen rechazándose explícitamente.

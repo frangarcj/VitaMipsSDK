@@ -776,11 +776,22 @@ five primitives, `sync=0` and capture SHA-256
 After the change, sample 47 untextured diffuse, sample 50 textured diffuse and
 sample 21 2D texture preserve their exact prior captures.
 
+Per-light ambient uses the same point/spot attenuation and cone factor but is
+independent of the surface normal. Light computation kind 2 implements
+`GU_POWERED_DIFFUSE`: it raises the clamped diffuse dot product to the material
+specular power, with the PSP rule that a non-positive power produces one.
+Sample `52-gum-light-components` fixes both additions. Its back-facing panel
+still receives blue per-light ambient `0000ff`; a normal with Z=`sqrt(1/2)`
+produces ordinary red diffuse `b50000` and powered diffuse `840000` at power 2;
+the textured powered case becomes `100000` after gray modulation. Vita reports
+`756` bytes, five primitives, `sync=0` and capture SHA-256
+`a07de0d9c79e1fb2a4653a4517fd6c0a3802039215edbea68fac83b3900f4659`.
+Sample 51 preserves its exact specular capture after this extension.
+
 Point/spot lights with negative, non-finite, all-zero or excessively large
 attenuation coefficients fail explicitly. Spot direction must be nonzero and
 cutoff is restricted to `[0,1]`. Lines/sprites, other framebuffer formats,
-per-light ambient and powered-diffuse computation remain explicit draw
-failures.
+and non-triangle lighting remain explicit draw failures.
 Model/view transforms are accepted only when
 their 3x3 bases are orthogonal with uniform scale; non-uniform scale waits for
 an inverse-transpose normal matrix and is rejected.
