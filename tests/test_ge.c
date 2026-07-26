@@ -280,6 +280,15 @@ int main(void)
     0x10080000u, 0x01040000u, 0x1280019cu, 0x04030003u,
     0x0f000000u, 0x0c000000u
   };
+  /* FBP 0x9c/FBW 0x9d publish frame_address=0x04123456 (low24 via FBP,
+     high byte + stride 512 via FBW); ZBP 0x9e/ZBW 0x9f publish
+     depth_address=0x04654321 (high byte + stride 256) the exact same way. */
+  static const uint32_t frame_depth_list[] = {
+    0x9c123456u, 0x9d040200u,
+    0x9e654321u, 0x9f040100u,
+    0x10080000u, 0x01040000u, 0x1280019cu, 0x04030003u,
+    0x0f000000u, 0x0c000000u
+  };
   static const uint32_t clear_list[] = {
     0xd3000701u, 0x10080000u, 0x01040100u, 0x1280011cu,
     0x04060002u, 0xd3000000u, 0x0f000000u, 0x0c000000u
@@ -404,6 +413,26 @@ int main(void)
         capture.raster.blend_fixed_dst == 0x654321u);
   CHECK(capture.raster.min_depth == 0u &&
         capture.raster.max_depth == 65535u);
+
+  memset(&capture, 0, sizeof(capture));
+  vitamips_ge_state_init(&state);
+  CHECK(vitamips_ge_decode(
+            &state, frame_depth_list,
+            (uint32_t)(sizeof(frame_depth_list) / sizeof(frame_depth_list[0])),
+            capture_draw, &capture) == VITAMIPS_GE_DECODE_OK);
+  CHECK(capture.calls == 1u);
+  CHECK(capture.raster.frame_address == 0x04123456u &&
+        capture.raster.frame_stride == 512u);
+  CHECK(capture.raster.depth_address == 0x04654321u &&
+        capture.raster.depth_stride == 256u);
+  /* The register file, including ZBP/ZBW like FBP/FBW, belongs to the
+     service and persists across begin_list: only execution-local counters
+     reset. */
+  vitamips_ge_state_begin_list(&state);
+  CHECK(state.raster.frame_address == 0x04123456u &&
+        state.raster.frame_stride == 512u);
+  CHECK(state.raster.depth_address == 0x04654321u &&
+        state.raster.depth_stride == 256u);
 
   memset(&capture, 0, sizeof(capture));
   vitamips_ge_state_init(&state);

@@ -67,6 +67,13 @@ uint32_t vitamips_vita_gxm_ge_texture_cache_misses(
     const VitaMipsVitaGxm *gxm);
 uint32_t vitamips_vita_gxm_ge_texture_cache_resets(
     const VitaMipsVitaGxm *gxm);
+/* Count of scenes whose raster.depth_address (ZBP/ZBW) differed from the
+   previous scene's. Observation only: the backend still renders every PSP
+   render target into one private depth/stencil surface, so this measures
+   how often faithful per-target depth memory would matter without
+   changing selection; see ARCHITECTURE_PERFORMANCE_REVIEW.md P2. */
+uint32_t vitamips_vita_gxm_ge_depth_target_switches(
+    const VitaMipsVitaGxm *gxm);
 /* Count of begin_list calls that had to sceGxmNotificationWait() because
    the next vertex arena in rotation was still GPU-owned. */
 uint32_t vitamips_vita_gxm_ge_vertex_arena_stalls(const VitaMipsVitaGxm *gxm);

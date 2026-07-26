@@ -109,6 +109,8 @@ void vitamips_harness_report(const VitaMipsHarness *harness,
                   vitamips_vita_gxm_ge_texture_cache_hits(host->gxm),
                   vitamips_vita_gxm_ge_texture_cache_misses(host->gxm),
                   vitamips_vita_gxm_ge_texture_cache_resets(host->gxm));
+    sceClibPrintf("[VitaMips] GE depth target: switches=%u\n",
+                  vitamips_vita_gxm_ge_depth_target_switches(host->gxm));
   }
   if (kermit_trace && kermit_trace->magic == VITAMIPS_KERMIT_TRACE_MAGIC) {
     sceClibPrintf("[VitaMips] Kermit trace: seq=%u phase=%u "

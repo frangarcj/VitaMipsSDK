@@ -115,6 +115,8 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_CULL_DIRECTION = 0x9B,
   VITAMIPS_GE_CMD_FRAMEBUFFER_POINTER = 0x9C,
   VITAMIPS_GE_CMD_FRAMEBUFFER_WIDTH = 0x9D,
+  VITAMIPS_GE_CMD_DEPTHBUFFER_POINTER = 0x9E,
+  VITAMIPS_GE_CMD_DEPTHBUFFER_WIDTH = 0x9F,
   VITAMIPS_GE_CMD_FRAMEBUFFER_FORMAT = 0xD2,
   VITAMIPS_GE_CMD_CLEAR_MODE = 0xD3,
   VITAMIPS_GE_CMD_SCISSOR1 = 0xD4,
@@ -223,6 +225,20 @@ typedef struct VitaMipsGeRasterState {
   uint16_t frame_stride;
   uint8_t frame_format;
   uint8_t frame_reserved;
+  /* Depth-buffer pointer/width published by ZBP/ZBW, decoded exactly like
+     FBP/FBW (same address/stride split, no separate high-address command).
+     Retained for decode fidelity only: the Vita backend does not yet honor
+     these values. It still renders every PSP render target into one
+     private classic-resolution depth/stencil surface
+     (VitaMipsVitaGxm.psp_depth_surface) and the device's shared surface for
+     extended-resolution scenes, and only counts how often depth_address
+     changes between scenes (vitamips_vita_gxm_ge_depth_target_switches()).
+     Per-target GXM depth surfaces, PSP-visible depth results and PSP
+     stencil/framebuffer-alpha semantics need hardware validation and are
+     out of scope here; see ARCHITECTURE_PERFORMANCE_REVIEW.md P2. */
+  uint32_t depth_address;
+  uint16_t depth_stride;
+  uint8_t depth_reserved[2];
 } VitaMipsGeRasterState;
 
 typedef struct VitaMipsGeTextureState {

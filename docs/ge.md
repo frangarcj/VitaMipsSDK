@@ -134,6 +134,28 @@ semantics in the shader. Viewport registers are decoded and the GXM mapping for
 untransformed vertices is present, but accepting 3D vertex formats remains
 phase 8.3.
 
+### Depth-buffer addressing (ZBP/ZBW)
+
+`sceGuDepthBuffer` emits the same pointer/width split PSPSDK uses for the
+color target: `ZBP 0x9e` carries the low 24 address bits and `ZBW 0x9f`
+carries the high address byte in bits 16..23 plus the stride in bits 0..15,
+exactly mirroring `FBP 0x9c`/`FBW 0x9d`. The decoder now retains
+`depth_address`/`depth_stride` in `VitaMipsGeRasterState` the same way it
+retains `frame_address`/`frame_stride`, and they persist across list
+boundaries like the rest of the register file.
+
+This is decode fidelity only. The Vita backend does not yet select a
+depth/stencil surface from `depth_address`: every classic-resolution PSP
+render target still shares one private `psp_depth_surface`, and every
+extended scene still shares the device's `depth_surface` (see Stencil,
+below). Building per-target GXM depth surfaces, exposing PSP-visible depth
+results and reconciling PSP framebuffer-alpha/stencil aliasing needs
+hardware validation and its own design pass
+(`ARCHITECTURE_PERFORMANCE_REVIEW.md` P2); until then the backend only
+counts how often `depth_address` changes between scenes
+(`vitamips_vita_gxm_ge_depth_target_switches()`), so the gap is measurable
+on hardware without changing any rendering.
+
 ## Fidelity rules
 
 - Unknown or malformed flow-control commands fail the list; they are never

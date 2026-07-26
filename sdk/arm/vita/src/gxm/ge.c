@@ -783,6 +783,12 @@ uint32_t vitamips_vita_gxm_ge_texture_cache_resets(
   return gxm ? gxm->ge_texture_cache_resets : 0u;
 }
 
+uint32_t vitamips_vita_gxm_ge_depth_target_switches(
+    const VitaMipsVitaGxm *gxm)
+{
+  return gxm ? gxm->ge_depth_target_switches : 0u;
+}
+
 static VitaMipsGeVertex *ge_reserve_vertices(VitaMipsVitaGxm *gxm,
                                              uint32_t count)
 {
@@ -838,9 +844,14 @@ static SceGxmColorFormat ge_frame_color_format(uint32_t psp_format)
 }
 
 /* Scenes render into the PSP framebuffer bytes themselves (hardware
-   semantics). A draw-target change mid-list flushes the open scene. */
+   semantics). A draw-target change mid-list flushes the open scene.
+   depth_address is the current raster.depth_address (ZBP/ZBW), observed
+   here only for the ge_depth_target_switches telemetry below -- this
+   backend still renders every scene into the single private
+   psp_depth_surface/depth_surface and must not select a surface from it. */
 static int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
-                          uint32_t frame_stride, uint32_t frame_format)
+                          uint32_t frame_stride, uint32_t frame_format,
+                          uint32_t depth_address)
 {
   int result;
   if (!gxm->ge_list_active || !frame_pixels || frame_stride == 0u ||
@@ -897,6 +908,11 @@ static int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
     gxm->ge_frame_pixels = frame_pixels;
     gxm->ge_frame_stride = frame_stride;
     gxm->ge_frame_format = frame_format;
+    if (gxm->ge_depth_address_valid &&
+        depth_address != gxm->ge_last_depth_address)
+      gxm->ge_depth_target_switches++;
+    gxm->ge_last_depth_address = depth_address;
+    gxm->ge_depth_address_valid = 1;
   }
   return result;
 }
@@ -1461,7 +1477,8 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
 
   if ((result = ge_begin_scene(gxm, frame_pixels,
                                state->raster.frame_stride,
-                               state->raster.frame_format)) < 0)
+                               state->raster.frame_format,
+                               state->raster.depth_address)) < 0)
     return result;
   ge_apply_raster(gxm, &state->raster, transformed_2d, 0, 0);
   sceGxmSetVertexProgram(
@@ -1591,7 +1608,8 @@ int vitamips_vita_gxm_ge_clear(VitaMipsVitaGxm *gxm,
 
   if ((result = ge_begin_scene(gxm, frame_pixels,
                                raster->frame_stride,
-                               raster->frame_format)) < 0)
+                               raster->frame_format,
+                               raster->depth_address)) < 0)
     return result;
   ge_apply_raster(gxm, raster, 1, 1, (uint8_t)(color >> 24));
   ge_apply_clear_clip(gxm, raster, x1, y1, x2, y2);

@@ -220,6 +220,12 @@ struct VitaMipsVitaGxm {
   void *ge_frame_pixels;
   uint32_t ge_frame_stride;
   uint32_t ge_frame_format;
+  /* Last raster.depth_address (ZBP/ZBW) observed at a successful scene
+     begin, and whether one has been observed yet. Both scenes still render
+     into the single psp_depth_surface/depth_surface below regardless of
+     this value -- see ge_depth_target_switches. */
+  uint32_t ge_last_depth_address;
+  int ge_depth_address_valid;
   /* Nonzero while the open scene targets the Vita-extended 960x544 mode.
      (Future third mode, PPSSPP-style trick scaling: PSP coordinates over an
      N-times private surface; the uInvHalf normalization uniform is the
@@ -247,6 +253,12 @@ struct VitaMipsVitaGxm {
      held by an in-progress GE list and skipped the vblank instead of
      blocking (see vitamips_vita_gxm_scanout_memory()/try_lock). */
   uint32_t scanout_skips;
+  /* Count of scenes that began with raster.depth_address different from
+     the previous scene's (see ge_last_depth_address above). Observation
+     only: every PSP target still renders into the same private depth
+     surface, so this measures how often faithful per-target depth memory
+     would matter on real hardware without changing any rendering. */
+  uint32_t ge_depth_target_switches;
 };
 
 /* Flips queued but not yet displayed. Written by the presenter and the
