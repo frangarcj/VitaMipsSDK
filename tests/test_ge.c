@@ -307,7 +307,7 @@ int main(void)
     0x0f000000u, 0x0c000000u
   };
   static const uint32_t lighting_list[] = {
-    0x17000001u, 0x18000001u,
+    0x17000001u, 0x18000001u, 0x19000001u,
     0x53000003u,
     0x54010203u, 0x55040506u, 0x56070809u, 0x570a0b0cu,
     0x5800007fu,
@@ -315,6 +315,8 @@ int main(void)
     0x5f000000u,
     0x633f8000u, 0x64000000u, 0x65bf8000u,
     0x8f112233u, 0x90445566u, 0x91778899u,
+    0x60000000u, 0x663f0000u, 0x67000000u, 0x683f8000u,
+    0x93abcdefu,
     0x120001e0u, 0x04040004u, 0x0f000000u, 0x0c000000u
   };
   static const uint32_t matrix_list[] = {
@@ -516,6 +518,13 @@ int main(void)
         capture.lighting_history[0].light[0].ambient_color == 0x112233u &&
         capture.lighting_history[0].light[0].diffuse_color == 0x445566u &&
         capture.lighting_history[0].light[0].specular_color == 0x778899u);
+  CHECK(capture.lighting_history[0].light[1].enabled &&
+        capture.lighting_history[0].light[1].type == 0u &&
+        capture.lighting_history[0].light[1].kind == 0u &&
+        capture.lighting_history[0].light[1].position[0] == 0.5f &&
+        capture.lighting_history[0].light[1].position[1] == 0.0f &&
+        capture.lighting_history[0].light[1].position[2] == 1.0f &&
+        capture.lighting_history[0].light[1].diffuse_color == 0xabcdefu);
 
   memset(&capture, 0, sizeof(capture));
   vitamips_ge_state_init(&state);

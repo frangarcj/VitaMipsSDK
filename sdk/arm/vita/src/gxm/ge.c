@@ -21,12 +21,19 @@ static const char ge_vertex_cg[] =
     "vColor = aColor; vFog = 1.0f; vFogColor = float3(0.0f); }";
 
 static const char ge_vertex_3d_cg[] =
+    "float geDiffuse(float3 normal, float4 light) { "
+    "float lightLength = max(length(light.xyz), 0.00001f); "
+    "return max(dot(normal, light.xyz/lightLength), 0.0f)*light.w; } "
     "void main(float3 aPosition, float4 aColor, float3 aNormal, "
     "uniform float4x4 uModel, uniform float4x4 uView, "
     "uniform float4x4 uProjection, uniform float3 uFogParams, "
-    "uniform float3 uFogColor, uniform float4 uLightDirection, "
+    "uniform float3 uFogColor, uniform float4 uLightDirection0, "
+    "uniform float4 uLightDirection1, uniform float4 uLightDirection2, "
+    "uniform float4 uLightDirection3, "
     "uniform float4 uAmbientLight, uniform float4 uMaterialAmbient, "
-    "uniform float4 uMaterialDiffuse, uniform float3 uLightDiffuse, "
+    "uniform float4 uMaterialDiffuse, uniform float3 uLightDiffuse0, "
+    "uniform float3 uLightDiffuse1, uniform float3 uLightDiffuse2, "
+    "uniform float3 uLightDiffuse3, "
     "uniform float3 uMaterialEmissive, "
     "float4 out vPosition : POSITION, float4 out vColor : COLOR, "
     "float out vFog : TEXCOORD1, float3 out vFogColor : TEXCOORD2) { "
@@ -35,16 +42,18 @@ static const char ge_vertex_3d_cg[] =
     "vPosition = mul(eye, uProjection); "
     "float3 normal = normalize(mul(mul(float4(aNormal, 0.0f), uModel), "
     "uView).xyz); "
-    "float lightLength = max(length(uLightDirection.xyz), 0.00001f); "
-    "float diffuseFactor = max(dot(normal, uLightDirection.xyz / "
-    "lightLength), 0.0f) * uLightDirection.w; "
+    "float diffuse0 = geDiffuse(normal, uLightDirection0); "
+    "float diffuse1 = geDiffuse(normal, uLightDirection1); "
+    "float diffuse2 = geDiffuse(normal, uLightDirection2); "
+    "float diffuse3 = geDiffuse(normal, uLightDirection3); "
     "float3 materialAmbient = uMaterialAmbient.rgb * "
     "(1.0f-uMaterialAmbient.w) + aColor.rgb*uMaterialAmbient.w; "
     "float3 materialDiffuse = uMaterialDiffuse.rgb * "
     "(1.0f-uMaterialDiffuse.w) + aColor.rgb*uMaterialDiffuse.w; "
     "float3 lit = saturate(uMaterialEmissive + "
     "uAmbientLight.rgb*materialAmbient + "
-    "diffuseFactor*uLightDiffuse*materialDiffuse); "
+    "(diffuse0*uLightDiffuse0 + diffuse1*uLightDiffuse1 + "
+    "diffuse2*uLightDiffuse2 + diffuse3*uLightDiffuse3)*materialDiffuse); "
     "vColor = float4(lit, aColor.a)*uAmbientLight.w + "
     "aColor*(1.0f-uAmbientLight.w); "
     "vFog = saturate((uFogParams.x + eye.z) * uFogParams.y) * "
@@ -550,16 +559,28 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
       gxm->ge_vertex_3d_gxp, "uFogParams");
   gxm->ge_fog_color_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_vertex_3d_gxp, "uFogColor");
-  gxm->ge_light_direction_parameter = sceGxmProgramFindParameterByName(
-      gxm->ge_vertex_3d_gxp, "uLightDirection");
+  gxm->ge_light_direction_parameter[0] = sceGxmProgramFindParameterByName(
+      gxm->ge_vertex_3d_gxp, "uLightDirection0");
+  gxm->ge_light_direction_parameter[1] = sceGxmProgramFindParameterByName(
+      gxm->ge_vertex_3d_gxp, "uLightDirection1");
+  gxm->ge_light_direction_parameter[2] = sceGxmProgramFindParameterByName(
+      gxm->ge_vertex_3d_gxp, "uLightDirection2");
+  gxm->ge_light_direction_parameter[3] = sceGxmProgramFindParameterByName(
+      gxm->ge_vertex_3d_gxp, "uLightDirection3");
   gxm->ge_ambient_light_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_vertex_3d_gxp, "uAmbientLight");
   gxm->ge_material_ambient_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_vertex_3d_gxp, "uMaterialAmbient");
   gxm->ge_material_diffuse_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_vertex_3d_gxp, "uMaterialDiffuse");
-  gxm->ge_light_diffuse_parameter = sceGxmProgramFindParameterByName(
-      gxm->ge_vertex_3d_gxp, "uLightDiffuse");
+  gxm->ge_light_diffuse_parameter[0] = sceGxmProgramFindParameterByName(
+      gxm->ge_vertex_3d_gxp, "uLightDiffuse0");
+  gxm->ge_light_diffuse_parameter[1] = sceGxmProgramFindParameterByName(
+      gxm->ge_vertex_3d_gxp, "uLightDiffuse1");
+  gxm->ge_light_diffuse_parameter[2] = sceGxmProgramFindParameterByName(
+      gxm->ge_vertex_3d_gxp, "uLightDiffuse2");
+  gxm->ge_light_diffuse_parameter[3] = sceGxmProgramFindParameterByName(
+      gxm->ge_vertex_3d_gxp, "uLightDiffuse3");
   gxm->ge_material_emissive_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_vertex_3d_gxp, "uMaterialEmissive");
   gxm->ge_texture_model_parameter = sceGxmProgramFindParameterByName(
@@ -598,11 +619,17 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
       !gxm->ge_model_parameter ||
       !gxm->ge_view_parameter || !gxm->ge_projection_parameter ||
       !gxm->ge_fog_parameter || !gxm->ge_fog_color_parameter ||
-      !gxm->ge_light_direction_parameter ||
+      !gxm->ge_light_direction_parameter[0] ||
+      !gxm->ge_light_direction_parameter[1] ||
+      !gxm->ge_light_direction_parameter[2] ||
+      !gxm->ge_light_direction_parameter[3] ||
       !gxm->ge_ambient_light_parameter ||
       !gxm->ge_material_ambient_parameter ||
       !gxm->ge_material_diffuse_parameter ||
-      !gxm->ge_light_diffuse_parameter ||
+      !gxm->ge_light_diffuse_parameter[0] ||
+      !gxm->ge_light_diffuse_parameter[1] ||
+      !gxm->ge_light_diffuse_parameter[2] ||
+      !gxm->ge_light_diffuse_parameter[3] ||
       !gxm->ge_material_emissive_parameter ||
       !gxm->ge_texture_model_parameter ||
       !gxm->ge_texture_view_parameter ||
@@ -1375,8 +1402,8 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
   float ambient_light[4];
   float fog[3];
   float fog_color[3];
-  float light_diffuse[3];
-  float light_direction[4];
+  float light_diffuse[4][3];
+  float light_direction[4][4];
   float material_ambient[4];
   float material_diffuse[4];
   float material_emissive[3];
@@ -1393,6 +1420,7 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
   const SceGxmProgramParameter *fog_color_parameter;
   void *uniforms;
   int result;
+  uint32_t light;
 
   ge_expand_affine(model, state->model_matrix);
   ge_expand_affine(view, state->view_matrix);
@@ -1431,14 +1459,22 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
     return result;
   if (!state->raster.texture_enabled) {
     uint32_t ambient = state->lighting.ambient_color;
-    uint32_t diffuse = state->lighting.light[0].diffuse_color;
     uint32_t material_a = state->lighting.material_ambient;
     uint32_t material_d = state->lighting.material_diffuse;
     uint32_t emissive = state->lighting.material_emissive;
-    light_direction[0] = state->lighting.light[0].position[0];
-    light_direction[1] = state->lighting.light[0].position[1];
-    light_direction[2] = state->lighting.light[0].position[2];
-    light_direction[3] = state->lighting.light[0].enabled ? 1.0f : 0.0f;
+    for (light = 0u; light < 4u; light++) {
+      uint32_t diffuse = state->lighting.light[light].diffuse_color;
+      light_direction[light][0] = state->lighting.light[light].position[0];
+      light_direction[light][1] = state->lighting.light[light].position[1];
+      light_direction[light][2] = state->lighting.light[light].position[2];
+      light_direction[light][3] =
+          state->lighting.light[light].enabled ? 1.0f : 0.0f;
+      light_diffuse[light][0] = (float)(diffuse & 0xffu) / 255.0f;
+      light_diffuse[light][1] =
+          (float)((diffuse >> 8) & 0xffu) / 255.0f;
+      light_diffuse[light][2] =
+          (float)((diffuse >> 16) & 0xffu) / 255.0f;
+    }
     ambient_light[0] = (float)(ambient & 0xffu) / 255.0f;
     ambient_light[1] = (float)((ambient >> 8) & 0xffu) / 255.0f;
     ambient_light[2] = (float)((ambient >> 16) & 0xffu) / 255.0f;
@@ -1453,16 +1489,10 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
     material_diffuse[2] = (float)((material_d >> 16) & 0xffu) / 255.0f;
     material_diffuse[3] =
         (state->lighting.color_material & 2u) != 0u ? 1.0f : 0.0f;
-    light_diffuse[0] = (float)(diffuse & 0xffu) / 255.0f;
-    light_diffuse[1] = (float)((diffuse >> 8) & 0xffu) / 255.0f;
-    light_diffuse[2] = (float)((diffuse >> 16) & 0xffu) / 255.0f;
     material_emissive[0] = (float)(emissive & 0xffu) / 255.0f;
     material_emissive[1] = (float)((emissive >> 8) & 0xffu) / 255.0f;
     material_emissive[2] = (float)((emissive >> 16) & 0xffu) / 255.0f;
     if ((result = sceGxmSetUniformDataF(
-             uniforms, gxm->ge_light_direction_parameter, 0, 4,
-             light_direction)) < 0 ||
-        (result = sceGxmSetUniformDataF(
              uniforms, gxm->ge_ambient_light_parameter, 0, 4,
              ambient_light)) < 0 ||
         (result = sceGxmSetUniformDataF(
@@ -1472,12 +1502,18 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
              uniforms, gxm->ge_material_diffuse_parameter, 0, 4,
              material_diffuse)) < 0 ||
         (result = sceGxmSetUniformDataF(
-             uniforms, gxm->ge_light_diffuse_parameter, 0, 3,
-             light_diffuse)) < 0 ||
-        (result = sceGxmSetUniformDataF(
              uniforms, gxm->ge_material_emissive_parameter, 0, 3,
              material_emissive)) < 0)
       return result;
+    for (light = 0u; light < 4u; light++) {
+      if ((result = sceGxmSetUniformDataF(
+               uniforms, gxm->ge_light_direction_parameter[light], 0, 4,
+               light_direction[light])) < 0 ||
+          (result = sceGxmSetUniformDataF(
+               uniforms, gxm->ge_light_diffuse_parameter[light], 0, 3,
+               light_diffuse[light])) < 0)
+        return result;
+    }
     return 0;
   }
 

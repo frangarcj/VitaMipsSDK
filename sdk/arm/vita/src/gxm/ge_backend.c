@@ -149,11 +149,12 @@ static int lighting_supported(const VitaMipsGeState *state,
                               const VitaMipsGePrimitive *primitive)
 {
   const VitaMipsGeLightingState *lighting = &state->lighting;
+  uint32_t light;
   if (!state->raster.lighting_enabled)
     return 1;
-  /* First hardware-backed subset: untextured transformed geometry with a
-     single directional diffuse light. Unsupported fixed-function lighting
-     keeps failing loudly rather than being approximated. */
+  /* Hardware-backed subset: untextured transformed geometry with up to four
+     directional diffuse lights. Unsupported fixed-function lighting keeps
+     failing loudly rather than being approximated. */
   if (layout->transformed_2d || layout->normal_size == 0u ||
       state->raster.texture_enabled || state->raster.frame_format != 0u ||
       primitive->type < VITAMIPS_GE_PRIMITIVE_TRIANGLES ||
@@ -161,15 +162,16 @@ static int lighting_supported(const VitaMipsGeState *state,
       !uniform_orthogonal_matrix(state->model_matrix) ||
       !uniform_orthogonal_matrix(state->view_matrix) ||
       lighting->mode != 0u ||
-      (lighting->color_material & 4u) != 0u ||
-      lighting->light[1].enabled || lighting->light[2].enabled ||
-      lighting->light[3].enabled)
+      (lighting->color_material & 4u) != 0u)
     return 0;
-  if (lighting->light[0].enabled &&
-      (lighting->light[0].type != 0u || lighting->light[0].kind != 0u ||
-       lighting->light[0].ambient_color != 0u ||
-       lighting->light[0].specular_color != 0u))
-    return 0;
+  for (light = 0u; light < 4u; light++) {
+    if (lighting->light[light].enabled &&
+        (lighting->light[light].type != 0u ||
+         lighting->light[light].kind != 0u ||
+         lighting->light[light].ambient_color != 0u ||
+         lighting->light[light].specular_color != 0u))
+      return 0;
+  }
   return 1;
 }
 
