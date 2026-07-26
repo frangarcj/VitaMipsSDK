@@ -253,6 +253,7 @@ struct VitaMipsVitaGxm {
      held by an in-progress GE list and skipped the vblank instead of
      blocking (see vitamips_vita_gxm_scanout_memory()/try_lock). */
   uint32_t scanout_skips;
+  uint32_t scanout_presents;
   /* Count of scenes that began with raster.depth_address different from
      the previous scene's (see ge_last_depth_address above). Observation
      only: every PSP target still renders into the same private depth

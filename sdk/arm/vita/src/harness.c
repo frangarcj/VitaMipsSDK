@@ -39,7 +39,12 @@ static void harness_capture_frame(VitaMipsHarness *harness, VitaMipsHost *host)
      involves no GE list at all. */
   if (harness->config.recapture_interval_us == 0 &&
       (ge->last_primitive_count < 2u ||
-       ge->last_result != VITAMIPS_GE_DECODE_OK || ge->contexts[0].active))
+       ge->last_result != VITAMIPS_GE_DECODE_OK || ge->contexts[0].active ||
+       /* The capture reads the swapchain front buffer, which only holds the
+          drawn frame once the sample's sceDisplaySetFrameBuf publication has
+          been scanned out at least once. Capturing at bare list completion
+          recorded a pre-present (black) front buffer. */
+       vitamips_vita_gxm_scanout_presents(host->gxm) == 0u))
     return;
   harness->frame_capture_attempted = 1;
   harness->next_capture_at = vitamips_host_now(host) +

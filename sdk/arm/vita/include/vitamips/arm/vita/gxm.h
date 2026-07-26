@@ -28,6 +28,7 @@ int vitamips_vita_gxm_scanout_memory(VitaMipsVitaGxm *gxm, const void *pixels,
    blocked; a nonzero rate under a heavy GE workload is expected, not an
    error. */
 uint32_t vitamips_vita_gxm_scanout_skips(const VitaMipsVitaGxm *gxm);
+uint32_t vitamips_vita_gxm_scanout_presents(const VitaMipsVitaGxm *gxm);
 
 /* PSP framebuffer and GE rendering share this presenter and final surface. */
 int vitamips_vita_gxm_blit(VitaMipsVitaGxm *gxm, const void *pixels,

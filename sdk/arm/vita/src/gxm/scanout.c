@@ -297,7 +297,10 @@ static int scanout_locked(VitaMipsVitaGxm *gxm, const void *pixels,
   gxm->last_stage = "scanout endScene";
   if ((result = sceGxmEndScene(gxm->context, NULL, NULL)) < 0)
     return result;
-  return vitamips_vita_gxm_present_locked(gxm, "scanout complete");
+  result = vitamips_vita_gxm_present_locked(gxm, "scanout complete");
+  if (result >= 0)
+    gxm->scanout_presents++;
+  return result;
 }
 
 int vitamips_vita_gxm_scanout_memory(VitaMipsVitaGxm *gxm, const void *pixels,
@@ -327,4 +330,9 @@ int vitamips_vita_gxm_scanout_memory(VitaMipsVitaGxm *gxm, const void *pixels,
 uint32_t vitamips_vita_gxm_scanout_skips(const VitaMipsVitaGxm *gxm)
 {
   return gxm ? gxm->scanout_skips : 0u;
+}
+
+uint32_t vitamips_vita_gxm_scanout_presents(const VitaMipsVitaGxm *gxm)
+{
+  return gxm ? gxm->scanout_presents : 0u;
 }
