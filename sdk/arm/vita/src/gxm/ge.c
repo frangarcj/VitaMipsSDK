@@ -148,12 +148,46 @@ static const char ge_texture_vertex_cg[] =
     "vFog = 1.0f; vFogColor = float3(0.0f); }";
 
 static const char ge_texture_vertex_3d_cg[] =
+    "float geTextureDiffuse(float3 normal, float3 eyePosition, "
+    "float4 light, float4 attenuation, float4 spot, float cutoff) { "
+    "float positionalFactor = saturate(attenuation.w); "
+    "float spotFactor = saturate(attenuation.w-1.0f); "
+    "float3 delta = light.xyz-eyePosition; "
+    "float lightDistance = max(length(delta), 0.00001f); "
+    "float3 lightVector = light.xyz*(1.0f-positionalFactor)+"
+    "delta*positionalFactor; "
+    "float vectorLength = max(length(lightVector), 0.00001f); "
+    "float denominator = max(attenuation.x+attenuation.y*lightDistance+"
+    "attenuation.z*lightDistance*lightDistance, 0.00001f); "
+    "float factor = (1.0f-positionalFactor)+"
+    "positionalFactor*saturate(1.0f/denominator); "
+    "float spotLength = max(length(spot.xyz), 0.00001f); "
+    "float spotAngle = dot(lightVector/vectorLength, spot.xyz/spotLength); "
+    "float cone = 0.0f; "
+    "if (spotAngle >= cutoff) "
+    "cone = pow(max(spotAngle,0.00001f),spot.w); "
+    "factor *= (1.0f-spotFactor)+spotFactor*cone; "
+    "return max(dot(normal, lightVector/vectorLength), 0.0f)*"
+    "light.w*factor; } "
     "void main(float3 aPosition, float4 aColor, float2 aTexCoord, "
+    "float3 aNormal, "
     "uniform float4x4 uModel, uniform float4x4 uView, "
     "uniform float4x4 uProjection, uniform float4x4 uTextureMatrix, "
     "uniform float4 uTextureScaleOffset, uniform float uTextureMatrixMode, "
     "uniform float uUvProjection, uniform float3 uFogParams, "
-    "uniform float3 uFogColor, "
+    "uniform float3 uFogColor, uniform float4 uLightDirection0, "
+    "uniform float4 uLightDirection1, uniform float4 uLightDirection2, "
+    "uniform float4 uLightDirection3, "
+    "uniform float4 uLightAttenuation0, uniform float4 uLightAttenuation1, "
+    "uniform float4 uLightAttenuation2, uniform float4 uLightAttenuation3, "
+    "uniform float4 uLightSpot0, uniform float4 uLightSpot1, "
+    "uniform float4 uLightSpot2, uniform float4 uLightSpot3, "
+    "uniform float uLightCutoff0, uniform float uLightCutoff1, "
+    "uniform float uLightCutoff2, uniform float uLightCutoff3, "
+    "uniform float4 uAmbientLight, uniform float4 uMaterialAmbient, "
+    "uniform float4 uMaterialDiffuse, uniform float3 uLightDiffuse0, "
+    "uniform float3 uLightDiffuse1, uniform float3 uLightDiffuse2, "
+    "uniform float3 uLightDiffuse3, uniform float3 uMaterialEmissive, "
     "float4 out vPosition : POSITION, float4 out vColor : COLOR, "
     "float3 out vTexCoord : TEXCOORD0, float out vFog : TEXCOORD1, "
     "float3 out vFogColor : TEXCOORD2) { "
@@ -167,7 +201,26 @@ static const char ge_texture_vertex_3d_cg[] =
     "projected.xy *= uTextureScaleOffset.xy; "
     "float4 eye = mul(mul(p, uModel), uView); "
     "vPosition = mul(eye, uProjection); "
-    "vColor = aColor; "
+    "float3 normal = normalize(mul(mul(float4(aNormal, 0.0f), uModel), "
+    "uView).xyz); "
+    "float diffuse0 = geTextureDiffuse(normal, eye.xyz, uLightDirection0, "
+    "uLightAttenuation0, uLightSpot0, uLightCutoff0); "
+    "float diffuse1 = geTextureDiffuse(normal, eye.xyz, uLightDirection1, "
+    "uLightAttenuation1, uLightSpot1, uLightCutoff1); "
+    "float diffuse2 = geTextureDiffuse(normal, eye.xyz, uLightDirection2, "
+    "uLightAttenuation2, uLightSpot2, uLightCutoff2); "
+    "float diffuse3 = geTextureDiffuse(normal, eye.xyz, uLightDirection3, "
+    "uLightAttenuation3, uLightSpot3, uLightCutoff3); "
+    "float3 materialAmbient = uMaterialAmbient.rgb * "
+    "(1.0f-uMaterialAmbient.w) + aColor.rgb*uMaterialAmbient.w; "
+    "float3 materialDiffuse = uMaterialDiffuse.rgb * "
+    "(1.0f-uMaterialDiffuse.w) + aColor.rgb*uMaterialDiffuse.w; "
+    "float3 litColor = saturate(uMaterialEmissive + "
+    "uAmbientLight.rgb*materialAmbient + "
+    "(diffuse0*uLightDiffuse0 + diffuse1*uLightDiffuse1 + "
+    "diffuse2*uLightDiffuse2 + diffuse3*uLightDiffuse3)*materialDiffuse); "
+    "vColor = float4(litColor, aColor.a)*uAmbientLight.w + "
+    "aColor*(1.0f-uAmbientLight.w); "
     "vTexCoord = direct * (1.0f-uTextureMatrixMode) + "
     "projected * uTextureMatrixMode; "
     "vFog = saturate((uFogParams.x + eye.z) * uFogParams.y) * "
@@ -371,7 +424,7 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
   SceGxmVertexAttribute attributes[2];
   SceGxmVertexAttribute attributes_3d[3];
   SceGxmVertexAttribute texture_attributes[3];
-  SceGxmVertexAttribute texture_attributes_3d[3];
+  SceGxmVertexAttribute texture_attributes_3d[4];
   SceGxmVertexStream stream;
   SceGxmBlendInfo no_color_blend;
   const SceGxmProgramParameter *position;
@@ -385,6 +438,7 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
   const SceGxmProgramParameter *texture_position_3d;
   const SceGxmProgramParameter *texture_color_3d;
   const SceGxmProgramParameter *texture_coordinates_3d;
+  const SceGxmProgramParameter *texture_normal_3d;
   const SceGxmProgramParameter *texture_sampler;
   const SceGxmProgramParameter *texture_alpha_sampler;
   int result;
@@ -566,6 +620,8 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
       gxm->ge_texture_vertex_3d_gxp, "aColor");
   texture_coordinates_3d = sceGxmProgramFindParameterByName(
       gxm->ge_texture_vertex_3d_gxp, "aTexCoord");
+  texture_normal_3d = sceGxmProgramFindParameterByName(
+      gxm->ge_texture_vertex_3d_gxp, "aNormal");
   texture_sampler = sceGxmProgramFindParameterByName(
       gxm->ge_texture_fragment_gxp, "uTexture");
   texture_alpha_sampler = sceGxmProgramFindParameterByName(
@@ -662,6 +718,73 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
       gxm->ge_texture_vertex_3d_gxp, "uFogParams");
   gxm->ge_texture_fog_color_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_texture_vertex_3d_gxp, "uFogColor");
+  gxm->ge_texture_light_direction_parameter[0] =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uLightDirection0");
+  gxm->ge_texture_light_direction_parameter[1] =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uLightDirection1");
+  gxm->ge_texture_light_direction_parameter[2] =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uLightDirection2");
+  gxm->ge_texture_light_direction_parameter[3] =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uLightDirection3");
+  gxm->ge_texture_light_attenuation_parameter[0] =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uLightAttenuation0");
+  gxm->ge_texture_light_attenuation_parameter[1] =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uLightAttenuation1");
+  gxm->ge_texture_light_attenuation_parameter[2] =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uLightAttenuation2");
+  gxm->ge_texture_light_attenuation_parameter[3] =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uLightAttenuation3");
+  gxm->ge_texture_light_spot_parameter[0] = sceGxmProgramFindParameterByName(
+      gxm->ge_texture_vertex_3d_gxp, "uLightSpot0");
+  gxm->ge_texture_light_spot_parameter[1] = sceGxmProgramFindParameterByName(
+      gxm->ge_texture_vertex_3d_gxp, "uLightSpot1");
+  gxm->ge_texture_light_spot_parameter[2] = sceGxmProgramFindParameterByName(
+      gxm->ge_texture_vertex_3d_gxp, "uLightSpot2");
+  gxm->ge_texture_light_spot_parameter[3] = sceGxmProgramFindParameterByName(
+      gxm->ge_texture_vertex_3d_gxp, "uLightSpot3");
+  gxm->ge_texture_light_cutoff_parameter[0] =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uLightCutoff0");
+  gxm->ge_texture_light_cutoff_parameter[1] =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uLightCutoff1");
+  gxm->ge_texture_light_cutoff_parameter[2] =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uLightCutoff2");
+  gxm->ge_texture_light_cutoff_parameter[3] =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uLightCutoff3");
+  gxm->ge_texture_ambient_light_parameter = sceGxmProgramFindParameterByName(
+      gxm->ge_texture_vertex_3d_gxp, "uAmbientLight");
+  gxm->ge_texture_material_ambient_parameter =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uMaterialAmbient");
+  gxm->ge_texture_material_diffuse_parameter =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uMaterialDiffuse");
+  gxm->ge_texture_light_diffuse_parameter[0] =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uLightDiffuse0");
+  gxm->ge_texture_light_diffuse_parameter[1] =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uLightDiffuse1");
+  gxm->ge_texture_light_diffuse_parameter[2] =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uLightDiffuse2");
+  gxm->ge_texture_light_diffuse_parameter[3] =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uLightDiffuse3");
+  gxm->ge_texture_material_emissive_parameter =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uMaterialEmissive");
   gxm->ge_texture_matrix_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_texture_vertex_3d_gxp, "uTextureMatrix");
   gxm->ge_texture_scale_offset_parameter = sceGxmProgramFindParameterByName(
@@ -673,7 +796,7 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
   if (!position || !color || !position_3d || !color_3d || !normal_3d ||
       !texture_position || !texture_color || !texture_coordinates ||
       !texture_position_3d || !texture_color_3d ||
-      !texture_coordinates_3d ||
+      !texture_coordinates_3d || !texture_normal_3d ||
       !texture_sampler || !texture_alpha_sampler ||
       !gxm->ge_texture_modulate_parameter ||
       !gxm->ge_texture_alpha_parameter ||
@@ -717,6 +840,30 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
       !gxm->ge_texture_projection_parameter ||
       !gxm->ge_texture_fog_parameter ||
       !gxm->ge_texture_fog_color_parameter ||
+      !gxm->ge_texture_light_direction_parameter[0] ||
+      !gxm->ge_texture_light_direction_parameter[1] ||
+      !gxm->ge_texture_light_direction_parameter[2] ||
+      !gxm->ge_texture_light_direction_parameter[3] ||
+      !gxm->ge_texture_light_attenuation_parameter[0] ||
+      !gxm->ge_texture_light_attenuation_parameter[1] ||
+      !gxm->ge_texture_light_attenuation_parameter[2] ||
+      !gxm->ge_texture_light_attenuation_parameter[3] ||
+      !gxm->ge_texture_light_spot_parameter[0] ||
+      !gxm->ge_texture_light_spot_parameter[1] ||
+      !gxm->ge_texture_light_spot_parameter[2] ||
+      !gxm->ge_texture_light_spot_parameter[3] ||
+      !gxm->ge_texture_light_cutoff_parameter[0] ||
+      !gxm->ge_texture_light_cutoff_parameter[1] ||
+      !gxm->ge_texture_light_cutoff_parameter[2] ||
+      !gxm->ge_texture_light_cutoff_parameter[3] ||
+      !gxm->ge_texture_ambient_light_parameter ||
+      !gxm->ge_texture_material_ambient_parameter ||
+      !gxm->ge_texture_material_diffuse_parameter ||
+      !gxm->ge_texture_light_diffuse_parameter[0] ||
+      !gxm->ge_texture_light_diffuse_parameter[1] ||
+      !gxm->ge_texture_light_diffuse_parameter[2] ||
+      !gxm->ge_texture_light_diffuse_parameter[3] ||
+      !gxm->ge_texture_material_emissive_parameter ||
       !gxm->ge_texture_matrix_parameter ||
       !gxm->ge_texture_scale_offset_parameter ||
       !gxm->ge_texture_matrix_mode_parameter ||
@@ -760,13 +907,20 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
   texture_attributes[2].regIndex =
       sceGxmProgramParameterGetResourceIndex(texture_coordinates);
   memcpy(texture_attributes_3d, texture_attributes,
-         sizeof(texture_attributes_3d));
+         sizeof(texture_attributes));
   texture_attributes_3d[0].regIndex =
       sceGxmProgramParameterGetResourceIndex(texture_position_3d);
   texture_attributes_3d[1].regIndex =
       sceGxmProgramParameterGetResourceIndex(texture_color_3d);
   texture_attributes_3d[2].regIndex =
       sceGxmProgramParameterGetResourceIndex(texture_coordinates_3d);
+  memset(&texture_attributes_3d[3], 0, sizeof(texture_attributes_3d[3]));
+  texture_attributes_3d[3].streamIndex = 0;
+  texture_attributes_3d[3].offset = offsetof(VitaMipsGeVertex, nx);
+  texture_attributes_3d[3].format = SCE_GXM_ATTRIBUTE_FORMAT_F32;
+  texture_attributes_3d[3].componentCount = 3;
+  texture_attributes_3d[3].regIndex =
+      sceGxmProgramParameterGetResourceIndex(texture_normal_3d);
   gxm->ge_inv_half_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_vertex_gxp, "uInvHalf");
   gxm->ge_texture_inv_half_parameter = sceGxmProgramFindParameterByName(
@@ -792,7 +946,7 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
   gxm->last_stage = "create GE texture 3D vertex program";
   if ((result = sceGxmShaderPatcherCreateVertexProgram(
            gxm->patcher, gxm->ge_texture_vertex_3d_id,
-           texture_attributes_3d, 3, &stream, 1,
+           texture_attributes_3d, 4, &stream, 1,
            &gxm->ge_texture_vertex_3d_program)) < 0)
     goto fail;
   gxm->last_stage = "create GE 3D vertex program";
@@ -1502,6 +1656,15 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
   const SceGxmProgramParameter *projection_parameter;
   const SceGxmProgramParameter *fog_parameter;
   const SceGxmProgramParameter *fog_color_parameter;
+  const SceGxmProgramParameter *const *light_direction_parameter;
+  const SceGxmProgramParameter *const *light_attenuation_parameter;
+  const SceGxmProgramParameter *const *light_spot_parameter;
+  const SceGxmProgramParameter *const *light_cutoff_parameter;
+  const SceGxmProgramParameter *ambient_light_parameter;
+  const SceGxmProgramParameter *material_ambient_parameter;
+  const SceGxmProgramParameter *material_diffuse_parameter;
+  const SceGxmProgramParameter *const *light_diffuse_parameter;
+  const SceGxmProgramParameter *material_emissive_parameter;
   void *uniforms;
   int result;
   uint32_t light;
@@ -1518,6 +1681,32 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
       gxm->ge_texture_fog_parameter : gxm->ge_fog_parameter;
   fog_color_parameter = state->raster.texture_enabled ?
       gxm->ge_texture_fog_color_parameter : gxm->ge_fog_color_parameter;
+  light_direction_parameter = state->raster.texture_enabled ?
+      gxm->ge_texture_light_direction_parameter :
+      gxm->ge_light_direction_parameter;
+  light_attenuation_parameter = state->raster.texture_enabled ?
+      gxm->ge_texture_light_attenuation_parameter :
+      gxm->ge_light_attenuation_parameter;
+  light_spot_parameter = state->raster.texture_enabled ?
+      gxm->ge_texture_light_spot_parameter : gxm->ge_light_spot_parameter;
+  light_cutoff_parameter = state->raster.texture_enabled ?
+      gxm->ge_texture_light_cutoff_parameter :
+      gxm->ge_light_cutoff_parameter;
+  ambient_light_parameter = state->raster.texture_enabled ?
+      gxm->ge_texture_ambient_light_parameter :
+      gxm->ge_ambient_light_parameter;
+  material_ambient_parameter = state->raster.texture_enabled ?
+      gxm->ge_texture_material_ambient_parameter :
+      gxm->ge_material_ambient_parameter;
+  material_diffuse_parameter = state->raster.texture_enabled ?
+      gxm->ge_texture_material_diffuse_parameter :
+      gxm->ge_material_diffuse_parameter;
+  light_diffuse_parameter = state->raster.texture_enabled ?
+      gxm->ge_texture_light_diffuse_parameter :
+      gxm->ge_light_diffuse_parameter;
+  material_emissive_parameter = state->raster.texture_enabled ?
+      gxm->ge_texture_material_emissive_parameter :
+      gxm->ge_material_emissive_parameter;
   fog[0] = state->raster.fog_far;
   fog[1] = state->raster.fog_slope;
   fog[2] = state->raster.fog_enabled ? 1.0f : 0.0f;
@@ -1541,7 +1730,7 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
       (result = sceGxmSetUniformDataF(
            uniforms, fog_color_parameter, 0, 3, fog_color)) < 0)
     return result;
-  if (!state->raster.texture_enabled) {
+  {
     uint32_t ambient = state->lighting.ambient_color;
     uint32_t material_a = state->lighting.material_ambient;
     uint32_t material_d = state->lighting.material_diffuse;
@@ -1593,37 +1782,38 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
     material_emissive[1] = (float)((emissive >> 8) & 0xffu) / 255.0f;
     material_emissive[2] = (float)((emissive >> 16) & 0xffu) / 255.0f;
     if ((result = sceGxmSetUniformDataF(
-             uniforms, gxm->ge_ambient_light_parameter, 0, 4,
+             uniforms, ambient_light_parameter, 0, 4,
              ambient_light)) < 0 ||
         (result = sceGxmSetUniformDataF(
-             uniforms, gxm->ge_material_ambient_parameter, 0, 4,
+             uniforms, material_ambient_parameter, 0, 4,
              material_ambient)) < 0 ||
         (result = sceGxmSetUniformDataF(
-             uniforms, gxm->ge_material_diffuse_parameter, 0, 4,
+             uniforms, material_diffuse_parameter, 0, 4,
              material_diffuse)) < 0 ||
         (result = sceGxmSetUniformDataF(
-             uniforms, gxm->ge_material_emissive_parameter, 0, 3,
+             uniforms, material_emissive_parameter, 0, 3,
              material_emissive)) < 0)
       return result;
     for (light = 0u; light < 4u; light++) {
       if ((result = sceGxmSetUniformDataF(
-               uniforms, gxm->ge_light_direction_parameter[light], 0, 4,
+               uniforms, light_direction_parameter[light], 0, 4,
                light_direction[light])) < 0 ||
           (result = sceGxmSetUniformDataF(
-               uniforms, gxm->ge_light_attenuation_parameter[light], 0, 4,
+               uniforms, light_attenuation_parameter[light], 0, 4,
                light_attenuation[light])) < 0 ||
           (result = sceGxmSetUniformDataF(
-               uniforms, gxm->ge_light_spot_parameter[light], 0, 4,
+               uniforms, light_spot_parameter[light], 0, 4,
                light_spot[light])) < 0 ||
           (result = sceGxmSetUniformDataF(
-               uniforms, gxm->ge_light_cutoff_parameter[light], 0, 1,
+               uniforms, light_cutoff_parameter[light], 0, 1,
                &light_cutoff[light])) < 0 ||
           (result = sceGxmSetUniformDataF(
-               uniforms, gxm->ge_light_diffuse_parameter[light], 0, 3,
+               uniforms, light_diffuse_parameter[light], 0, 3,
                light_diffuse[light])) < 0)
         return result;
     }
-    return 0;
+    if (!state->raster.texture_enabled)
+      return 0;
   }
 
   ge_expand_affine(texture, state->texture_matrix);

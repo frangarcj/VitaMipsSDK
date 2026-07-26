@@ -170,11 +170,11 @@ static int lighting_supported(const VitaMipsGeState *state,
   uint32_t light;
   if (!state->raster.lighting_enabled)
     return 1;
-  /* Hardware-backed subset: untextured transformed geometry with up to four
-     directional, point or spot diffuse lights. Unsupported fixed-function
-     lighting keeps failing loudly rather than being approximated. */
+  /* Hardware-backed subset: transformed geometry with up to four directional,
+     point or spot diffuse lights. Unsupported fixed-function lighting keeps
+     failing loudly rather than being approximated. */
   if (layout->transformed_2d || layout->normal_size == 0u ||
-      state->raster.texture_enabled || state->raster.frame_format != 0u ||
+      state->raster.frame_format != 0u ||
       primitive->type < VITAMIPS_GE_PRIMITIVE_TRIANGLES ||
       primitive->type == VITAMIPS_GE_PRIMITIVE_SPRITES ||
       !uniform_orthogonal_matrix(state->model_matrix) ||
