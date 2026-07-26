@@ -926,7 +926,21 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         cuatro primitivas, `sync=0`, mezcla exacta de los cuatro cuadrantes y
         SHA-256
         `c95d5c051f0c6a84733bba3cbcaa414cb4e6010a4a783fb5db955a5c9fb71f2b`.
-        Quedan iluminación y el sistema más amplio de shaders por estado.
+  - [x] Revertir y persistir el núcleo de iluminación emitido por PSPSDK:
+        enable de cuatro luces, material emissive/ambient/diffuse/specular,
+        color material, ambiente global, tipo/posición y colores de luz.
+        Decodificar normales S8/S16/F32 en el vértice canónico.
+  - [x] Implementar el primer subconjunto deliberadamente acotado: framebuffer
+        5650, triángulos 3D sin textura, ambiente + emissive y luz 0
+        direccional difusa. El sample 46 valida `dot(N,L)=1`, `sqrt(1/2)` y 0
+        con píxeles `e72021`, `ad2021`, `212021`: `572` bytes, cuatro
+        primitivas, `sync=0` y SHA-256
+        `dbe125e0dfd7127527688372d17ee918230dc284b70d16554581490270f04b76`.
+        El fog 3D mantiene bit a bit su SHA anterior tras ampliar el shader.
+  - [ ] Añadir múltiples luces, point/spot, atenuación, specular separado,
+        alpha de material y combinación textura+lighting;
+        añadir normal matrix para escala no uniforme. Hasta entonces esos
+        estados siguen rechazándose explícitamente.
   - [x] Cerrar la proyección con `w` negativo: un vértice detrás del ojo
         dividía por `|w|` y proyectaba geometría espejada; ahora
         `w <= 0` falla el draw con regresión host. El culling real por

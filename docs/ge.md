@@ -283,9 +283,9 @@ their matrices and blend state are implemented.
 
 Reverse of PSPSDK `sceGuEnable`/`sceGuDisable` maps `GU_LIGHTING` to command
 `0x17` and `GU_TEXTURE_2D` to `0x1e`. The decoder persists both enable bits.
-The backend rejects lighting until that shader stage exists. Texturing is
-accepted only by the explicit subset described below; unsupported texture
-state still fails the draw instead of silently producing an approximation.
+The first lighting subset is described below. Texturing is accepted only by
+the explicit subset described below; unsupported texture or lighting state
+still fails the draw instead of silently producing an approximation.
 
 `17-gum-perspective` draws a rotated cube from eight RGB565/S16 vertices and
 thirty-six U8 indices under `sceGumPerspective`. On Vita its `380`-byte list
@@ -685,6 +685,30 @@ texture. At the midpoint its yellow, red and green texels become the exact
 quadrant is blue. It passes on hardware with `596` bytes, `sync=0`, four
 primitives and capture SHA-256
 `c95d5c051f0c6a84733bba3cbcaa414cb4e6010a4a783fb5db955a5c9fb71f2b`.
+
+## Directional lighting subset
+
+PSPSDK disassembly fixes the core lighting register contract: light enables
+are `0x18..0x1b`, color-material and model colors are `0x53..0x58`, global
+ambient is `0x5c/0x5d`, light type is `0x5f..0x62`, positions are
+`0x63..0x6e`, and ambient/diffuse/specular light colors are `0x8f..0x9a`.
+The portable state now persists those registers, and canonical vertex decode
+retains S8/S16/F32 normals rather than only skipping their input bytes.
+
+The hardware-backed lowering intentionally starts with 5650 triangle
+primitives, no texture, model emissive/ambient/diffuse, global ambient and one
+directional diffuse light 0. The vertex shader transforms and normalizes the
+normal, computes `max(dot(N,L),0)`, and combines fixed or vertex-driven
+ambient/diffuse material colors. Sample `46-gum-directional-light` exercises
+factors 1, `sqrt(1/2)` and 0. Vita produces `e72021`, `ad2021` and `212021`,
+with `572` list bytes, four primitives, `sync=0` and capture SHA-256
+`dbe125e0dfd7127527688372d17ee918230dc284b70d16554581490270f04b76`.
+Re-running sample 44 after this shader change preserves its prior fog capture
+bit for bit. Lines/sprites, other framebuffer formats, textured lighting,
+lights 1-3, point/spot, per-light ambient/specular and separate-specular mode
+remain explicit draw failures. Model/view transforms are accepted only when
+their 3x3 bases are orthogonal with uniform scale; non-uniform scale waits for
+an inverse-transpose normal matrix and is rejected.
 
 Alpha test is performed on the fragment's rounded 8-bit alpha and supports all
 eight PSP comparisons and every 8-bit mask. ARM converts the mask into eight
