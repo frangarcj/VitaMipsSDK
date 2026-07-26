@@ -630,6 +630,7 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
                                  VITAMIPS_GXM_GE_VERTEX_CAPACITY);
     gxm->ge_fence_next = 1u;
     gxm->ge_vertex_arena_stalls = 0u;
+    gxm->ge_vertex_high_water = 0u;
     for (arena = 0u; arena < VITAMIPS_GXM_GE_VERTEX_ARENAS; arena++) {
       gxm->ge_vertex_notifications[arena].address =
           notification_region + arena;
@@ -759,6 +760,11 @@ uint32_t vitamips_vita_gxm_ge_vertex_arena_stalls(const VitaMipsVitaGxm *gxm)
   return gxm ? gxm->ge_vertex_arena_stalls : 0u;
 }
 
+uint32_t vitamips_vita_gxm_ge_vertex_high_water(const VitaMipsVitaGxm *gxm)
+{
+  return gxm ? gxm->ge_vertex_high_water : 0u;
+}
+
 uint32_t vitamips_vita_gxm_ge_texture_cache_hits(
     const VitaMipsVitaGxm *gxm)
 {
@@ -788,7 +794,37 @@ static VitaMipsGeVertex *ge_reserve_vertices(VitaMipsVitaGxm *gxm,
   offset = vitamips_gpu_arena_pool_reserve(&gxm->ge_vertex_arena_pool, count);
   if (offset == VITAMIPS_GPU_ARENA_FULL)
     return NULL;
+  if (offset + count > gxm->ge_vertex_high_water)
+    gxm->ge_vertex_high_water = offset + count;
   return gxm->ge_vertices + arena * VITAMIPS_GXM_GE_VERTEX_CAPACITY + offset;
+}
+
+/* The current arena cannot satisfy count more vertices: retire its scene
+   exactly like the mid-list target switch in ge_begin_scene() does (a real
+   sceGxmEndScene() with the outgoing arena's completion notification, so the
+   GPU marks it complete only once it has actually finished reading it),
+   rotate to the next fenced arena (vitamips_gpu_arena_pool_acquire() via
+   ge_vertex_arena_acquire(), which may stall on that arena's fence - counted
+   by ge_vertex_arena_stalls exactly as at begin_list) and retry from a clean
+   cursor. The caller's own ge_begin_scene() call (right after this returns)
+   reopens the scene against the same render target; every draw already
+   reapplies raster/scissor/viewport/programs unconditionally regardless of
+   whether the scene is fresh or continuing, so nothing about the open
+   target needs special preservation here. */
+static VitaMipsGeVertex *ge_reserve_vertices_rotating(VitaMipsVitaGxm *gxm,
+                                                      uint32_t count)
+{
+  VitaMipsGeVertex *destination = ge_reserve_vertices(gxm, count);
+  if (destination)
+    return destination;
+  if (gxm->ge_scene_active) {
+    gxm->last_stage = "GE endScene arena rotation";
+    sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm));
+    gxm->ge_scene_active = 0;
+  }
+  if (ge_vertex_arena_acquire(gxm) < 0)
+    return NULL;
+  return ge_reserve_vertices(gxm, count);
 }
 
 static SceGxmColorFormat ge_frame_color_format(uint32_t psp_format)
@@ -1387,7 +1423,7 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
   default:
     return -1;
   }
-  destination = ge_reserve_vertices(gxm, vertex_count);
+  destination = ge_reserve_vertices_rotating(gxm, vertex_count);
   if (!destination)
     return -1;
   memcpy(destination, vertices,
@@ -1530,7 +1566,7 @@ int vitamips_vita_gxm_ge_clear(VitaMipsVitaGxm *gxm,
     return -1;
   color = vertices[0].color;
   depth = (float)vertices[0].z;
-  destination = ge_reserve_vertices(gxm, 3u);
+  destination = ge_reserve_vertices_rotating(gxm, 3u);
   if (!destination)
     return -1;
   x1 = x2 = vertices[0].x;

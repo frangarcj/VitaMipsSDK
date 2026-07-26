@@ -31,4 +31,71 @@ int vitamips_ge_primitive_lower(
     VitaMipsGeVertex *output, uint32_t output_capacity,
     uint32_t *output_type, uint32_t *output_count);
 
+/*
+ * PSP primitives with more than VITAMIPS_GE_MAX_PRIMITIVE_VERTICES input
+ * vertices cannot go through vitamips_ge_primitive_lower() in one call (it
+ * rejects them outright); a caller must instead decode/draw them in bounded
+ * chunks. This iterator carries the per-topology continuity rules so a
+ * chunk-driving loop (in the ARM GE backend, which owns the raw vertex/index
+ * memory) never has to re-derive them:
+ *
+ *   - independent topologies (points/lines/triangles/sprites) chunk on
+ *     primitive-unit boundaries with no overlap.
+ *   - line strips overlap 1 vertex between chunks.
+ *   - triangle strips overlap 2 vertices between chunks (an even overlap
+ *     keeps strip winding parity: the first local vertex of every
+ *     continuation chunk lands on the same global parity as the strip's
+ *     built-in per-vertex winding alternation).
+ *   - triangle fans keep source vertex 0 (the hub) resident in every
+ *     continuation chunk, plus 1 overlap vertex carried from the previous
+ *     chunk's tail.
+ *   - indexed primitives chunk the index window with the same rules; the
+ *     vertex buffer itself is never re-windowed, only which indices are
+ *     read from it.
+ *
+ * Each chunk names a contiguous [source_start, source_start + source_count)
+ * range of the ORIGINAL PSP primitive's vertex/index stream; no vertex data
+ * is duplicated, only re-referenced. A TRIANGLE_FAN continuation chunk
+ * additionally requires source index hub_source_index (always 0) to be
+ * decoded as this chunk's local vertex 0, ahead of the contiguous range.
+ */
+typedef struct VitaMipsGePrimitiveChunk {
+  uint32_t source_start;
+  uint32_t source_count;
+  uint32_t hub_source_index;
+  uint8_t has_hub;
+  uint8_t reserved[3];
+} VitaMipsGePrimitiveChunk;
+
+typedef struct VitaMipsGePrimitiveChunker {
+  uint32_t primitive_type;
+  uint32_t total_count;
+  uint32_t max_chunk_vertices;
+  uint32_t next_start;
+  uint32_t emitted;
+  int done;
+} VitaMipsGePrimitiveChunker;
+
+/*
+ * Start chunking one PSP primitive of total_count input vertices/indices,
+ * each chunk bounded to at most max_chunk_vertices (VITAMIPS_GE_MAX_
+ * PRIMITIVE_VERTICES in production; parameterized so tests can exercise the
+ * continuity math with small numbers). Returns 0, or -1 if primitive_type is
+ * not a recognized topology, total_count is 0, or max_chunk_vertices is too
+ * small to make forward progress for this topology.
+ */
+int vitamips_ge_primitive_chunk_begin(VitaMipsGePrimitiveChunker *chunker,
+                                      uint32_t primitive_type,
+                                      uint32_t total_count,
+                                      uint32_t max_chunk_vertices);
+
+/*
+ * Produce the next chunk. Returns 1 with *chunk filled in, 0 once every
+ * source vertex/index has been covered, or -1 on an internal invariant
+ * failure (a misconfigured max_chunk_vertices that chunk_begin should
+ * already have rejected).
+ */
+int vitamips_ge_primitive_chunk_next(VitaMipsGePrimitiveChunker *chunker,
+                                     VitaMipsGePrimitiveChunk *chunk);
+
 #endif

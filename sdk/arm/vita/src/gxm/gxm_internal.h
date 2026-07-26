@@ -200,6 +200,10 @@ struct VitaMipsVitaGxm {
   /* Count of begin_list calls that had to sceGxmNotificationWait() because
      the next arena in rotation was still GPU-owned. */
   uint32_t ge_vertex_arena_stalls;
+  /* Highest vertex-arena cursor observed at a successful reservation: the
+     most normalized vertices any single arena has held live at once, across
+     its VITAMIPS_GXM_GE_VERTEX_CAPACITY budget. */
+  uint32_t ge_vertex_high_water;
   uint32_t ge_texture_cursor;
   VitaMipsGxmTextureCacheEntry
       ge_texture_cache[VITAMIPS_GXM_GE_TEXTURE_CACHE_ENTRIES];

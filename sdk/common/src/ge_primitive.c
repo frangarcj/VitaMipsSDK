@@ -178,3 +178,114 @@ int vitamips_ge_primitive_lower(
     return -1;
   }
 }
+
+static uint32_t primitive_chunk_unit(uint32_t primitive_type)
+{
+  switch (primitive_type) {
+  case VITAMIPS_GE_PRIMITIVE_POINTS: return 1u;
+  case VITAMIPS_GE_PRIMITIVE_LINES: return 2u;
+  case VITAMIPS_GE_PRIMITIVE_TRIANGLES: return 3u;
+  case VITAMIPS_GE_PRIMITIVE_SPRITES: return 2u;
+  default: return 0u;
+  }
+}
+
+static int primitive_is_strip_like(uint32_t primitive_type)
+{
+  return primitive_type == VITAMIPS_GE_PRIMITIVE_LINE_STRIP ||
+         primitive_type == VITAMIPS_GE_PRIMITIVE_TRIANGLE_STRIP ||
+         primitive_type == VITAMIPS_GE_PRIMITIVE_TRIANGLE_FAN;
+}
+
+int vitamips_ge_primitive_chunk_begin(VitaMipsGePrimitiveChunker *chunker,
+                                      uint32_t primitive_type,
+                                      uint32_t total_count,
+                                      uint32_t max_chunk_vertices)
+{
+  uint32_t minimum;
+
+  if (!chunker || total_count == 0u || max_chunk_vertices == 0u)
+    return -1;
+  if (primitive_is_strip_like(primitive_type))
+    minimum = primitive_type == VITAMIPS_GE_PRIMITIVE_LINE_STRIP ? 2u : 3u;
+  else {
+    minimum = primitive_chunk_unit(primitive_type);
+    if (minimum == 0u)
+      return -1;
+  }
+  if (max_chunk_vertices < minimum)
+    return -1;
+  chunker->primitive_type = primitive_type;
+  chunker->total_count = total_count;
+  chunker->max_chunk_vertices = max_chunk_vertices;
+  chunker->next_start = 0u;
+  chunker->emitted = 0u;
+  chunker->done = 0;
+  return 0;
+}
+
+int vitamips_ge_primitive_chunk_next(VitaMipsGePrimitiveChunker *chunker,
+                                     VitaMipsGePrimitiveChunk *chunk)
+{
+  uint32_t start;
+  uint32_t remaining;
+  uint32_t count;
+  uint32_t max_per_chunk;
+
+  if (!chunker || !chunk)
+    return -1;
+  if (chunker->done || chunker->next_start >= chunker->total_count)
+    return 0;
+  memset(chunk, 0, sizeof(*chunk));
+
+  if (!primitive_is_strip_like(chunker->primitive_type)) {
+    uint32_t unit = primitive_chunk_unit(chunker->primitive_type);
+    if (unit == 0u) {
+      chunker->done = 1;
+      return -1;
+    }
+    max_per_chunk = chunker->max_chunk_vertices -
+        (chunker->max_chunk_vertices % unit);
+    if (max_per_chunk == 0u) {
+      chunker->done = 1;
+      return -1;
+    }
+    start = chunker->next_start;
+    remaining = chunker->total_count - start;
+    count = remaining < max_per_chunk ? remaining : max_per_chunk;
+    chunk->source_start = start;
+    chunk->source_count = count;
+  } else {
+    int is_fan = chunker->primitive_type == VITAMIPS_GE_PRIMITIVE_TRIANGLE_FAN;
+    uint32_t overlap =
+        chunker->primitive_type == VITAMIPS_GE_PRIMITIVE_TRIANGLE_STRIP ?
+        2u : 1u;
+    uint32_t reserved;
+
+    if (chunker->emitted == 0u) {
+      start = 0u;
+      reserved = 0u;
+    } else {
+      start = chunker->next_start - overlap;
+      reserved = is_fan ? 1u : 0u;
+    }
+    max_per_chunk = chunker->max_chunk_vertices - reserved;
+    remaining = chunker->total_count - start;
+    count = remaining < max_per_chunk ? remaining : max_per_chunk;
+    if (count <= overlap && remaining > count) {
+      /* No forward progress: max_chunk_vertices is too small for this
+         topology. chunk_begin's minimum should already have excluded this. */
+      chunker->done = 1;
+      return -1;
+    }
+    chunk->source_start = start;
+    chunk->source_count = count;
+    chunk->has_hub = (uint8_t)(is_fan && chunker->emitted != 0u);
+    chunk->hub_source_index = 0u;
+  }
+  chunker->next_start = chunk->source_start + chunk->source_count;
+  chunker->emitted++;
+  if (chunker->next_start >= chunker->total_count)
+    chunker->done = 1;
+  return 1;
+}

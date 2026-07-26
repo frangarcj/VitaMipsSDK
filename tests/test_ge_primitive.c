@@ -117,6 +117,353 @@ static void test_sprite_uses_second_vertex_attributes(void)
   assert(output[0].z == 0.0f && output[5].z == 0.0f);
 }
 
+/* ---- Chunking: large PSP primitives (>96 input vertices/indices) ---- */
+
+typedef struct Triangle {
+  uint32_t a;
+  uint32_t b;
+  uint32_t c;
+} Triangle;
+
+static uint32_t vertex_value(const VitaMipsGeVertex *v)
+{
+  return (uint32_t)v->x;
+}
+
+/* Hand-written reference: how a triangle strip/fan of arbitrary length
+   decomposes into discrete triangles. This is the textbook definition of
+   the topology, independent of any chunking. */
+static void reference_strip_triangles(const VitaMipsGeVertex *input,
+                                      uint32_t count, Triangle *out)
+{
+  uint32_t i;
+  for (i = 0u; i + 2u < count; i++) {
+    out[i].a = vertex_value(&input[i]);
+    out[i].b = vertex_value(&input[i + 1u]);
+    out[i].c = vertex_value(&input[i + 2u]);
+  }
+}
+
+static void reference_fan_triangles(const VitaMipsGeVertex *input,
+                                    uint32_t count, Triangle *out)
+{
+  uint32_t i;
+  for (i = 0u; i + 2u < count; i++) {
+    out[i].a = vertex_value(&input[0]);
+    out[i].b = vertex_value(&input[i + 1u]);
+    out[i].c = vertex_value(&input[i + 2u]);
+  }
+}
+
+/* Drives the production chunker exactly the way an ARM GE backend would:
+   assemble each chunk's local vertex array (prepending the hub for fan
+   continuations), run it through the unmodified vitamips_ge_primitive_lower()
+   - so every chunk still obeys the real 96-input/576-output caps - and
+   decompose the STRIP/FAN vertex list it returns into triangles the same
+   way the reference does. Returns the number of triangles collected. */
+static uint32_t collect_strip_like_triangles(uint32_t primitive_type,
+                                             const VitaMipsGeVertex *input,
+                                             uint32_t total_count,
+                                             uint32_t max_chunk_vertices,
+                                             Triangle *out,
+                                             uint32_t out_capacity)
+{
+  VitaMipsGePrimitiveChunker chunker;
+  VitaMipsGePrimitiveChunk chunk;
+  uint32_t triangle_count = 0u;
+  int rc;
+
+  assert(vitamips_ge_primitive_chunk_begin(&chunker, primitive_type,
+                                           total_count,
+                                           max_chunk_vertices) == 0);
+  while ((rc = vitamips_ge_primitive_chunk_next(&chunker, &chunk)) == 1) {
+    VitaMipsGeVertex local[VITAMIPS_GE_MAX_PRIMITIVE_VERTICES];
+    VitaMipsGeVertex lowered[VITAMIPS_GE_MAX_PRIMITIVE_VERTICES];
+    uint32_t local_count = 0u;
+    uint32_t local_triangles;
+    uint32_t type;
+    uint32_t count;
+    uint32_t i;
+
+    assert(chunk.source_count +
+               (chunk.has_hub ? 1u : 0u) <= max_chunk_vertices);
+    if (chunk.has_hub)
+      local[local_count++] = input[chunk.hub_source_index];
+    for (i = 0u; i < chunk.source_count; i++)
+      local[local_count++] = input[chunk.source_start + i];
+    assert(vitamips_ge_primitive_lower(primitive_type, 0, local, local_count,
+                                       lowered, local_count, &type,
+                                       &count) == 0);
+    assert(type == primitive_type && count == local_count);
+    local_triangles = local_count - 2u;
+    for (i = 0u; i < local_triangles; i++) {
+      assert(triangle_count < out_capacity);
+      out[triangle_count].a = vertex_value(
+          primitive_type == VITAMIPS_GE_PRIMITIVE_TRIANGLE_FAN ?
+              &lowered[0] : &lowered[i]);
+      out[triangle_count].b = vertex_value(&lowered[i + 1u]);
+      out[triangle_count].c = vertex_value(&lowered[i + 2u]);
+      triangle_count++;
+    }
+  }
+  assert(rc == 0);
+  return triangle_count;
+}
+
+static void assert_triangles_equal(const Triangle *actual,
+                                   const Triangle *reference, uint32_t count)
+{
+  uint32_t i;
+  for (i = 0u; i < count; i++) {
+    assert(actual[i].a == reference[i].a);
+    assert(actual[i].b == reference[i].b);
+    assert(actual[i].c == reference[i].c);
+  }
+}
+
+/* Above 96 input vertices, a triangle strip must chunk with a 2-vertex
+   overlap. Confirm the chunked-and-reassembled triangle sequence is
+   IDENTICAL (same triangles, same order == winding preserved, none missing
+   or duplicated at the seams) to the textbook strip decomposition. */
+static void test_chunk_triangle_strip(void)
+{
+  enum { N = 200 };
+  VitaMipsGeVertex input[N];
+  Triangle reference[N];
+  Triangle actual[N];
+  uint32_t reference_count = N - 2u;
+  uint32_t actual_count;
+  uint32_t i;
+
+  for (i = 0u; i < N; i++)
+    input[i] = vertex(i + 1u);
+  reference_strip_triangles(input, N, reference);
+  actual_count = collect_strip_like_triangles(
+      VITAMIPS_GE_PRIMITIVE_TRIANGLE_STRIP, input, N,
+      VITAMIPS_GE_MAX_PRIMITIVE_VERTICES, actual, N);
+  assert(actual_count == reference_count);
+  assert_triangles_equal(actual, reference, reference_count);
+}
+
+/* Above 96 input vertices, a triangle fan must chunk while keeping the hub
+   (source vertex 0) resident in every continuation chunk plus a 1-vertex
+   overlap. Same identity/no-seam-defect proof as the strip case. */
+static void test_chunk_triangle_fan(void)
+{
+  enum { N = 200 };
+  VitaMipsGeVertex input[N];
+  Triangle reference[N];
+  Triangle actual[N];
+  uint32_t reference_count = N - 2u;
+  uint32_t actual_count;
+  uint32_t i;
+
+  for (i = 0u; i < N; i++)
+    input[i] = vertex(i + 1u);
+  reference_fan_triangles(input, N, reference);
+  actual_count = collect_strip_like_triangles(
+      VITAMIPS_GE_PRIMITIVE_TRIANGLE_FAN, input, N,
+      VITAMIPS_GE_MAX_PRIMITIVE_VERTICES, actual, N);
+  assert(actual_count == reference_count);
+  assert_triangles_equal(actual, reference, reference_count);
+}
+
+/* A line strip's lowering is purely local to each 2-vertex segment (emit_line
+   looks only at the pair given), so calling the unmodified, capped
+   vitamips_ge_primitive_lower() on each consecutive pair is itself a valid
+   unchunked reference - it is exactly what an infinite-capacity lowering
+   would produce for that segment. */
+static void test_chunk_line_strip(void)
+{
+  enum { N = 150 };
+  VitaMipsGeVertex input[N];
+  VitaMipsGeVertex reference[(N - 1) * 6];
+  VitaMipsGeVertex actual[(N - 1) * 6];
+  uint32_t actual_total = 0u;
+  uint32_t seg;
+  uint32_t i;
+  VitaMipsGePrimitiveChunker chunker;
+  VitaMipsGePrimitiveChunk chunk;
+  uint32_t type;
+  uint32_t count;
+  int rc;
+
+  for (i = 0u; i < N; i++)
+    input[i] = vertex(i + 1u);
+  for (seg = 0u; seg + 1u < N; seg++) {
+    VitaMipsGeVertex pair[2];
+    pair[0] = input[seg];
+    pair[1] = input[seg + 1u];
+    assert(vitamips_ge_primitive_lower(
+               VITAMIPS_GE_PRIMITIVE_LINE_STRIP, 1, pair, 2u,
+               &reference[seg * 6u], 6u, &type, &count) == 0);
+    assert(count == 6u);
+  }
+
+  assert(vitamips_ge_primitive_chunk_begin(
+             &chunker, VITAMIPS_GE_PRIMITIVE_LINE_STRIP, N,
+             VITAMIPS_GE_MAX_PRIMITIVE_VERTICES) == 0);
+  while ((rc = vitamips_ge_primitive_chunk_next(&chunker, &chunk)) == 1) {
+    VitaMipsGeVertex local[VITAMIPS_GE_MAX_PRIMITIVE_VERTICES];
+    VitaMipsGeVertex lowered[VITAMIPS_GE_MAX_LOWERED_VERTICES];
+    uint32_t local_count = 0u;
+    uint32_t k;
+
+    assert(!chunk.has_hub);
+    assert(chunk.source_count <= VITAMIPS_GE_MAX_PRIMITIVE_VERTICES);
+    for (k = 0u; k < chunk.source_count; k++)
+      local[local_count++] = input[chunk.source_start + k];
+    assert(vitamips_ge_primitive_lower(
+               VITAMIPS_GE_PRIMITIVE_LINE_STRIP, 1, local, local_count,
+               lowered, VITAMIPS_GE_MAX_LOWERED_VERTICES, &type,
+               &count) == 0);
+    assert(type == VITAMIPS_GE_PRIMITIVE_TRIANGLES);
+    for (k = 0u; k < count; k++)
+      actual[actual_total++] = lowered[k];
+  }
+  assert(rc == 0);
+  assert(actual_total == (uint32_t)((N - 1) * 6));
+  for (i = 0u; i < actual_total; i++) {
+    assert(actual[i].color == reference[i].color);
+    assert(actual[i].x == reference[i].x);
+    assert(actual[i].y == reference[i].y);
+    assert(actual[i].z == reference[i].z);
+    assert(actual[i].u == reference[i].u);
+    assert(actual[i].v == reference[i].v);
+  }
+}
+
+/* Independent-primitive topologies (triangles here) chunk on primitive-unit
+   boundaries with no overlap: every chunk must hold a whole multiple of the
+   unit size so a triangle is never split across chunks. */
+static void test_chunk_independent_triangles(void)
+{
+  enum { N = 300 }; /* 100 triangles; 96 is a multiple of 3 */
+  VitaMipsGeVertex input[N];
+  VitaMipsGeVertex actual[N];
+  uint32_t actual_total = 0u;
+  VitaMipsGePrimitiveChunker chunker;
+  VitaMipsGePrimitiveChunk chunk;
+  uint32_t type;
+  uint32_t count;
+  uint32_t i;
+  int rc;
+
+  for (i = 0u; i < N; i++)
+    input[i] = vertex(i + 1u);
+  assert(vitamips_ge_primitive_chunk_begin(
+             &chunker, VITAMIPS_GE_PRIMITIVE_TRIANGLES, N,
+             VITAMIPS_GE_MAX_PRIMITIVE_VERTICES) == 0);
+  while ((rc = vitamips_ge_primitive_chunk_next(&chunker, &chunk)) == 1) {
+    VitaMipsGeVertex local[VITAMIPS_GE_MAX_PRIMITIVE_VERTICES];
+    uint32_t local_count = 0u;
+    uint32_t k;
+
+    assert(!chunk.has_hub);
+    assert(chunk.source_count % 3u == 0u);
+    for (k = 0u; k < chunk.source_count; k++)
+      local[local_count++] = input[chunk.source_start + k];
+    assert(vitamips_ge_primitive_lower(
+               VITAMIPS_GE_PRIMITIVE_TRIANGLES, 0, local, local_count,
+               local, local_count, &type, &count) == 0);
+    assert(type == VITAMIPS_GE_PRIMITIVE_TRIANGLES && count == local_count);
+    for (k = 0u; k < count; k++)
+      actual[actual_total++] = local[k];
+  }
+  assert(rc == 0);
+  assert(actual_total == N);
+  for (i = 0u; i < N; i++)
+    expect_vertex(&actual[i], i + 1u);
+}
+
+/* Indexed continuity: chunk.source_start/source_count name positions in the
+   INDEX stream, not raw vertex identity. Resolve through a small shuffled
+   vertex pool - exactly how the ARM backend would read indices[source_start
+   + k] and fetch that vertex from the (unwindowed) vertex buffer - and
+   confirm the chunked path still reproduces the textbook fan decomposition
+   of the fully-resolved vertex sequence. */
+static void test_chunk_indexed_triangle_fan(void)
+{
+  enum { POOL = 50 };
+  enum { N = 130 };
+  VitaMipsGeVertex pool[POOL];
+  uint32_t index_map[N];
+  VitaMipsGeVertex resolved[N];
+  Triangle reference[N];
+  Triangle actual[N];
+  uint32_t reference_count = N - 2u;
+  uint32_t actual_count = 0u;
+  VitaMipsGePrimitiveChunker chunker;
+  VitaMipsGePrimitiveChunk chunk;
+  uint32_t i;
+  int rc;
+
+  for (i = 0u; i < POOL; i++)
+    pool[i] = vertex(i + 1u);
+  for (i = 0u; i < N; i++)
+    index_map[i] = (i * 7u + 3u) % POOL;
+  for (i = 0u; i < N; i++)
+    resolved[i] = pool[index_map[i]];
+  reference_fan_triangles(resolved, N, reference);
+
+  assert(vitamips_ge_primitive_chunk_begin(
+             &chunker, VITAMIPS_GE_PRIMITIVE_TRIANGLE_FAN, N,
+             VITAMIPS_GE_MAX_PRIMITIVE_VERTICES) == 0);
+  while ((rc = vitamips_ge_primitive_chunk_next(&chunker, &chunk)) == 1) {
+    VitaMipsGeVertex local[VITAMIPS_GE_MAX_PRIMITIVE_VERTICES];
+    VitaMipsGeVertex lowered[VITAMIPS_GE_MAX_PRIMITIVE_VERTICES];
+    uint32_t local_count = 0u;
+    uint32_t local_triangles;
+    uint32_t type;
+    uint32_t count;
+    uint32_t k;
+
+    if (chunk.has_hub)
+      local[local_count++] = pool[index_map[chunk.hub_source_index]];
+    for (k = 0u; k < chunk.source_count; k++)
+      local[local_count++] = pool[index_map[chunk.source_start + k]];
+    assert(vitamips_ge_primitive_lower(
+               VITAMIPS_GE_PRIMITIVE_TRIANGLE_FAN, 0, local, local_count,
+               lowered, local_count, &type, &count) == 0);
+    assert(type == VITAMIPS_GE_PRIMITIVE_TRIANGLE_FAN &&
+          count == local_count);
+    local_triangles = local_count - 2u;
+    for (k = 0u; k < local_triangles; k++) {
+      actual[actual_count].a = vertex_value(&lowered[0]);
+      actual[actual_count].b = vertex_value(&lowered[k + 1u]);
+      actual[actual_count].c = vertex_value(&lowered[k + 2u]);
+      actual_count++;
+    }
+  }
+  assert(rc == 0);
+  assert(actual_count == reference_count);
+  assert_triangles_equal(actual, reference, reference_count);
+}
+
+static void test_chunk_boundaries(void)
+{
+  VitaMipsGePrimitiveChunker chunker;
+  VitaMipsGePrimitiveChunk chunk;
+
+  /* A primitive no larger than the chunk cap yields exactly one chunk with
+     no hub splice. */
+  assert(vitamips_ge_primitive_chunk_begin(
+             &chunker, VITAMIPS_GE_PRIMITIVE_TRIANGLE_FAN, 10u, 96u) == 0);
+  assert(vitamips_ge_primitive_chunk_next(&chunker, &chunk) == 1);
+  assert(chunk.source_start == 0u && chunk.source_count == 10u &&
+        !chunk.has_hub);
+  assert(vitamips_ge_primitive_chunk_next(&chunker, &chunk) == 0);
+
+  /* A cap too small to fit hub + overlap + a new vertex cannot progress. */
+  assert(vitamips_ge_primitive_chunk_begin(
+             &chunker, VITAMIPS_GE_PRIMITIVE_TRIANGLE_FAN, 10u, 2u) < 0);
+  /* An independent topology needs at least one whole unit per chunk. */
+  assert(vitamips_ge_primitive_chunk_begin(
+             &chunker, VITAMIPS_GE_PRIMITIVE_TRIANGLES, 10u, 0u) < 0);
+  assert(vitamips_ge_primitive_chunk_begin(
+             &chunker, 7u, 10u, 96u) < 0);
+}
+
 static void test_rejections(void)
 {
   VitaMipsGeVertex input[3] = {
@@ -148,6 +495,12 @@ int main(void)
   test_line_strip();
   test_sprite_uses_second_vertex_attributes();
   test_rejections();
+  test_chunk_triangle_strip();
+  test_chunk_triangle_fan();
+  test_chunk_line_strip();
+  test_chunk_independent_triangles();
+  test_chunk_indexed_triangle_fan();
+  test_chunk_boundaries();
   puts("ge primitive tests: PASS");
   return 0;
 }

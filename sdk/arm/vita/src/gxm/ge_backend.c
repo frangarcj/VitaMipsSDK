@@ -56,6 +56,12 @@ void vitamips_vita_ge_gxm_init(VitaMipsVitaGeGxm *backend,
     return;
   backend->platform = platform;
   backend->gxm = gxm;
+  backend->chunk_count = 0u;
+}
+
+uint32_t vitamips_vita_ge_gxm_chunk_count(const VitaMipsVitaGeGxm *backend)
+{
+  return backend ? backend->chunk_count : 0u;
 }
 
 int vitamips_vita_ge_gxm_begin_list(void *context)
@@ -136,9 +142,14 @@ int vitamips_vita_ge_gxm_draw(void *context,
   int projected_to_screen;
   int texture_needs_uv;
 
+  /* A PSP PRIM count is a 16-bit field (see VITAMIPS_GE_CMD_PRIM decoding in
+     sdk/common/src/ge.c); primitives above VITAMIPS_GE_MAX_PRIMITIVE_VERTICES
+     are no longer rejected here - the chunk loop below decodes/lowers/draws
+     them in bounded windows of at most VITAMIPS_GE_MAX_PRIMITIVE_VERTICES,
+     so every actual GXM draw still obeys the 96/576 caps as an invariant;
+     see ARCHITECTURE_PERFORMANCE_REVIEW.md P2. */
   if (!backend || !backend->platform || !backend->gxm || !state ||
-      !primitive || primitive->count == 0u ||
-      primitive->count > VITAMIPS_GE_MAX_PRIMITIVE_VERTICES)
+      !primitive || primitive->count == 0u || primitive->count > 0xffffu)
     return -1;
   if (state->raster.clear_enabled) {
     VitaMipsGeVertexClear2D *clear_vertices;
@@ -286,46 +297,86 @@ int vitamips_vita_ge_gxm_draw(void *context,
     if (!clut_pixels)
       return reject_draw(state, primitive, __LINE__);
   }
-  for (index = 0; index < primitive->count; index++) {
-    uint32_t value = indices ? read_index(indices, index_format, index) : index;
-    if (vitamips_ge_vertex_decode(
-            &layout, vertices + value * layout.stride,
-            &expanded[index]) < 0)
-      return reject_draw(state, primitive, __LINE__);
-  }
   screen_primitive = primitive->type <= VITAMIPS_GE_PRIMITIVE_LINE_STRIP ||
                      primitive->type == VITAMIPS_GE_PRIMITIVE_SPRITES;
   projected_to_screen = screen_primitive && !layout.transformed_2d;
   if (projected_to_screen && state->raster.texture_enabled)
     return reject_draw(state, primitive, __LINE__);
-  lower_input = expanded;
   render_vertex_type = primitive->vertex_type;
-  render_state = state;
-  if (projected_to_screen) {
-    if (vitamips_ge_project_to_screen(state, expanded, primitive->count,
-                                      projected) < 0)
-      return reject_draw(state, primitive, __LINE__);
-    lower_input = projected;
+  if (projected_to_screen)
     render_vertex_type |= VITAMIPS_GE_VTYPE_TRANSFORM_2D;
-  }
+  render_state = state;
   if (screen_primitive) {
     draw_state = *state;
     draw_state.raster.cull_enabled = 0u;
     render_state = &draw_state;
   }
-  if (vitamips_ge_primitive_lower(
-          primitive->type, screen_primitive ? 1 : layout.transformed_2d,
-          lower_input,
-          primitive->count, lowered, VITAMIPS_GE_MAX_LOWERED_VERTICES,
-          &lowered_type, &lowered_count) < 0)
-    return reject_draw(state, primitive, __LINE__);
+  /* Primitives above VITAMIPS_GE_MAX_PRIMITIVE_VERTICES are decoded and
+     drawn in bounded chunks: vitamips_ge_primitive_chunk_*() carries the
+     per-topology overlap/hub rules (see ge_primitive.h), and every chunk
+     still goes through the unmodified vitamips_ge_primitive_lower() and
+     vitamips_vita_gxm_ge_draw() with at most VITAMIPS_GE_MAX_PRIMITIVE_
+     VERTICES input / VITAMIPS_GE_MAX_LOWERED_VERTICES output, exactly as a
+     single small primitive would. The vertex/index buffers mapped above
+     already span the primitive's full range, so a chunk's hub/overlap
+     vertices are simply re-read from them - no extra memory required. */
   {
-    void *frame_pixels = map_frame_target(backend, &state->raster);
+    VitaMipsGePrimitiveChunker chunker;
+    VitaMipsGePrimitiveChunk chunk;
+    void *frame_pixels;
+    int rc;
+
+    if (vitamips_ge_primitive_chunk_begin(
+            &chunker, primitive->type, primitive->count,
+            VITAMIPS_GE_MAX_PRIMITIVE_VERTICES) < 0)
+      return reject_draw(state, primitive, __LINE__);
+    frame_pixels = map_frame_target(backend, &state->raster);
     if (!frame_pixels)
       return reject_draw(state, primitive, __LINE__);
-    return vitamips_vita_gxm_ge_draw(
-        backend->gxm, lowered, lowered_count, render_vertex_type,
-        lowered_type, render_state, texture_pixels, clut_pixels,
-        frame_pixels);
+    while ((rc = vitamips_ge_primitive_chunk_next(&chunker, &chunk)) == 1) {
+      uint32_t local_count = 0u;
+      uint32_t local;
+
+      backend->chunk_count++;
+      if (chunk.has_hub) {
+        uint32_t value = indices ?
+            read_index(indices, index_format, chunk.hub_source_index) :
+            chunk.hub_source_index;
+        if (vitamips_ge_vertex_decode(
+                &layout, vertices + value * layout.stride,
+                &expanded[local_count++]) < 0)
+          return reject_draw(state, primitive, __LINE__);
+      }
+      for (local = 0u; local < chunk.source_count; local++) {
+        uint32_t source = chunk.source_start + local;
+        uint32_t value =
+            indices ? read_index(indices, index_format, source) : source;
+        if (vitamips_ge_vertex_decode(
+                &layout, vertices + value * layout.stride,
+                &expanded[local_count++]) < 0)
+          return reject_draw(state, primitive, __LINE__);
+      }
+      lower_input = expanded;
+      if (projected_to_screen) {
+        if (vitamips_ge_project_to_screen(state, expanded, local_count,
+                                          projected) < 0)
+          return reject_draw(state, primitive, __LINE__);
+        lower_input = projected;
+      }
+      if (vitamips_ge_primitive_lower(
+              primitive->type, screen_primitive ? 1 : layout.transformed_2d,
+              lower_input, local_count, lowered,
+              VITAMIPS_GE_MAX_LOWERED_VERTICES, &lowered_type,
+              &lowered_count) < 0)
+        return reject_draw(state, primitive, __LINE__);
+      if (vitamips_vita_gxm_ge_draw(
+              backend->gxm, lowered, lowered_count, render_vertex_type,
+              lowered_type, render_state, texture_pixels, clut_pixels,
+              frame_pixels) < 0)
+        return reject_draw(state, primitive, __LINE__);
+    }
+    if (rc < 0)
+      return reject_draw(state, primitive, __LINE__);
+    return 0;
   }
 }
