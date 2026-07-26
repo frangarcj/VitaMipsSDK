@@ -310,7 +310,7 @@ int main(void)
     0x17000001u, 0x18000001u, 0x19000001u,
     0x53000003u,
     0x54010203u, 0x55040506u, 0x56070809u, 0x570a0b0cu,
-    0x5800007fu,
+    0x5800007fu, 0x5b408000u,
     0x5c101820u, 0x5d0000e0u, 0x5e000000u,
     0x5f000000u,
     0x633f8000u, 0x64000000u, 0x65bf8000u,
@@ -327,6 +327,7 @@ int main(void)
     0x8f112233u, 0x90445566u, 0x91778899u,
     0x60000000u, 0x663f0000u, 0x67000000u, 0x683f8000u,
     0x93abcdefu,
+    0x61000002u,
     0x120001e0u, 0x04040004u, 0x0f000000u, 0x0c000000u
   };
   static const uint32_t matrix_list[] = {
@@ -515,6 +516,7 @@ int main(void)
         capture.lighting_history[0].material_ambient == 0x040506u &&
         capture.lighting_history[0].material_diffuse == 0x070809u &&
         capture.lighting_history[0].material_specular == 0x0a0b0cu &&
+        capture.lighting_history[0].material_specular_power == 4.0f &&
         capture.lighting_history[0].material_alpha == 0x7fu &&
         capture.lighting_history[0].ambient_color == 0x101820u &&
         capture.lighting_history[0].ambient_alpha == 0xe0u &&
@@ -552,6 +554,7 @@ int main(void)
         capture.lighting_history[0].light[1].spot_cutoff == 0.5f &&
         capture.lighting_history[0].light[1].diffuse_color == 0xabcdefu);
   CHECK(capture.lighting_history[0].light[2].attenuation[0] == 4.0f &&
+        capture.lighting_history[0].light[2].kind == 2u &&
         capture.lighting_history[0].light[2].attenuation[1] == 2.0f &&
         capture.lighting_history[0].light[2].attenuation[2] == 1.0f &&
         capture.lighting_history[0].light[2].spot_direction[0] == 0.0f &&

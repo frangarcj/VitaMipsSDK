@@ -101,6 +101,7 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_MATERIAL_DIFFUSE = 0x56,
   VITAMIPS_GE_CMD_MATERIAL_SPECULAR = 0x57,
   VITAMIPS_GE_CMD_MATERIAL_ALPHA = 0x58,
+  VITAMIPS_GE_CMD_MATERIAL_SPECULAR_POWER = 0x5B,
   VITAMIPS_GE_CMD_AMBIENT_COLOR = 0x5C,
   VITAMIPS_GE_CMD_AMBIENT_ALPHA = 0x5D,
   VITAMIPS_GE_CMD_LIGHT_MODE = 0x5E,
@@ -371,6 +372,7 @@ typedef struct VitaMipsGeLightingState {
   uint32_t material_diffuse;
   uint32_t material_specular;
   uint32_t ambient_color;
+  float material_specular_power;
   VitaMipsGeLightState light[4];
   uint8_t material_alpha;
   uint8_t ambient_alpha;

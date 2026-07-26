@@ -179,15 +179,14 @@ static int lighting_supported(const VitaMipsGeState *state,
       primitive->type == VITAMIPS_GE_PRIMITIVE_SPRITES ||
       !uniform_orthogonal_matrix(state->model_matrix) ||
       !uniform_orthogonal_matrix(state->view_matrix) ||
-      lighting->mode != 0u ||
-      (lighting->color_material & 4u) != 0u)
+      !(lighting->material_specular_power >= 0.0f &&
+        lighting->material_specular_power < 1.0e20f))
     return 0;
   for (light = 0u; light < 4u; light++) {
     if (lighting->light[light].enabled &&
         (lighting->light[light].type > 2u ||
-         lighting->light[light].kind != 0u ||
+         lighting->light[light].kind > 1u ||
          lighting->light[light].ambient_color != 0u ||
-         lighting->light[light].specular_color != 0u ||
          (lighting->light[light].type != 0u &&
           !valid_light_attenuation(
               lighting->light[light].attenuation)) ||

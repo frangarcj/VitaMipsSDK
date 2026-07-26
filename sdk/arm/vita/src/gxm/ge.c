@@ -35,8 +35,8 @@ static const char ge_vertex_cg[] =
     "vColor = aColor; vFog = 1.0f; vFogColor = float3(0.0f); }";
 
 static const char ge_vertex_3d_cg[] =
-    "float geDiffuse(float3 normal, float3 eyePosition, float4 light, "
-    "float4 attenuation, float4 spot, float cutoff) { "
+    "float2 geLight(float3 normal, float3 eyePosition, float4 light, "
+    "float4 attenuation, float4 spot, float cutoff, float power) { "
     "float positionalFactor = saturate(attenuation.w); "
     "float spotFactor = saturate(attenuation.w-1.0f); "
     "float3 delta = light.xyz-eyePosition; "
@@ -54,8 +54,18 @@ static const char ge_vertex_3d_cg[] =
     "if (spotAngle >= cutoff) "
     "cone = pow(max(spotAngle,0.00001f),spot.w); "
     "factor *= (1.0f-spotFactor)+spotFactor*cone; "
-    "return max(dot(normal, lightVector/vectorLength), 0.0f)*"
-    "light.w*factor; } "
+    "float3 direction = lightVector/vectorLength; "
+    "float normalDotLight = dot(normal,direction); "
+    "float diffuse = max(normalDotLight,0.0f)*saturate(light.w)*factor; "
+    "float specular = 0.0f; "
+    "if (normalDotLight >= 0.0f && light.w > 1.0f) { "
+    "float3 halfVector = direction+float3(0.0f,0.0f,1.0f); "
+    "float halfLength = length(halfVector); "
+    "if (halfLength > 0.00001f) halfVector /= halfLength; "
+    "else halfVector = float3(0.0f,0.0f,1.0f); "
+    "float normalDotHalf = max(dot(normal,halfVector),0.00001f); "
+    "specular = (power > 0.0f ? pow(normalDotHalf,power) : 1.0f)*factor; } "
+    "return float2(diffuse,specular); } "
     "void main(float3 aPosition, float4 aColor, float3 aNormal, "
     "uniform float4x4 uModel, uniform float4x4 uView, "
     "uniform float4x4 uProjection, uniform float3 uFogParams, "
@@ -69,10 +79,12 @@ static const char ge_vertex_3d_cg[] =
     "uniform float uLightCutoff0, uniform float uLightCutoff1, "
     "uniform float uLightCutoff2, uniform float uLightCutoff3, "
     "uniform float4 uAmbientLight, uniform float4 uMaterialAmbient, "
-    "uniform float4 uMaterialDiffuse, uniform float3 uLightDiffuse0, "
+    "uniform float4 uMaterialDiffuse, uniform float4 uMaterialSpecular, "
+    "uniform float3 uLightDiffuse0, "
     "uniform float3 uLightDiffuse1, uniform float3 uLightDiffuse2, "
-    "uniform float3 uLightDiffuse3, "
-    "uniform float3 uMaterialEmissive, "
+    "uniform float3 uLightDiffuse3, uniform float3 uLightSpecular0, "
+    "uniform float3 uLightSpecular1, uniform float3 uLightSpecular2, "
+    "uniform float3 uLightSpecular3, uniform float4 uMaterialEmissive, "
     "float4 out vPosition : POSITION, float4 out vColor : COLOR, "
     "float out vFog : TEXCOORD1, float3 out vFogColor : TEXCOORD2) { "
     "float4 p = float4(aPosition, 1.0f); "
@@ -80,24 +92,33 @@ static const char ge_vertex_3d_cg[] =
     "vPosition = mul(eye, uProjection); "
     "float3 normal = normalize(mul(mul(float4(aNormal, 0.0f), uModel), "
     "uView).xyz); "
-    "float diffuse0 = geDiffuse(normal, eye.xyz, uLightDirection0, "
-    "uLightAttenuation0, uLightSpot0, uLightCutoff0); "
-    "float diffuse1 = geDiffuse(normal, eye.xyz, uLightDirection1, "
-    "uLightAttenuation1, uLightSpot1, uLightCutoff1); "
-    "float diffuse2 = geDiffuse(normal, eye.xyz, uLightDirection2, "
-    "uLightAttenuation2, uLightSpot2, uLightCutoff2); "
-    "float diffuse3 = geDiffuse(normal, eye.xyz, uLightDirection3, "
-    "uLightAttenuation3, uLightSpot3, uLightCutoff3); "
+    "float2 light0 = geLight(normal, eye.xyz, uLightDirection0, "
+    "uLightAttenuation0, uLightSpot0, uLightCutoff0, "
+    "uMaterialSpecular.w); "
+    "float2 light1 = geLight(normal, eye.xyz, uLightDirection1, "
+    "uLightAttenuation1, uLightSpot1, uLightCutoff1, "
+    "uMaterialSpecular.w); "
+    "float2 light2 = geLight(normal, eye.xyz, uLightDirection2, "
+    "uLightAttenuation2, uLightSpot2, uLightCutoff2, "
+    "uMaterialSpecular.w); "
+    "float2 light3 = geLight(normal, eye.xyz, uLightDirection3, "
+    "uLightAttenuation3, uLightSpot3, uLightCutoff3, "
+    "uMaterialSpecular.w); "
     "float3 materialAmbient = uMaterialAmbient.rgb * "
     "(1.0f-uMaterialAmbient.w) + aColor.rgb*uMaterialAmbient.w; "
     "float3 materialDiffuse = uMaterialDiffuse.rgb * "
     "(1.0f-uMaterialDiffuse.w) + aColor.rgb*uMaterialDiffuse.w; "
-    "float3 litColor = saturate(uMaterialEmissive + "
+    "float3 materialSpecular = uMaterialSpecular.rgb * "
+    "(1.0f-uMaterialEmissive.w) + aColor.rgb*uMaterialEmissive.w; "
+    "float3 litColor = saturate(uMaterialEmissive.rgb + "
     "uAmbientLight.rgb*materialAmbient + "
-    "(diffuse0*uLightDiffuse0 + diffuse1*uLightDiffuse1 + "
-    "diffuse2*uLightDiffuse2 + diffuse3*uLightDiffuse3)*materialDiffuse); "
-    "vColor = float4(litColor, aColor.a)*uAmbientLight.w + "
-    "aColor*(1.0f-uAmbientLight.w); "
+    "(light0.x*uLightDiffuse0 + light1.x*uLightDiffuse1 + "
+    "light2.x*uLightDiffuse2 + light3.x*uLightDiffuse3)*materialDiffuse + "
+    "(light0.y*uLightSpecular0 + light1.y*uLightSpecular1 + "
+    "light2.y*uLightSpecular2 + light3.y*uLightSpecular3)*materialSpecular); "
+    "float lightingEnabled = saturate(uAmbientLight.w); "
+    "vColor = float4(litColor, aColor.a)*lightingEnabled + "
+    "aColor*(1.0f-lightingEnabled); "
     "vFog = saturate((uFogParams.x + eye.z) * uFogParams.y) * "
     "uFogParams.z + (1.0f-uFogParams.z); "
     "vFogColor = uFogColor; }";
@@ -140,16 +161,19 @@ static const char ge_texture_vertex_cg[] =
     "uniform float2 uInvHalf, "
     "float4 out vPosition : POSITION, float4 out vColor : COLOR, "
     "float3 out vTexCoord : TEXCOORD0, float out vFog : TEXCOORD1, "
-    "float3 out vFogColor : TEXCOORD2) { "
+    "float3 out vFogColor : TEXCOORD2, "
+    "float3 out vSpecular : TEXCOORD3) { "
     "vPosition = float4(aPosition.x * uInvHalf.x - 1.0f, "
     "1.0f - aPosition.y * uInvHalf.y, "
     "aPosition.z * (2.0f / 65535.0f) - 1.0f, 1.0f); "
     "vColor = aColor; vTexCoord = float3(aTexCoord, 1.0f); "
-    "vFog = 1.0f; vFogColor = float3(0.0f); }";
+    "vFog = 1.0f; vFogColor = float3(0.0f); "
+    "vSpecular = float3(0.0f); }";
 
 static const char ge_texture_vertex_3d_cg[] =
-    "float geTextureDiffuse(float3 normal, float3 eyePosition, "
-    "float4 light, float4 attenuation, float4 spot, float cutoff) { "
+    "float2 geTextureLight(float3 normal, float3 eyePosition, "
+    "float4 light, float4 attenuation, float4 spot, float cutoff, "
+    "float power) { "
     "float positionalFactor = saturate(attenuation.w); "
     "float spotFactor = saturate(attenuation.w-1.0f); "
     "float3 delta = light.xyz-eyePosition; "
@@ -167,8 +191,18 @@ static const char ge_texture_vertex_3d_cg[] =
     "if (spotAngle >= cutoff) "
     "cone = pow(max(spotAngle,0.00001f),spot.w); "
     "factor *= (1.0f-spotFactor)+spotFactor*cone; "
-    "return max(dot(normal, lightVector/vectorLength), 0.0f)*"
-    "light.w*factor; } "
+    "float3 direction = lightVector/vectorLength; "
+    "float normalDotLight = dot(normal,direction); "
+    "float diffuse = max(normalDotLight,0.0f)*saturate(light.w)*factor; "
+    "float specular = 0.0f; "
+    "if (normalDotLight >= 0.0f && light.w > 1.0f) { "
+    "float3 halfVector = direction+float3(0.0f,0.0f,1.0f); "
+    "float halfLength = length(halfVector); "
+    "if (halfLength > 0.00001f) halfVector /= halfLength; "
+    "else halfVector = float3(0.0f,0.0f,1.0f); "
+    "float normalDotHalf = max(dot(normal,halfVector),0.00001f); "
+    "specular = (power > 0.0f ? pow(normalDotHalf,power) : 1.0f)*factor; } "
+    "return float2(diffuse,specular); } "
     "void main(float3 aPosition, float4 aColor, float2 aTexCoord, "
     "float3 aNormal, "
     "uniform float4x4 uModel, uniform float4x4 uView, "
@@ -185,12 +219,16 @@ static const char ge_texture_vertex_3d_cg[] =
     "uniform float uLightCutoff0, uniform float uLightCutoff1, "
     "uniform float uLightCutoff2, uniform float uLightCutoff3, "
     "uniform float4 uAmbientLight, uniform float4 uMaterialAmbient, "
-    "uniform float4 uMaterialDiffuse, uniform float3 uLightDiffuse0, "
+    "uniform float4 uMaterialDiffuse, uniform float4 uMaterialSpecular, "
+    "uniform float3 uLightDiffuse0, "
     "uniform float3 uLightDiffuse1, uniform float3 uLightDiffuse2, "
-    "uniform float3 uLightDiffuse3, uniform float3 uMaterialEmissive, "
+    "uniform float3 uLightDiffuse3, uniform float3 uLightSpecular0, "
+    "uniform float3 uLightSpecular1, uniform float3 uLightSpecular2, "
+    "uniform float3 uLightSpecular3, uniform float4 uMaterialEmissive, "
     "float4 out vPosition : POSITION, float4 out vColor : COLOR, "
     "float3 out vTexCoord : TEXCOORD0, float out vFog : TEXCOORD1, "
-    "float3 out vFogColor : TEXCOORD2) { "
+    "float3 out vFogColor : TEXCOORD2, "
+    "float3 out vSpecular : TEXCOORD3) { "
     "float4 p = float4(aPosition, 1.0f); "
     "float4 uvSource = float4(aTexCoord, 0.0f, 1.0f); "
     "float4 source = p * (1.0f-uUvProjection) + "
@@ -203,24 +241,37 @@ static const char ge_texture_vertex_3d_cg[] =
     "vPosition = mul(eye, uProjection); "
     "float3 normal = normalize(mul(mul(float4(aNormal, 0.0f), uModel), "
     "uView).xyz); "
-    "float diffuse0 = geTextureDiffuse(normal, eye.xyz, uLightDirection0, "
-    "uLightAttenuation0, uLightSpot0, uLightCutoff0); "
-    "float diffuse1 = geTextureDiffuse(normal, eye.xyz, uLightDirection1, "
-    "uLightAttenuation1, uLightSpot1, uLightCutoff1); "
-    "float diffuse2 = geTextureDiffuse(normal, eye.xyz, uLightDirection2, "
-    "uLightAttenuation2, uLightSpot2, uLightCutoff2); "
-    "float diffuse3 = geTextureDiffuse(normal, eye.xyz, uLightDirection3, "
-    "uLightAttenuation3, uLightSpot3, uLightCutoff3); "
+    "float2 light0 = geTextureLight(normal, eye.xyz, uLightDirection0, "
+    "uLightAttenuation0, uLightSpot0, uLightCutoff0, "
+    "uMaterialSpecular.w); "
+    "float2 light1 = geTextureLight(normal, eye.xyz, uLightDirection1, "
+    "uLightAttenuation1, uLightSpot1, uLightCutoff1, "
+    "uMaterialSpecular.w); "
+    "float2 light2 = geTextureLight(normal, eye.xyz, uLightDirection2, "
+    "uLightAttenuation2, uLightSpot2, uLightCutoff2, "
+    "uMaterialSpecular.w); "
+    "float2 light3 = geTextureLight(normal, eye.xyz, uLightDirection3, "
+    "uLightAttenuation3, uLightSpot3, uLightCutoff3, "
+    "uMaterialSpecular.w); "
     "float3 materialAmbient = uMaterialAmbient.rgb * "
     "(1.0f-uMaterialAmbient.w) + aColor.rgb*uMaterialAmbient.w; "
     "float3 materialDiffuse = uMaterialDiffuse.rgb * "
     "(1.0f-uMaterialDiffuse.w) + aColor.rgb*uMaterialDiffuse.w; "
-    "float3 litColor = saturate(uMaterialEmissive + "
+    "float3 materialSpecular = uMaterialSpecular.rgb * "
+    "(1.0f-uMaterialEmissive.w) + aColor.rgb*uMaterialEmissive.w; "
+    "float3 litBase = saturate(uMaterialEmissive.rgb + "
     "uAmbientLight.rgb*materialAmbient + "
-    "(diffuse0*uLightDiffuse0 + diffuse1*uLightDiffuse1 + "
-    "diffuse2*uLightDiffuse2 + diffuse3*uLightDiffuse3)*materialDiffuse); "
-    "vColor = float4(litColor, aColor.a)*uAmbientLight.w + "
-    "aColor*(1.0f-uAmbientLight.w); "
+    "(light0.x*uLightDiffuse0 + light1.x*uLightDiffuse1 + "
+    "light2.x*uLightDiffuse2 + light3.x*uLightDiffuse3)*materialDiffuse); "
+    "float3 litSpecular = saturate((light0.y*uLightSpecular0 + "
+    "light1.y*uLightSpecular1 + light2.y*uLightSpecular2 + "
+    "light3.y*uLightSpecular3)*materialSpecular); "
+    "float lightingEnabled = saturate(uAmbientLight.w); "
+    "float separateSpecular = saturate(uAmbientLight.w-1.0f); "
+    "vColor = float4(saturate(litBase + "
+    "litSpecular*(1.0f-separateSpecular)), aColor.a)*lightingEnabled + "
+    "aColor*(1.0f-lightingEnabled); "
+    "vSpecular = litSpecular*separateSpecular*lightingEnabled; "
     "vTexCoord = direct * (1.0f-uTextureMatrixMode) + "
     "projected * uTextureMatrixMode; "
     "vFog = saturate((uFogParams.x + eye.z) * uFogParams.y) * "
@@ -230,10 +281,12 @@ static const char ge_texture_vertex_3d_cg[] =
 static const char ge_texture_fragment_cg[] =
     "float4 main(float4 vColor : COLOR, float3 vTexCoord : TEXCOORD0, "
     "float vFog : TEXCOORD1, float3 vFogColor : TEXCOORD2, "
+    "float3 vSpecular : TEXCOORD3, "
     "uniform sampler2D uTexture, uniform float uModulate, "
     "uniform float uTextureAlpha) : COLOR { "
     "float4 t = tex2D(uTexture, vTexCoord.xy / vTexCoord.z); "
-    "float3 rgb = t.rgb * (uModulate * vColor.rgb + (1.0f-uModulate)); "
+    "float3 rgb = saturate(t.rgb * "
+    "(uModulate * vColor.rgb + (1.0f-uModulate)) + vSpecular); "
     "float alpha = (1.0f-uTextureAlpha) * vColor.a + uTextureAlpha * "
     "t.a * (uModulate * vColor.a + (1.0f-uModulate)); "
     "float f = saturate(vFog); "
@@ -243,11 +296,13 @@ static const char ge_texture_alpha_fragment_cg[] =
     GE_ALPHA_HELPERS
     "float4 main(float4 vColor : COLOR, float3 vTexCoord : TEXCOORD0, "
     "float vFog : TEXCOORD1, float3 vFogColor : TEXCOORD2, "
+    "float3 vSpecular : TEXCOORD3, "
     "uniform sampler2D uTexture, uniform float uModulate, "
     "uniform float uTextureAlpha, uniform float4 uAlphaTest, "
     "uniform float4 uAlphaMaskLo, uniform float4 uAlphaMaskHi) : COLOR { "
     "float4 t = tex2D(uTexture, vTexCoord.xy / vTexCoord.z); "
-    "float3 rgb = t.rgb * (uModulate * vColor.rgb + (1.0f-uModulate)); "
+    "float3 rgb = saturate(t.rgb * "
+    "(uModulate * vColor.rgb + (1.0f-uModulate)) + vSpecular); "
     "float alpha = (1.0f-uTextureAlpha) * vColor.a + uTextureAlpha * "
     "t.a * (uModulate * vColor.a + (1.0f-uModulate)); "
     "float4 result = float4(rgb, alpha); "
@@ -706,6 +761,16 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
       gxm->ge_vertex_3d_gxp, "uLightDiffuse2");
   gxm->ge_light_diffuse_parameter[3] = sceGxmProgramFindParameterByName(
       gxm->ge_vertex_3d_gxp, "uLightDiffuse3");
+  gxm->ge_material_specular_parameter = sceGxmProgramFindParameterByName(
+      gxm->ge_vertex_3d_gxp, "uMaterialSpecular");
+  gxm->ge_light_specular_parameter[0] = sceGxmProgramFindParameterByName(
+      gxm->ge_vertex_3d_gxp, "uLightSpecular0");
+  gxm->ge_light_specular_parameter[1] = sceGxmProgramFindParameterByName(
+      gxm->ge_vertex_3d_gxp, "uLightSpecular1");
+  gxm->ge_light_specular_parameter[2] = sceGxmProgramFindParameterByName(
+      gxm->ge_vertex_3d_gxp, "uLightSpecular2");
+  gxm->ge_light_specular_parameter[3] = sceGxmProgramFindParameterByName(
+      gxm->ge_vertex_3d_gxp, "uLightSpecular3");
   gxm->ge_material_emissive_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_vertex_3d_gxp, "uMaterialEmissive");
   gxm->ge_texture_model_parameter = sceGxmProgramFindParameterByName(
@@ -782,6 +847,21 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
   gxm->ge_texture_light_diffuse_parameter[3] =
       sceGxmProgramFindParameterByName(
           gxm->ge_texture_vertex_3d_gxp, "uLightDiffuse3");
+  gxm->ge_texture_material_specular_parameter =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uMaterialSpecular");
+  gxm->ge_texture_light_specular_parameter[0] =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uLightSpecular0");
+  gxm->ge_texture_light_specular_parameter[1] =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uLightSpecular1");
+  gxm->ge_texture_light_specular_parameter[2] =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uLightSpecular2");
+  gxm->ge_texture_light_specular_parameter[3] =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uLightSpecular3");
   gxm->ge_texture_material_emissive_parameter =
       sceGxmProgramFindParameterByName(
           gxm->ge_texture_vertex_3d_gxp, "uMaterialEmissive");
@@ -834,6 +914,11 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
       !gxm->ge_light_diffuse_parameter[1] ||
       !gxm->ge_light_diffuse_parameter[2] ||
       !gxm->ge_light_diffuse_parameter[3] ||
+      !gxm->ge_material_specular_parameter ||
+      !gxm->ge_light_specular_parameter[0] ||
+      !gxm->ge_light_specular_parameter[1] ||
+      !gxm->ge_light_specular_parameter[2] ||
+      !gxm->ge_light_specular_parameter[3] ||
       !gxm->ge_material_emissive_parameter ||
       !gxm->ge_texture_model_parameter ||
       !gxm->ge_texture_view_parameter ||
@@ -863,6 +948,11 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
       !gxm->ge_texture_light_diffuse_parameter[1] ||
       !gxm->ge_texture_light_diffuse_parameter[2] ||
       !gxm->ge_texture_light_diffuse_parameter[3] ||
+      !gxm->ge_texture_material_specular_parameter ||
+      !gxm->ge_texture_light_specular_parameter[0] ||
+      !gxm->ge_texture_light_specular_parameter[1] ||
+      !gxm->ge_texture_light_specular_parameter[2] ||
+      !gxm->ge_texture_light_specular_parameter[3] ||
       !gxm->ge_texture_material_emissive_parameter ||
       !gxm->ge_texture_matrix_parameter ||
       !gxm->ge_texture_scale_offset_parameter ||
@@ -1640,11 +1730,13 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
   float light_attenuation[4][4];
   float light_cutoff[4];
   float light_diffuse[4][3];
+  float light_specular[4][3];
   float light_direction[4][4];
   float light_spot[4][4];
   float material_ambient[4];
   float material_diffuse[4];
-  float material_emissive[3];
+  float material_emissive[4];
+  float material_specular[4];
   float model[16];
   float view[16];
   float texture[16];
@@ -1664,6 +1756,8 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
   const SceGxmProgramParameter *material_ambient_parameter;
   const SceGxmProgramParameter *material_diffuse_parameter;
   const SceGxmProgramParameter *const *light_diffuse_parameter;
+  const SceGxmProgramParameter *material_specular_parameter;
+  const SceGxmProgramParameter *const *light_specular_parameter;
   const SceGxmProgramParameter *material_emissive_parameter;
   void *uniforms;
   int result;
@@ -1704,6 +1798,12 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
   light_diffuse_parameter = state->raster.texture_enabled ?
       gxm->ge_texture_light_diffuse_parameter :
       gxm->ge_light_diffuse_parameter;
+  material_specular_parameter = state->raster.texture_enabled ?
+      gxm->ge_texture_material_specular_parameter :
+      gxm->ge_material_specular_parameter;
+  light_specular_parameter = state->raster.texture_enabled ?
+      gxm->ge_texture_light_specular_parameter :
+      gxm->ge_light_specular_parameter;
   material_emissive_parameter = state->raster.texture_enabled ?
       gxm->ge_texture_material_emissive_parameter :
       gxm->ge_material_emissive_parameter;
@@ -1734,14 +1834,17 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
     uint32_t ambient = state->lighting.ambient_color;
     uint32_t material_a = state->lighting.material_ambient;
     uint32_t material_d = state->lighting.material_diffuse;
+    uint32_t material_s = state->lighting.material_specular;
     uint32_t emissive = state->lighting.material_emissive;
     for (light = 0u; light < 4u; light++) {
       uint32_t diffuse = state->lighting.light[light].diffuse_color;
+      uint32_t specular = state->lighting.light[light].specular_color;
       light_direction[light][0] = state->lighting.light[light].position[0];
       light_direction[light][1] = state->lighting.light[light].position[1];
       light_direction[light][2] = state->lighting.light[light].position[2];
       light_direction[light][3] =
-          state->lighting.light[light].enabled ? 1.0f : 0.0f;
+          state->lighting.light[light].enabled ?
+          1.0f + (float)state->lighting.light[light].kind : 0.0f;
       light_attenuation[light][0] =
           state->lighting.light[light].attenuation[0];
       light_attenuation[light][1] =
@@ -1762,12 +1865,18 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
           (float)((diffuse >> 8) & 0xffu) / 255.0f;
       light_diffuse[light][2] =
           (float)((diffuse >> 16) & 0xffu) / 255.0f;
+      light_specular[light][0] = (float)(specular & 0xffu) / 255.0f;
+      light_specular[light][1] =
+          (float)((specular >> 8) & 0xffu) / 255.0f;
+      light_specular[light][2] =
+          (float)((specular >> 16) & 0xffu) / 255.0f;
       light_cutoff[light] = state->lighting.light[light].spot_cutoff;
     }
     ambient_light[0] = (float)(ambient & 0xffu) / 255.0f;
     ambient_light[1] = (float)((ambient >> 8) & 0xffu) / 255.0f;
     ambient_light[2] = (float)((ambient >> 16) & 0xffu) / 255.0f;
-    ambient_light[3] = state->raster.lighting_enabled ? 1.0f : 0.0f;
+    ambient_light[3] = state->raster.lighting_enabled ?
+        1.0f + (float)state->lighting.mode : 0.0f;
     material_ambient[0] = (float)(material_a & 0xffu) / 255.0f;
     material_ambient[1] = (float)((material_a >> 8) & 0xffu) / 255.0f;
     material_ambient[2] = (float)((material_a >> 16) & 0xffu) / 255.0f;
@@ -1781,6 +1890,14 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
     material_emissive[0] = (float)(emissive & 0xffu) / 255.0f;
     material_emissive[1] = (float)((emissive >> 8) & 0xffu) / 255.0f;
     material_emissive[2] = (float)((emissive >> 16) & 0xffu) / 255.0f;
+    material_emissive[3] =
+        (state->lighting.color_material & 4u) != 0u ? 1.0f : 0.0f;
+    material_specular[0] = (float)(material_s & 0xffu) / 255.0f;
+    material_specular[1] =
+        (float)((material_s >> 8) & 0xffu) / 255.0f;
+    material_specular[2] =
+        (float)((material_s >> 16) & 0xffu) / 255.0f;
+    material_specular[3] = state->lighting.material_specular_power;
     if ((result = sceGxmSetUniformDataF(
              uniforms, ambient_light_parameter, 0, 4,
              ambient_light)) < 0 ||
@@ -1791,7 +1908,10 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
              uniforms, material_diffuse_parameter, 0, 4,
              material_diffuse)) < 0 ||
         (result = sceGxmSetUniformDataF(
-             uniforms, material_emissive_parameter, 0, 3,
+             uniforms, material_specular_parameter, 0, 4,
+             material_specular)) < 0 ||
+        (result = sceGxmSetUniformDataF(
+             uniforms, material_emissive_parameter, 0, 4,
              material_emissive)) < 0)
       return result;
     for (light = 0u; light < 4u; light++) {
@@ -1809,7 +1929,10 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
                &light_cutoff[light])) < 0 ||
           (result = sceGxmSetUniformDataF(
                uniforms, light_diffuse_parameter[light], 0, 3,
-               light_diffuse[light])) < 0)
+               light_diffuse[light])) < 0 ||
+          (result = sceGxmSetUniformDataF(
+               uniforms, light_specular_parameter[light], 0, 3,
+               light_specular[light])) < 0)
         return result;
     }
     if (!state->raster.texture_enabled)

@@ -158,6 +158,8 @@ struct VitaMipsVitaGxm {
   const SceGxmProgramParameter *ge_material_ambient_parameter;
   const SceGxmProgramParameter *ge_material_diffuse_parameter;
   const SceGxmProgramParameter *ge_light_diffuse_parameter[4];
+  const SceGxmProgramParameter *ge_material_specular_parameter;
+  const SceGxmProgramParameter *ge_light_specular_parameter[4];
   const SceGxmProgramParameter *ge_material_emissive_parameter;
   const SceGxmProgramParameter *ge_texture_model_parameter;
   const SceGxmProgramParameter *ge_texture_view_parameter;
@@ -172,6 +174,8 @@ struct VitaMipsVitaGxm {
   const SceGxmProgramParameter *ge_texture_material_ambient_parameter;
   const SceGxmProgramParameter *ge_texture_material_diffuse_parameter;
   const SceGxmProgramParameter *ge_texture_light_diffuse_parameter[4];
+  const SceGxmProgramParameter *ge_texture_material_specular_parameter;
+  const SceGxmProgramParameter *ge_texture_light_specular_parameter[4];
   const SceGxmProgramParameter *ge_texture_material_emissive_parameter;
   const SceGxmProgramParameter *ge_texture_matrix_parameter;
   const SceGxmProgramParameter *ge_texture_scale_offset_parameter;

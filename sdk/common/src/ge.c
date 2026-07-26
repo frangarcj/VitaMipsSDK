@@ -70,7 +70,7 @@ static void light_type(VitaMipsGeState *state, uint32_t index,
                        uint32_t argument)
 {
   state->lighting.light[index].type = (uint8_t)((argument >> 8) & 3u);
-  state->lighting.light[index].kind = (uint8_t)(argument & 1u);
+  state->lighting.light[index].kind = (uint8_t)(argument & 3u);
 }
 
 static void light_position(VitaMipsGeState *state, uint32_t index,
@@ -138,6 +138,7 @@ void vitamips_ge_state_init(VitaMipsGeState *state)
     state->texture.scale_v = 1.0f;
     state->lighting.material_ambient = 0x00ffffffu;
     state->lighting.material_diffuse = 0x00ffffffu;
+    state->lighting.material_specular_power = 1.0f;
     state->lighting.material_alpha = 0xffu;
     state->lighting.ambient_alpha = 0xffu;
     state->lighting.light[0].diffuse_color = 0x00ffffffu;
@@ -464,6 +465,9 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
       break;
     case VITAMIPS_GE_CMD_MATERIAL_ALPHA:
       state->lighting.material_alpha = (uint8_t)argument;
+      break;
+    case VITAMIPS_GE_CMD_MATERIAL_SPECULAR_POWER:
+      state->lighting.material_specular_power = decode_float24(argument);
       break;
     case VITAMIPS_GE_CMD_AMBIENT_COLOR:
       state->lighting.ambient_color = argument;
