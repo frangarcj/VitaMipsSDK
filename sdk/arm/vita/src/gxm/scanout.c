@@ -279,6 +279,18 @@ static int scanout_locked(VitaMipsVitaGxm *gxm, const void *pixels,
   sceGxmSetBackDepthFunc(gxm->context, SCE_GXM_DEPTH_FUNC_ALWAYS);
   sceGxmSetFrontDepthWriteEnable(gxm->context, SCE_GXM_DEPTH_WRITE_DISABLED);
   sceGxmSetBackDepthWriteEnable(gxm->context, SCE_GXM_DEPTH_WRITE_DISABLED);
+  /* GXM raster state is per-context and the GE emitter leaves the guest's
+     last state behind (ge.c sets stencil/cull per draw). A list ending with
+     stencil test EQUAL(1) - e.g. 34-gu-stencil - would stencil-reject this
+     whole quad against the scanout surface's unrelated stencil contents and
+     present pure black. Pin every piece of state the quad depends on. */
+  sceGxmSetFrontStencilFunc(gxm->context, SCE_GXM_STENCIL_FUNC_ALWAYS,
+                            SCE_GXM_STENCIL_OP_KEEP, SCE_GXM_STENCIL_OP_KEEP,
+                            SCE_GXM_STENCIL_OP_KEEP, 0, 0);
+  sceGxmSetBackStencilFunc(gxm->context, SCE_GXM_STENCIL_FUNC_ALWAYS,
+                           SCE_GXM_STENCIL_OP_KEEP, SCE_GXM_STENCIL_OP_KEEP,
+                           SCE_GXM_STENCIL_OP_KEEP, 0, 0);
+  sceGxmSetCullMode(gxm->context, SCE_GXM_CULL_NONE);
   sceGxmSetVertexProgram(gxm->context, gxm->scanout_vertex_program);
   sceGxmSetFragmentProgram(gxm->context, gxm->scanout_fragment_program);
   sceGxmSetVertexStream(gxm->context, 0, gxm->scanout_vertices);
