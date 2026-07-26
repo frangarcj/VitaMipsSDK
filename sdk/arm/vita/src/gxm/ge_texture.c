@@ -310,18 +310,70 @@ static void texture_cache_reset(VitaMipsVitaGxm *gxm)
   gxm->ge_texture_cache_resets++;
 }
 
+/* The entry a per-frame TFLUSH keeps invalidating: same descriptor in every
+   field except the TFLUSH generation. At most one can exist, because
+   texture_cache_store() supersedes it in place instead of appending. */
+static VitaMipsGxmTextureCacheEntry *texture_cache_find_generation_stale(
+    VitaMipsVitaGxm *gxm, const VitaMipsGeTextureState *state)
+{
+  uint32_t index;
+  for (index = 0u; index < gxm->ge_texture_cache_count; index++) {
+    VitaMipsGxmTextureCacheEntry *entry = &gxm->ge_texture_cache[index];
+    if (entry->valid &&
+        vitamips_ge_texture_descriptor_matches_ignoring_flush(
+            &entry->state, state))
+      return entry;
+  }
+  return NULL;
+}
+
+/* Hash of exactly the source bytes staging consumes for this descriptor:
+   every mip level the CPU will copy/decode, plus the CLUT bytes. Direct
+   textures sample their pixels straight from shared CDRAM -- staging never
+   reads them -- so only their CLUT participates. Callers must have
+   invalidated the CPU cache over these ranges first. */
+static uint64_t texture_source_hash(const VitaMipsGeTextureState *state,
+                                    const void *const pixels[8],
+                                    const void *clut_pixels,
+                                    const uint32_t source_bytes[8],
+                                    uint32_t palette_entries, int direct)
+{
+  uint64_t hash = vitamips_ge_texture_content_hash(NULL, 0u);
+  uint32_t level;
+  if (!direct) {
+    for (level = 0u; level <= state->max_mip_level; level++)
+      hash = vitamips_ge_texture_content_hash_seed(
+          hash, pixels[level], source_bytes[level]);
+  }
+  if (palette_entries != 0u)
+    hash = vitamips_ge_texture_content_hash_seed(
+        hash, clut_pixels, state->clut_blocks * 32u);
+  return hash;
+}
+
 static void texture_cache_store(VitaMipsVitaGxm *gxm,
                                 const VitaMipsGeTextureState *state,
-                                const SceGxmTexture *texture)
+                                const SceGxmTexture *texture,
+                                uint64_t content_hash)
 {
-  VitaMipsGxmTextureCacheEntry *entry;
-  if (gxm->ge_texture_cache_count >=
-      VITAMIPS_GXM_GE_TEXTURE_CACHE_ENTRIES)
-    return;
-  entry = &gxm->ge_texture_cache[gxm->ge_texture_cache_count++];
+  /* Supersede the generation-stale entry for this descriptor instead of
+     appending a duplicate: without this, a per-frame TFLUSH fills all
+     entry slots with dead generations of the same few textures and forces
+     full cache resets. The superseded entry's ge_texture_memory slice is
+     abandoned until the next reset, exactly like every other retired
+     allocation from the monotonic cursor. */
+  VitaMipsGxmTextureCacheEntry *entry =
+      texture_cache_find_generation_stale(gxm, state);
+  if (!entry) {
+    if (gxm->ge_texture_cache_count >=
+        VITAMIPS_GXM_GE_TEXTURE_CACHE_ENTRIES)
+      return;
+    entry = &gxm->ge_texture_cache[gxm->ge_texture_cache_count++];
+  }
   entry->state = *state;
   entry->texture = *texture;
   entry->valid = 1;
+  entry->content_hash = content_hash;
   /* Protected until the scene that is about to consume this texture
      retires -- see ge_vertex_arena_signal() in gxm/ge.c, which assigns
      gxm->ge_fence_next to the arena's fence at the matching end-of-scene
@@ -349,6 +401,7 @@ int vitamips_vita_gxm_ge_stage_texture(
   uint32_t palette_bytes;
   uint32_t palette_offset;
   uint32_t next_cursor;
+  uint64_t content_hash;
   uint8_t *destination;
   uint32_t *palette;
   SceGxmTextureFormat gxm_format;
@@ -423,18 +476,23 @@ int vitamips_vita_gxm_ge_stage_texture(
   cacheable = !direct || palette_entries != 0u;
   /* address+full-descriptor+flush_sequence decides the hit with a single
    * struct compare (see texture_cache_lookup()) -- no source pixel or CLUT
-   * bytes are read on this path. Content hashing was dropped from the hot
-   * path entirely (kept only as a portable, unused-by-default utility in
-   * ge_texture_codec.c) rather than wired behind a diagnostic flag here:
-   * threading a debug-only hash comparison through this already-branchy
-   * staging function would obscure the O(1) lookup this change exists to
-   * provide, for a diagnostic that has no current caller. */
+   * bytes are read on the hit path. That stays the only zero-content-read
+   * proof. But a title that TFLUSHes conservatively every frame (gpSP)
+   * never produces such a hit: each draw arrives with a fresh generation,
+   * so without the revalidation below the cache degenerates to a full
+   * copy/decode/upload per texture per frame (hits=0, ~180 misses/s on
+   * hardware). The middle path is a content-hash revalidation of the
+   * generation-stale entry: one read pass over the source bytes proves the
+   * staged content is still current and adopts the new generation without
+   * re-decoding. A hash read is strictly cheaper than the restage it
+   * replaces (which reads the same bytes AND copies/decodes/uploads), so
+   * this never loses even when the content did change. */
   if (cacheable && texture_cache_lookup(gxm, state, texture)) {
     return 0;
   }
   /* Below this point is the restage/miss path: the CPU is about to read
-   * source bytes (copy, unswizzle, DXT-reorder, palette build), so this is
-   * the first point cache maintenance is actually required. Direct
+   * source bytes (hash, copy, unswizzle, DXT-reorder, palette build), so
+   * this is the first point cache maintenance is actually required. Direct
    * GPU-only textures without a palette never reach here needing pixel
    * invalidation -- the GPU samples shared CDRAM directly and the CPU never
    * reads those bytes at all. */
@@ -445,6 +503,23 @@ int vitamips_vita_gxm_ge_stage_texture(
   if (palette_entries != 0u)
     vitamips_vita_cache_invalidate(
         (void *)clut_pixels, state->clut_blocks * 32u);
+  content_hash = 0u;
+  if (cacheable) {
+    VitaMipsGxmTextureCacheEntry *stale =
+        texture_cache_find_generation_stale(gxm, state);
+    content_hash = texture_source_hash(
+        state, pixels, clut_pixels, source_bytes, palette_entries, direct);
+    if (stale && stale->content_hash == content_hash) {
+      /* Unchanged bytes under a newer TFLUSH generation: adopt the
+         generation so draws within it hit with the plain struct compare
+         again, and re-tag the fence exactly like a hit. */
+      stale->state = *state;
+      *texture = stale->texture;
+      vitamips_gpu_fence_tag_set(&stale->fence, gxm->ge_fence_next);
+      gxm->ge_texture_cache_revalidated++;
+      return 0;
+    }
+  }
 
   /* Cache entries own monotonically allocated slices of ge_texture_memory.
    * Each entry is tagged with the fence of the scene that last referenced
@@ -554,6 +629,6 @@ int vitamips_vita_gxm_ge_stage_texture(
                                    SCE_GXM_TEXTURE_ADDR_REPEAT)) < 0)
     return result;
   if (cacheable)
-    texture_cache_store(gxm, state, texture);
+    texture_cache_store(gxm, state, texture, content_hash);
   return 0;
 }

@@ -124,10 +124,14 @@ void vitamips_harness_report(const VitaMipsHarness *harness,
                   harness->config.ge->last_words_consumed,
                   harness->config.ge->last_primitive_count,
                   vitamips_vita_gxm_last_stage(host->gxm));
-    sceClibPrintf("[VitaMips] GE texture cache: hits=%u misses=%u resets=%u\n",
+    /* "revalidated" is appended after the fields deploy.sh pins for sample
+       24 so that hardware assertion keeps matching verbatim. */
+    sceClibPrintf("[VitaMips] GE texture cache: hits=%u misses=%u resets=%u "
+                  "revalidated=%u\n",
                   vitamips_vita_gxm_ge_texture_cache_hits(host->gxm),
                   vitamips_vita_gxm_ge_texture_cache_misses(host->gxm),
-                  vitamips_vita_gxm_ge_texture_cache_resets(host->gxm));
+                  vitamips_vita_gxm_ge_texture_cache_resets(host->gxm),
+                  vitamips_vita_gxm_ge_texture_cache_revalidated(host->gxm));
     sceClibPrintf("[VitaMips] GE depth target: switches=%u\n",
                   vitamips_vita_gxm_ge_depth_target_switches(host->gxm));
   }

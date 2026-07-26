@@ -22,7 +22,13 @@ int vitamips_ge_linear_mip_layout(const VitaMipsGeTextureState *state,
                                   uint32_t offsets[8], uint32_t strides[8],
                                   uint32_t *total_size);
 uint64_t vitamips_ge_texture_content_hash(const void *data, uint32_t size);
+uint64_t vitamips_ge_texture_content_hash_seed(uint64_t seed,
+                                               const void *data,
+                                               uint32_t size);
 int vitamips_ge_texture_descriptor_matches(
+    const VitaMipsGeTextureState *cached,
+    const VitaMipsGeTextureState *candidate);
+int vitamips_ge_texture_descriptor_matches_ignoring_flush(
     const VitaMipsGeTextureState *cached,
     const VitaMipsGeTextureState *candidate);
 

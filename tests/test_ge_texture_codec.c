@@ -160,6 +160,91 @@ static void test_texture_cache_key(void)
   CHECK(vitamips_ge_texture_content_hash(NULL, 1u) == 0u);
 }
 
+/* The revalidation key: identical descriptor with ONLY flush_sequence
+ * differing. This is the "same texture, newer TFLUSH generation" shape a
+ * per-frame-TFLUSH title (gpSP) produces for every draw; the backend uses
+ * it to find the stale entry whose content can be compared by hash instead
+ * of unconditionally restaged. Any other field difference is a genuinely
+ * different texture and must NOT match. */
+static void test_texture_cache_generation_stale_key(void)
+{
+  VitaMipsGeTextureState cached;
+  VitaMipsGeTextureState candidate;
+
+  memset(&cached, 0, sizeof(cached));
+  cached.address[0] = 0x08700000u;
+  cached.buffer_width[0] = 8u;
+  cached.width[0] = 8u;
+  cached.height[0] = 8u;
+  cached.pixel_format = 5u;
+  cached.clut_blocks = 8u;
+  cached.flush_sequence = 3u;
+  candidate = cached;
+  CHECK(vitamips_ge_texture_descriptor_matches_ignoring_flush(
+      &cached, &candidate));
+  candidate.flush_sequence = cached.flush_sequence + 7u;
+  CHECK(vitamips_ge_texture_descriptor_matches_ignoring_flush(
+      &cached, &candidate));
+  candidate.address[0] += 64u;
+  CHECK(!vitamips_ge_texture_descriptor_matches_ignoring_flush(
+      &cached, &candidate));
+  candidate = cached;
+  candidate.flush_sequence++;
+  candidate.clut_mask = 0x7fu;
+  CHECK(!vitamips_ge_texture_descriptor_matches_ignoring_flush(
+      &cached, &candidate));
+  CHECK(!vitamips_ge_texture_descriptor_matches_ignoring_flush(
+      NULL, &candidate));
+  CHECK(!vitamips_ge_texture_descriptor_matches_ignoring_flush(
+      &cached, NULL));
+}
+
+/* The seeded hash must chain deterministically (same pieces in the same
+ * order give the same value) and stay sensitive to every byte, including
+ * the sub-8-byte tail the word-at-a-time fast path handles separately. */
+static void test_content_hash_seeded_chain(void)
+{
+  uint8_t first[13];
+  uint8_t second[9];
+  uint64_t chained;
+  uint32_t index;
+
+  for (index = 0u; index < sizeof(first); index++)
+    first[index] = (uint8_t)(index * 3u + 1u);
+  for (index = 0u; index < sizeof(second); index++)
+    second[index] = (uint8_t)(0x40u + index);
+
+  chained = vitamips_ge_texture_content_hash_seed(
+      vitamips_ge_texture_content_hash(first, sizeof(first)),
+      second, sizeof(second));
+  CHECK(chained != 0u);
+  CHECK(chained == vitamips_ge_texture_content_hash_seed(
+      vitamips_ge_texture_content_hash(first, sizeof(first)),
+      second, sizeof(second)));
+  /* Word-path byte (inside the first 8-byte lane). */
+  first[2] ^= 1u;
+  CHECK(chained != vitamips_ge_texture_content_hash_seed(
+      vitamips_ge_texture_content_hash(first, sizeof(first)),
+      second, sizeof(second)));
+  first[2] ^= 1u;
+  /* Tail byte (past the last full 8-byte lane). */
+  first[12] ^= 1u;
+  CHECK(chained != vitamips_ge_texture_content_hash_seed(
+      vitamips_ge_texture_content_hash(first, sizeof(first)),
+      second, sizeof(second)));
+  first[12] ^= 1u;
+  /* Second chunk sensitivity. */
+  second[8] ^= 1u;
+  CHECK(chained != vitamips_ge_texture_content_hash_seed(
+      vitamips_ge_texture_content_hash(first, sizeof(first)),
+      second, sizeof(second)));
+  second[8] ^= 1u;
+  /* Empty continuation is the identity; NULL with a size is rejected. */
+  CHECK(vitamips_ge_texture_content_hash_seed(chained, second, 0u) ==
+        chained);
+  CHECK(vitamips_ge_texture_content_hash_seed(chained, NULL, 1u) == 0u);
+}
+
 /* Models the generation lifecycle a real texture cache entry goes through:
  * stage once per TFLUSH generation, hit on every later draw within that
  * generation, and restage exactly once when TFLUSH bumps the generation. */
@@ -271,6 +356,8 @@ int main(void)
   test_dxt3();
   test_dxt5_and_stride();
   test_texture_cache_key();
+  test_texture_cache_generation_stale_key();
+  test_content_hash_seeded_chain();
   test_texture_cache_generation_lifecycle();
   test_pspsdk_swizzle_layout();
   test_linear_mip_layout();

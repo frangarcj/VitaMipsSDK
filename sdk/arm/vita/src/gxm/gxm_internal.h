@@ -54,6 +54,13 @@ typedef struct VitaMipsGxmTextureCacheEntry {
   VitaMipsGeTextureState state;
   SceGxmTexture texture;
   int valid;
+  /* Hash of exactly the source bytes staging consumed (every mip level the
+     CPU copied/decoded, plus CLUT bytes; CLUT only for direct textures).
+     Lets a draw whose descriptor differs from this entry only by
+     flush_sequence prove the staged content is still current with one
+     source read instead of a full re-decode -- the revalidation path for
+     titles that TFLUSH every frame (gpSP). */
+  uint64_t content_hash;
   /* Fence of the most recent scene that referenced this entry. The slice
      of ge_texture_memory it points at cannot be evicted/overwritten until
      this fence is observed complete. */
@@ -249,6 +256,9 @@ struct VitaMipsVitaGxm {
   uint32_t ge_texture_cache_hits;
   uint32_t ge_texture_cache_misses;
   uint32_t ge_texture_cache_resets;
+  /* Lookup misses that were satisfied by content-hash revalidation of a
+     generation-stale entry (no copy/decode/upload). A subset of misses. */
+  uint32_t ge_texture_cache_revalidated;
   /* Count of periodic host-tick scanout calls that found the GXM mutex
      held by an in-progress GE list and skipped the vblank instead of
      blocking (see vitamips_vita_gxm_scanout_memory()/try_lock). */

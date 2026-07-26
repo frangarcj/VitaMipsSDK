@@ -179,10 +179,13 @@ if [ -n "$EXPECTED" ] && ! grep -aE "$EXPECTED" "$LOG" >/dev/null; then
   echo "Hardware regression failed for sample $SAMPLE." >&2
   exit 3
 fi
-# TFLUSH-generation keying (commit ad33c8e): every TFLUSH forces one restage,
-# so this sample's ten TFLUSH-then-draw sequences are ten misses, zero hits.
-# The old hits=4 came from content-hash dedup across TFLUSHes, removed because
-# it read+hashed every source byte per draw. Validated on hardware 2026-07-26.
+# TFLUSH-generation keying (commit ad33c8e): every TFLUSH forces one lookup
+# miss, so this sample's ten TFLUSH-then-draw sequences are ten misses, zero
+# hits. Validated on hardware 2026-07-26. Misses whose source bytes are
+# unchanged are since satisfied by content-hash revalidation instead of a
+# full restage; that count is appended as revalidated=N after the pinned
+# fields and is deliberately not asserted here until hardware establishes
+# the sample's expected value.
 if [ "$SAMPLE" = 24-gu-texture-extended ] &&
    ! grep -aE '\[VitaMips\] GE texture cache: hits=0 misses=10 resets=0' \
       "$LOG" >/dev/null; then

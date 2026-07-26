@@ -4,19 +4,39 @@
 #include <stdint.h>
 #include <string.h>
 
-uint64_t vitamips_ge_texture_content_hash(const void *data, uint32_t size)
+uint64_t vitamips_ge_texture_content_hash_seed(uint64_t seed,
+                                               const void *data,
+                                               uint32_t size)
 {
   const uint8_t *bytes = data;
-  uint64_t hash = UINT64_C(14695981039346656037);
-  uint32_t index;
+  uint64_t hash = seed;
+  uint32_t index = 0u;
 
   if (!bytes && size != 0u)
     return 0u;
-  for (index = 0u; index < size; index++) {
+  /* One FNV-1a round per 8-byte lane instead of per byte: the revalidation
+   * gate hashes complete texture sources on the frame path, where the
+   * byte-at-a-time form costs a 64-bit multiply per byte -- milliseconds on
+   * a 512x512 source. Weaker per-byte diffusion is irrelevant here: the
+   * hash only answers "did these exact bytes change since last stage", and
+   * any changed lane still changes the value. */
+  for (; index + 8u <= size; index += 8u) {
+    uint64_t lane;
+    memcpy(&lane, bytes + index, sizeof(lane));
+    hash ^= lane;
+    hash *= UINT64_C(1099511628211);
+  }
+  for (; index < size; index++) {
     hash ^= bytes[index];
     hash *= UINT64_C(1099511628211);
   }
   return hash;
+}
+
+uint64_t vitamips_ge_texture_content_hash(const void *data, uint32_t size)
+{
+  return vitamips_ge_texture_content_hash_seed(
+      UINT64_C(14695981039346656037), data, size);
 }
 
 int vitamips_ge_texture_descriptor_matches(
@@ -37,6 +57,24 @@ int vitamips_ge_texture_descriptor_matches(
    * ARCHITECTURE_PERFORMANCE_REVIEW.md P2 "Texture cache hits still scan
    * and invalidate complete textures".) */
   return memcmp(cached, candidate, sizeof(*cached)) == 0;
+}
+
+int vitamips_ge_texture_descriptor_matches_ignoring_flush(
+    const VitaMipsGeTextureState *cached,
+    const VitaMipsGeTextureState *candidate)
+{
+  VitaMipsGeTextureState masked;
+
+  if (!cached || !candidate)
+    return 0;
+  /* Same descriptor, any TFLUSH generation: the shape of a stale cache
+   * entry that a conservative per-frame TFLUSH (gpSP) keeps invalidating.
+   * The backend uses this to find the entry whose staged content can be
+   * revalidated by hash instead of unconditionally re-decoded -- the strict
+   * generation match above stays the only zero-content-read hit proof. */
+  masked = *candidate;
+  masked.flush_sequence = cached->flush_sequence;
+  return memcmp(cached, &masked, sizeof(masked)) == 0;
 }
 
 int vitamips_ge_unswizzle_texture(const void *source, uint32_t source_stride,

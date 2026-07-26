@@ -856,6 +856,12 @@ uint32_t vitamips_vita_gxm_ge_texture_cache_misses(
   return gxm ? gxm->ge_texture_cache_misses : 0u;
 }
 
+uint32_t vitamips_vita_gxm_ge_texture_cache_revalidated(
+    const VitaMipsVitaGxm *gxm)
+{
+  return gxm ? gxm->ge_texture_cache_revalidated : 0u;
+}
+
 uint32_t vitamips_vita_gxm_ge_texture_cache_resets(
     const VitaMipsVitaGxm *gxm)
 {

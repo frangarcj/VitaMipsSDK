@@ -68,6 +68,10 @@ uint32_t vitamips_vita_gxm_ge_texture_cache_misses(
     const VitaMipsVitaGxm *gxm);
 uint32_t vitamips_vita_gxm_ge_texture_cache_resets(
     const VitaMipsVitaGxm *gxm);
+/* Misses satisfied by content-hash revalidation of a generation-stale
+   entry (no copy/decode/upload). A subset of misses. */
+uint32_t vitamips_vita_gxm_ge_texture_cache_revalidated(
+    const VitaMipsVitaGxm *gxm);
 /* Count of scenes whose raster.depth_address (ZBP/ZBW) differed from the
    previous scene's. Observation only: the backend still renders every PSP
    render target into one private depth/stencil surface, so this measures
