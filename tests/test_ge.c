@@ -20,6 +20,7 @@ typedef struct DrawCapture {
   VitaMipsGeRasterState raster;
   VitaMipsGeRasterState raster_history[8];
   VitaMipsGeTextureState texture_history[8];
+  VitaMipsGeLightingState lighting_history[8];
 } DrawCapture;
 
 static int capture_begin(void *context)
@@ -44,6 +45,7 @@ static int capture_draw(void *context, const VitaMipsGeState *state,
     return -1;
   capture->raster_history[capture->calls] = state->raster;
   capture->texture_history[capture->calls] = state->texture;
+  capture->lighting_history[capture->calls] = state->lighting;
   capture->calls++;
   capture->primitive = *primitive;
   capture->raster = state->raster;
@@ -304,6 +306,17 @@ int main(void)
     0x1e000000u, 0x17000000u, 0x04030003u,
     0x0f000000u, 0x0c000000u
   };
+  static const uint32_t lighting_list[] = {
+    0x17000001u, 0x18000001u,
+    0x53000003u,
+    0x54010203u, 0x55040506u, 0x56070809u, 0x570a0b0cu,
+    0x5800007fu,
+    0x5c101820u, 0x5d0000e0u, 0x5e000000u,
+    0x5f000000u,
+    0x633f8000u, 0x64000000u, 0x65bf8000u,
+    0x8f112233u, 0x90445566u, 0x91778899u,
+    0x120001e0u, 0x04040004u, 0x0f000000u, 0x0c000000u
+  };
   static const uint32_t matrix_list[] = {
     0x3a000000u,
     0x3b3f8000u, 0x3b000000u, 0x3b000000u,
@@ -476,6 +489,33 @@ int main(void)
         capture.raster_history[0].lighting_enabled &&
         !capture.raster_history[1].texture_enabled &&
         !capture.raster_history[1].lighting_enabled);
+
+  memset(&capture, 0, sizeof(capture));
+  vitamips_ge_state_init(&state);
+  CHECK(vitamips_ge_decode(
+            &state, lighting_list,
+            (uint32_t)(sizeof(lighting_list) / sizeof(lighting_list[0])),
+            capture_draw, &capture) == VITAMIPS_GE_DECODE_OK);
+  CHECK(capture.calls == 1u &&
+        capture.raster_history[0].lighting_enabled);
+  CHECK(capture.lighting_history[0].color_material == 3u &&
+        capture.lighting_history[0].material_emissive == 0x010203u &&
+        capture.lighting_history[0].material_ambient == 0x040506u &&
+        capture.lighting_history[0].material_diffuse == 0x070809u &&
+        capture.lighting_history[0].material_specular == 0x0a0b0cu &&
+        capture.lighting_history[0].material_alpha == 0x7fu &&
+        capture.lighting_history[0].ambient_color == 0x101820u &&
+        capture.lighting_history[0].ambient_alpha == 0xe0u &&
+        capture.lighting_history[0].mode == 0u);
+  CHECK(capture.lighting_history[0].light[0].enabled &&
+        capture.lighting_history[0].light[0].type == 0u &&
+        capture.lighting_history[0].light[0].kind == 0u &&
+        capture.lighting_history[0].light[0].position[0] == 1.0f &&
+        capture.lighting_history[0].light[0].position[1] == 0.0f &&
+        capture.lighting_history[0].light[0].position[2] == -1.0f &&
+        capture.lighting_history[0].light[0].ambient_color == 0x112233u &&
+        capture.lighting_history[0].light[0].diffuse_color == 0x445566u &&
+        capture.lighting_history[0].light[0].specular_color == 0x778899u);
 
   memset(&capture, 0, sizeof(capture));
   vitamips_ge_state_init(&state);

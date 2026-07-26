@@ -13,9 +13,9 @@ static void test_default_viewport(void)
 {
   VitaMipsGeState state;
   VitaMipsGeVertex input[3] = {
-    {0xff010203u, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
-    {0xff040506u, 1.0f, -1.0f, 1.0f, 1.0f, 0.0f},
-    {0xff070809u, -1.0f, 1.0f, -1.0f, 0.0f, 1.0f}
+    {0xff010203u, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f},
+    {0xff040506u, 1.0f, -1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f},
+    {0xff070809u, -1.0f, 1.0f, -1.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f}
   };
   VitaMipsGeVertex output[3];
 
@@ -38,7 +38,7 @@ static void test_affine_and_perspective_divide(void)
 {
   VitaMipsGeState state;
   VitaMipsGeVertex input = {
-    0xffffffffu, 0.0f, 0.0f, 2.0f, 0.0f, 0.0f
+    0xffffffffu, 0.0f, 0.0f, 2.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f
   };
   VitaMipsGeVertex output;
 
@@ -57,7 +57,7 @@ static void test_zero_w_rejected(void)
 {
   VitaMipsGeState state;
   VitaMipsGeVertex input = {
-    0xffffffffu, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f
+    0xffffffffu, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f
   };
   VitaMipsGeVertex output;
 
@@ -72,7 +72,7 @@ static void test_negative_w_rejected(void)
 {
   VitaMipsGeState state;
   VitaMipsGeVertex input = {
-    0xffffffffu, 0.0f, 0.0f, -2.0f, 0.0f, 0.0f
+    0xffffffffu, 0.0f, 0.0f, -2.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f
   };
   VitaMipsGeVertex output;
 

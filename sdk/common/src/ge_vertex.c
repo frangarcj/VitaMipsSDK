@@ -128,6 +128,7 @@ int vitamips_ge_vertex_decode(const VitaMipsGeVertexLayout *layout,
                               VitaMipsGeVertex *vertex)
 {
   const uint8_t *bytes = source;
+  const uint8_t *normal;
   const uint8_t *position;
   const uint8_t *texture;
   uint32_t format;
@@ -137,9 +138,13 @@ int vitamips_ge_vertex_decode(const VitaMipsGeVertexLayout *layout,
     return -1;
   format = layout->vertex_type & VITAMIPS_GE_VTYPE_VERTEX_MASK;
   position = bytes + layout->position_offset;
+  normal = bytes + layout->normal_offset;
   texture = bytes + layout->texture_offset;
   vertex->u = 0.0f;
   vertex->v = 0.0f;
+  vertex->nx = 0.0f;
+  vertex->ny = 0.0f;
+  vertex->nz = 1.0f;
   if (layout->texture_size != 0u) {
     for (component = 0; component < 2u; component++) {
       float value;
@@ -160,6 +165,23 @@ int vitamips_ge_vertex_decode(const VitaMipsGeVertexLayout *layout,
   vertex->color = layout->color_size == 0u ? 0xffffffffu : decode_color(
       layout->vertex_type & VITAMIPS_GE_VTYPE_COLOR_MASK,
       bytes + layout->color_offset);
+  if (layout->normal_size != 0u) {
+    for (component = 0; component < 3u; component++) {
+      float value;
+      if (layout->normal_size == 1u) {
+        int8_t packed;
+        memcpy(&packed, normal + component, sizeof(packed));
+        value = decode_s8(packed, 0);
+      } else if (layout->normal_size == 2u) {
+        int16_t packed;
+        memcpy(&packed, normal + component * 2u, sizeof(packed));
+        value = decode_s16(packed, 0);
+      } else {
+        memcpy(&value, normal + component * 4u, sizeof(value));
+      }
+      (&vertex->nx)[component] = value;
+    }
+  }
   for (component = 0; component < 3u; component++) {
     float value;
     if (format == VITAMIPS_GE_VTYPE_VERTEX_S8) {

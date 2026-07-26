@@ -95,7 +95,8 @@ int main(void)
         layout.stride == 20u);
   CHECK(vitamips_ge_vertex_decode(&layout, composite, &vertex) == 0);
   CHECK(vertex.color == color && vertex.x == -1.0f && vertex.y == 0.0f &&
-        vertex.z == 1.0f && vertex.u == 64.0f && vertex.v == 128.0f);
+        vertex.z == 1.0f && vertex.u == 64.0f && vertex.v == 128.0f &&
+        vertex.nx == 1.0f && vertex.ny == 0.0f && vertex.nz == -1.0f);
   CHECK(vitamips_ge_vertex_layout(
             VITAMIPS_GE_VTYPE_COLOR_8888 |
             VITAMIPS_GE_VTYPE_VERTEX_F32 | (1u << 9), &layout) < 0);

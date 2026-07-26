@@ -64,6 +64,10 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_REGION1 = 0x15,
   VITAMIPS_GE_CMD_REGION2 = 0x16,
   VITAMIPS_GE_CMD_LIGHTING_ENABLE = 0x17,
+  VITAMIPS_GE_CMD_LIGHT0_ENABLE = 0x18,
+  VITAMIPS_GE_CMD_LIGHT1_ENABLE = 0x19,
+  VITAMIPS_GE_CMD_LIGHT2_ENABLE = 0x1A,
+  VITAMIPS_GE_CMD_LIGHT3_ENABLE = 0x1B,
   VITAMIPS_GE_CMD_CULL_ENABLE = 0x1D,
   VITAMIPS_GE_CMD_TEXTURE_ENABLE = 0x1E,
   VITAMIPS_GE_CMD_FOG_ENABLE = 0x1F,
@@ -91,6 +95,43 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_TEXTURE_V_OFFSET = 0x4B,
   VITAMIPS_GE_CMD_OFFSET_X = 0x4C,
   VITAMIPS_GE_CMD_OFFSET_Y = 0x4D,
+  VITAMIPS_GE_CMD_COLOR_MATERIAL = 0x53,
+  VITAMIPS_GE_CMD_MATERIAL_EMISSIVE = 0x54,
+  VITAMIPS_GE_CMD_MATERIAL_AMBIENT = 0x55,
+  VITAMIPS_GE_CMD_MATERIAL_DIFFUSE = 0x56,
+  VITAMIPS_GE_CMD_MATERIAL_SPECULAR = 0x57,
+  VITAMIPS_GE_CMD_MATERIAL_ALPHA = 0x58,
+  VITAMIPS_GE_CMD_AMBIENT_COLOR = 0x5C,
+  VITAMIPS_GE_CMD_AMBIENT_ALPHA = 0x5D,
+  VITAMIPS_GE_CMD_LIGHT_MODE = 0x5E,
+  VITAMIPS_GE_CMD_LIGHT0_TYPE = 0x5F,
+  VITAMIPS_GE_CMD_LIGHT1_TYPE = 0x60,
+  VITAMIPS_GE_CMD_LIGHT2_TYPE = 0x61,
+  VITAMIPS_GE_CMD_LIGHT3_TYPE = 0x62,
+  VITAMIPS_GE_CMD_LIGHT0_X = 0x63,
+  VITAMIPS_GE_CMD_LIGHT0_Y = 0x64,
+  VITAMIPS_GE_CMD_LIGHT0_Z = 0x65,
+  VITAMIPS_GE_CMD_LIGHT1_X = 0x66,
+  VITAMIPS_GE_CMD_LIGHT1_Y = 0x67,
+  VITAMIPS_GE_CMD_LIGHT1_Z = 0x68,
+  VITAMIPS_GE_CMD_LIGHT2_X = 0x69,
+  VITAMIPS_GE_CMD_LIGHT2_Y = 0x6A,
+  VITAMIPS_GE_CMD_LIGHT2_Z = 0x6B,
+  VITAMIPS_GE_CMD_LIGHT3_X = 0x6C,
+  VITAMIPS_GE_CMD_LIGHT3_Y = 0x6D,
+  VITAMIPS_GE_CMD_LIGHT3_Z = 0x6E,
+  VITAMIPS_GE_CMD_LIGHT0_AMBIENT = 0x8F,
+  VITAMIPS_GE_CMD_LIGHT0_DIFFUSE = 0x90,
+  VITAMIPS_GE_CMD_LIGHT0_SPECULAR = 0x91,
+  VITAMIPS_GE_CMD_LIGHT1_AMBIENT = 0x92,
+  VITAMIPS_GE_CMD_LIGHT1_DIFFUSE = 0x93,
+  VITAMIPS_GE_CMD_LIGHT1_SPECULAR = 0x94,
+  VITAMIPS_GE_CMD_LIGHT2_AMBIENT = 0x95,
+  VITAMIPS_GE_CMD_LIGHT2_DIFFUSE = 0x96,
+  VITAMIPS_GE_CMD_LIGHT2_SPECULAR = 0x97,
+  VITAMIPS_GE_CMD_LIGHT3_AMBIENT = 0x98,
+  VITAMIPS_GE_CMD_LIGHT3_DIFFUSE = 0x99,
+  VITAMIPS_GE_CMD_LIGHT3_SPECULAR = 0x9A,
   VITAMIPS_GE_CMD_TEXTURE_ADDRESS_0 = 0xA0,
   VITAMIPS_GE_CMD_TEXTURE_BUFFER_WIDTH_0 = 0xA8,
   VITAMIPS_GE_CMD_CLUT_ADDRESS = 0xB0,
@@ -277,6 +318,30 @@ typedef struct VitaMipsGeTextureState {
   float level_slope;
 } VitaMipsGeTextureState;
 
+typedef struct VitaMipsGeLightState {
+  float position[3];
+  uint32_t ambient_color;
+  uint32_t diffuse_color;
+  uint32_t specular_color;
+  uint8_t enabled;
+  uint8_t type;
+  uint8_t kind;
+  uint8_t reserved;
+} VitaMipsGeLightState;
+
+typedef struct VitaMipsGeLightingState {
+  uint32_t material_emissive;
+  uint32_t material_ambient;
+  uint32_t material_diffuse;
+  uint32_t material_specular;
+  uint32_t ambient_color;
+  VitaMipsGeLightState light[4];
+  uint8_t material_alpha;
+  uint8_t ambient_alpha;
+  uint8_t color_material;
+  uint8_t mode;
+} VitaMipsGeLightingState;
+
 typedef struct VitaMipsGeState {
   uint32_t command[256];
   /* PSP GE affine matrices contain four float3 columns; projection is 4x4. */
@@ -298,6 +363,7 @@ typedef struct VitaMipsGeState {
   uint32_t stall_pc;
   VitaMipsGeRasterState raster;
   VitaMipsGeTextureState texture;
+  VitaMipsGeLightingState lighting;
   /* Execution-local flow state: two hardware return-address/origin pairs
      (RADR1/OADR1, RADR2/OADR2) and the SIGNAL events raised by this list. */
   uint32_t call_return[VITAMIPS_GE_CALL_STACK_DEPTH];
@@ -334,6 +400,9 @@ typedef struct VitaMipsGeVertex {
   float z;
   float u;
   float v;
+  float nx;
+  float ny;
+  float nz;
 } VitaMipsGeVertex;
 
 typedef struct VitaMipsGeVertexClear2D {
@@ -449,7 +518,7 @@ uint32_t vitamips_ge_span_count(void);
 
 _Static_assert(sizeof(VitaMipsGeVertexBasic2D) == 16,
                "basic GE vertex layout");
-_Static_assert(sizeof(VitaMipsGeVertex) == 24,
+_Static_assert(sizeof(VitaMipsGeVertex) == 36,
                "canonical GE vertex layout");
 _Static_assert(sizeof(VitaMipsGeVertexClear2D) == 12,
                "PSPSDK GU clear vertex layout");

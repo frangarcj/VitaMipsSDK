@@ -8,7 +8,8 @@ static VitaMipsGeVertex vertex(uint32_t value)
 {
   return (VitaMipsGeVertex){
       0xff000000u | value, (float)value, (float)(value + 10u),
-      (float)(value + 20u), (float)(value + 30u), (float)(value + 40u)};
+      (float)(value + 20u), (float)(value + 30u), (float)(value + 40u),
+      0.0f, 0.0f, 1.0f};
 }
 
 static void expect_vertex(const VitaMipsGeVertex *actual,
@@ -80,8 +81,8 @@ static void test_line_strip(void)
 static void test_sprite_uses_second_vertex_attributes(void)
 {
   VitaMipsGeVertex input[3] = {
-    {0x01020304u, 10.0f, 20.0f, 30.0f, 2.0f, 3.0f},
-    {0xaabbccddu, 40.0f, 60.0f, 70.0f, 6.0f, 7.0f},
+    {0x01020304u, 10.0f, 20.0f, 30.0f, 2.0f, 3.0f, 0.0f, 0.0f, 1.0f},
+    {0xaabbccddu, 40.0f, 60.0f, 70.0f, 6.0f, 7.0f, 0.0f, 0.0f, 1.0f},
     vertex(99u)
   };
   VitaMipsGeVertex output[6];

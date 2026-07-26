@@ -66,6 +66,29 @@ static void matrix_data(VitaMipsGeState *state, uint32_t mode,
   }
 }
 
+static void light_type(VitaMipsGeState *state, uint32_t index,
+                       uint32_t argument)
+{
+  state->lighting.light[index].type = (uint8_t)((argument >> 8) & 3u);
+  state->lighting.light[index].kind = (uint8_t)(argument & 1u);
+}
+
+static void light_position(VitaMipsGeState *state, uint32_t index,
+                           uint32_t component, uint32_t argument)
+{
+  state->lighting.light[index].position[component] = decode_float24(argument);
+}
+
+static void light_color(VitaMipsGeState *state, uint32_t index,
+                        uint32_t component, uint32_t argument)
+{
+  uint32_t *color = component == 0u ?
+      &state->lighting.light[index].ambient_color :
+      component == 1u ? &state->lighting.light[index].diffuse_color :
+                        &state->lighting.light[index].specular_color;
+  *color = argument;
+}
+
 void vitamips_ge_state_init(VitaMipsGeState *state)
 {
   if (state) {
@@ -89,6 +112,14 @@ void vitamips_ge_state_init(VitaMipsGeState *state)
     state->raster.depth_write_enabled = 1u;
     state->texture.scale_u = 1.0f;
     state->texture.scale_v = 1.0f;
+    state->lighting.material_ambient = 0x00ffffffu;
+    state->lighting.material_diffuse = 0x00ffffffu;
+    state->lighting.material_alpha = 0xffu;
+    state->lighting.ambient_alpha = 0xffu;
+    state->lighting.light[0].diffuse_color = 0x00ffffffu;
+    state->lighting.light[1].diffuse_color = 0x00ffffffu;
+    state->lighting.light[2].diffuse_color = 0x00ffffffu;
+    state->lighting.light[3].diffuse_color = 0x00ffffffu;
   }
 }
 
@@ -388,6 +419,117 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
     case VITAMIPS_GE_CMD_OFFSET_Y:
       state->raster.offset_y = (uint16_t)argument;
       break;
+    case VITAMIPS_GE_CMD_COLOR_MATERIAL:
+      state->lighting.color_material = (uint8_t)(argument & 7u);
+      break;
+    case VITAMIPS_GE_CMD_MATERIAL_EMISSIVE:
+      state->lighting.material_emissive = argument;
+      break;
+    case VITAMIPS_GE_CMD_MATERIAL_AMBIENT:
+      state->lighting.material_ambient = argument;
+      break;
+    case VITAMIPS_GE_CMD_MATERIAL_DIFFUSE:
+      state->lighting.material_diffuse = argument;
+      break;
+    case VITAMIPS_GE_CMD_MATERIAL_SPECULAR:
+      state->lighting.material_specular = argument;
+      break;
+    case VITAMIPS_GE_CMD_MATERIAL_ALPHA:
+      state->lighting.material_alpha = (uint8_t)argument;
+      break;
+    case VITAMIPS_GE_CMD_AMBIENT_COLOR:
+      state->lighting.ambient_color = argument;
+      break;
+    case VITAMIPS_GE_CMD_AMBIENT_ALPHA:
+      state->lighting.ambient_alpha = (uint8_t)argument;
+      break;
+    case VITAMIPS_GE_CMD_LIGHT_MODE:
+      state->lighting.mode = (uint8_t)(argument & 1u);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT0_TYPE:
+      light_type(state, 0u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT1_TYPE:
+      light_type(state, 1u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT2_TYPE:
+      light_type(state, 2u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT3_TYPE:
+      light_type(state, 3u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT0_X:
+      light_position(state, 0u, 0u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT0_Y:
+      light_position(state, 0u, 1u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT0_Z:
+      light_position(state, 0u, 2u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT1_X:
+      light_position(state, 1u, 0u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT1_Y:
+      light_position(state, 1u, 1u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT1_Z:
+      light_position(state, 1u, 2u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT2_X:
+      light_position(state, 2u, 0u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT2_Y:
+      light_position(state, 2u, 1u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT2_Z:
+      light_position(state, 2u, 2u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT3_X:
+      light_position(state, 3u, 0u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT3_Y:
+      light_position(state, 3u, 1u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT3_Z:
+      light_position(state, 3u, 2u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT0_AMBIENT:
+      light_color(state, 0u, 0u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT0_DIFFUSE:
+      light_color(state, 0u, 1u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT0_SPECULAR:
+      light_color(state, 0u, 2u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT1_AMBIENT:
+      light_color(state, 1u, 0u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT1_DIFFUSE:
+      light_color(state, 1u, 1u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT1_SPECULAR:
+      light_color(state, 1u, 2u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT2_AMBIENT:
+      light_color(state, 2u, 0u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT2_DIFFUSE:
+      light_color(state, 2u, 1u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT2_SPECULAR:
+      light_color(state, 2u, 2u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT3_AMBIENT:
+      light_color(state, 3u, 0u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT3_DIFFUSE:
+      light_color(state, 3u, 1u, argument);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT3_SPECULAR:
+      light_color(state, 3u, 2u, argument);
+      break;
     case VITAMIPS_GE_CMD_CULL_ENABLE:
       state->raster.cull_enabled = (uint8_t)(argument & 1u);
       break;
@@ -405,6 +547,18 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
       break;
     case VITAMIPS_GE_CMD_LIGHTING_ENABLE:
       state->raster.lighting_enabled = (uint8_t)(argument & 1u);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT0_ENABLE:
+      state->lighting.light[0].enabled = (uint8_t)(argument & 1u);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT1_ENABLE:
+      state->lighting.light[1].enabled = (uint8_t)(argument & 1u);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT2_ENABLE:
+      state->lighting.light[2].enabled = (uint8_t)(argument & 1u);
+      break;
+    case VITAMIPS_GE_CMD_LIGHT3_ENABLE:
+      state->lighting.light[3].enabled = (uint8_t)(argument & 1u);
       break;
     case VITAMIPS_GE_CMD_FOG_ENABLE:
       state->raster.fog_enabled = (uint8_t)(argument & 1u);
