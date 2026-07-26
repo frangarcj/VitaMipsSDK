@@ -216,18 +216,10 @@ static int vitamips_suspend_thread(SceSize args, void *argp)
                     "signal=%d\n", status, ack_result);
       continue;
     }
-    /* Order matters, hardware-derived (gpSP under load, 2026-07-26):
-       1. suspending gates the host loop's clock/vblank/input publication,
-          stalling the MIPS producer within a frame;
-       2. the lifecycle edge is committed while the quiesce can still
-          assume a stalling-not-frozen world;
-       3. the quiesce drains the display queue behind a BOUNDED mutex wait;
-       4. prepared is signalled UNCONDITIONALLY. The kernel's patience is
-          finite and a missed ACK means it kills the process instead of
-          freezing it -- that is the observed failure this ordering fixes.
-          Sony ACKs after a mere framebuffer copy; nothing on this path is
-          allowed to stand between a status-2 prepare and the ACK. */
-    platform->suspending = 1;
+    /* The MIPS power worker closes the Kermit producer gate and drains
+       published requests, matching kermit_power's PowerLock boundary.  Do
+       not stop ARM clock/vblank publication here: a busy guest may need its
+       next scheduling point to release an asynchronous request. */
     if (begin_suspend(platform) < 0)
       sceClibPrintf("[VitaMips] suspend lifecycle begin failed\n");
     if (platform->suspend_quiesce)
@@ -313,7 +305,6 @@ int vitamips_vita_platform_poll_power(VitaMipsVitaPlatform *platform)
   }
   sceClibPrintf("[VitaMips] resume: epoch=%u compat_result=%d\n",
                 (unsigned)lifecycle->epoch, compat_result);
-  platform->suspending = 0;
   return 1;
 }
 

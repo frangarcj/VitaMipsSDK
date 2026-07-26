@@ -9,7 +9,8 @@ OBJS := $(BUILD_DIR)/runtime.o $(BUILD_DIR)/kermit_slots.o $(BUILD_DIR)/interrup
         $(BUILD_DIR)/power.o $(BUILD_DIR)/power_context.o \
         $(BUILD_DIR)/crt0.o $(BUILD_DIR)/libcglue.o $(BUILD_DIR)/time.o \
         $(BUILD_DIR)/timer.o $(BUILD_DIR)/mmu.o $(BUILD_DIR)/cdram.o \
-        $(BUILD_DIR)/module.o \
+        $(BUILD_DIR)/module.o $(BUILD_DIR)/pspcompat_threadman.o \
+        $(BUILD_DIR)/thread_context.o \
         $(BUILD_DIR)/msfs.o $(BUILD_DIR)/posix_dirent.o \
         $(BUILD_DIR)/service.o $(BUILD_DIR)/common_power_protocol.o \
         $(BUILD_DIR)/lifecycle.o \
@@ -18,8 +19,6 @@ OBJS += $(BUILD_DIR)/audio.o
 PSPCOMPAT_OBJS := $(BUILD_DIR)/pspcompat_debug.o \
                   $(BUILD_DIR)/pspdebug_font.o \
                   $(BUILD_DIR)/pspcompat_lifecycle.o \
-                  $(BUILD_DIR)/pspcompat_threadman.o \
-                  $(BUILD_DIR)/thread_context.o \
                   $(BUILD_DIR)/pspcompat_intr.o \
                   $(BUILD_DIR)/pspcompat_utils.o \
                   $(BUILD_DIR)/pspcompat_ge.o \

@@ -152,3 +152,18 @@ void vitamips_cdram_user_region_release_all(void)
   __asm__ volatile ("sync" ::: "memory");
   resume_interrupts(state);
 }
+
+void vitamips_cdram_user_regions_resume(void)
+{
+  uint32_t block;
+  uint32_t state = suspend_interrupts();
+
+  /* The reference table survives the cold transition, while the hardware
+     protection words do not.  Touch only live blocks: inactive blocks must
+     retain the protection selected by the resumed firmware. */
+  for (block = 0; block < 32u; block++)
+    if (g_block_references[block] != 0u)
+      write_protection(block, VITAMIPS_MEMORY_PROTECTION_USER);
+  __asm__ volatile ("sync" ::: "memory");
+  resume_interrupts(state);
+}

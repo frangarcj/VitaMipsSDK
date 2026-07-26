@@ -36,7 +36,7 @@ static void host_default_log_sink(void *context, const char *data, size_t size)
 
 static void host_suspend_quiesce(void *context)
 {
-  /* drain_presents now takes the GXM mutex (blocking) before draining, so
+  /* drain_presents takes the GXM mutex with a bounded wait before draining, so
      this cannot race a GE list still mid-decode/mid-emission on the
      transport thread -- unlike the periodic scanout tick, suspend must
      actually wait for exclusive ownership rather than skip. */
@@ -537,15 +537,6 @@ int vitamips_host_tick(VitaMipsHost *host)
     return 0;
   }
   vblank = (uint32_t)sceDisplayGetVcount();
-  /* While the suspend-ack worker is acknowledging a real suspend, stop
-     feeding the MIPS: no clock/vblank publication means gpSP-class
-     payloads stall on their vblank wait within a frame, GE lists stop
-     arriving, and the quiesce's bounded GXM mutex wait succeeds. Resume
-     (poll_power above) clears the flag and publication picks back up. */
-  if (host->platform.suspending) {
-    sceKernelDelayThread(1000);
-    return 1;
-  }
   if (host->now >= host->next_clock) {
     vitamips_vita_platform_publish_clock(&host->platform);
     /* kermit_display exposes scanline phase, so the MIPS monotonic clock

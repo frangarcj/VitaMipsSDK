@@ -71,6 +71,12 @@ int vitamips_cdram_user_region_acquire(uint32_t physical_address,
 int vitamips_cdram_user_region_release(VitaMipsCdramUserRegion *region);
 void vitamips_cdram_user_region_release_all(void);
 
+/* A Compat cold resume resets the BC000000 memory-protection registers but
+   preserves the runtime's CDRAM bookkeeping in RAM. Reapply USER protection
+   to every block which still has a live acquisition before returning to
+   application code. */
+void vitamips_cdram_user_regions_resume(void);
+
 #ifdef __cplusplus
 }
 #endif

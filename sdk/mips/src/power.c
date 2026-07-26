@@ -1,5 +1,9 @@
 #include <stdint.h>
 
+#include <pspthreadman.h>
+
+#include <vitamips/mips/cdram.h>
+#include <vitamips/mips/module.h>
 #include <vitamips/mips/kermit_hw.h>
 #include <vitamips/mips/runtime.h>
 #include <vitamips/power_protocol.h>
@@ -33,6 +37,8 @@ static uint32_t g_bfc_snapshot[VITAMIPS_BFC_SNAPSHOT_SIZE / sizeof(uint32_t)]
     __attribute__((aligned(64)));
 static VitaMipsIntcState g_intc_state;
 static volatile uint32_t g_power_pending;
+static volatile int g_power_worker_running;
+static SceUID g_power_thread = -1;
 
 static void snapshot_bfc(void);
 
@@ -174,11 +180,27 @@ static void power_interrupt(void)
      this handler returns; the normal-context service below therefore also
      snapshots the already-consumed interrupt state, like Sony's worker. */
   g_power_pending = 1;
+  /* kermit_power's VIRQ handler sets bit 0x20 on ScePowerMain's event flag.
+     Our ThreadMan sleep/wakeup pair is the same handoff: the full context
+     save still runs after the exception handler has returned. */
+  if (g_power_thread >= 0)
+    sceKernelWakeupThread(g_power_thread);
+}
+
+int vitamips_mips_power_is_pending(void)
+{
+  return g_power_pending != 0;
 }
 
 void vitamips_mips_power_service(void)
 {
   if (!g_power_pending)
+    return;
+  /* Sony's ScePowerMain waits for Kernel PowerLock users before dispatching
+     suspend handlers.  sceKermitRequest is one such user.  Close the gate
+     in request_begin (g_power_pending is already set) and finish every
+     published request while the ARM route workers are still runnable. */
+  if (vitamips_kermit_quiesce_for_suspend() != VITAMIPS_MIPS_OK)
     return;
   g_power_pending = 0;
 
@@ -202,6 +224,12 @@ void vitamips_mips_power_service(void)
        normal worker, via system event 0x10000.  Doing this on the cold stack
        is early enough to be overwritten by the remaining resume sequence
        and leaves the next VIRQ edge disarmed. */
+    /* Compat's cold boot resets BC000000..0c.  The CDRAM region registry is
+       ordinary preserved RAM, so without replaying it gpSP resumes with its
+       0x08300000-0x084fffff VRAM window closed and the first store to
+       0x08400000 raises DBE.  Restore visibility before any guest thread can
+       run again. */
+    vitamips_cdram_user_regions_resume();
     resume_interrupt_controller();
     restore_kermit_registers();
     return;
@@ -218,9 +246,67 @@ void vitamips_mips_power_service(void)
   for (;;) { }
 }
 
+static int power_worker(SceSize args, void *argp)
+{
+  (void)args;
+  (void)argp;
+  while (g_power_worker_running) {
+    if (!g_power_pending) {
+      sceKernelSleepThread();
+      continue;
+    }
+    vitamips_mips_power_service();
+    /* A transport timeout leaves the suspend latched.  Yield through a
+       real wait so lower-priority owners can make progress before retrying. */
+    if (g_power_pending)
+      sceKernelDelayThread(1000);
+  }
+  return 0;
+}
+
+static int power_worker_start(void *context)
+{
+  int result;
+  (void)context;
+  g_power_worker_running = 1;
+  /* Recovered directly from kermit_power.elf FUN_00000b34. */
+  g_power_thread = sceKernelCreateThread("VitaMipsPowerMain", power_worker,
+                                         4, 0x800, 0, 0);
+  if (g_power_thread < 0) {
+    g_power_worker_running = 0;
+    return g_power_thread;
+  }
+  result = sceKernelStartThread(g_power_thread, 0, 0);
+  if (result < 0) {
+    sceKernelDeleteThread(g_power_thread);
+    g_power_thread = -1;
+    g_power_worker_running = 0;
+  }
+  return result;
+}
+
+static void power_worker_stop(void *context)
+{
+  (void)context;
+  if (g_power_thread < 0)
+    return;
+  g_power_worker_running = 0;
+  sceKernelWakeupThread(g_power_thread);
+  sceKernelWaitThreadEnd(g_power_thread, 0);
+  sceKernelDeleteThread(g_power_thread);
+  g_power_thread = -1;
+}
+
+/* ThreadMan initializes at priority 10; start immediately after it and stop
+   immediately before it during the reverse-order CRT unwind. */
+VITAMIPS_DEFINE_MODULE(g_power_module, "power", 11,
+                       power_worker_start, power_worker_stop, 0);
+
 int vitamips_mips_power_bootstrap_init(void)
 {
   g_power_pending = 0;
+  g_power_worker_running = 0;
+  g_power_thread = -1;
   return vitamips_register_virtual_interrupt(VITAMIPS_POWER_VIRQ,
                                              power_interrupt);
 }

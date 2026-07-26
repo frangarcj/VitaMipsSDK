@@ -39,13 +39,6 @@ typedef struct VitaMipsVitaPlatform {
   void (*suspend_quiesce)(void *context);
   void *suspend_quiesce_context;
   volatile int suspend_stop_requested;
-  /* Set by the suspend-ack worker the moment a real suspend (status 2) is
-     being acknowledged; cleared by poll_power once the resume commits. The
-     host loop reads it to stop publishing clock/vblank/input, which stalls
-     the MIPS producer within a frame so the GXM drain in the quiesce can
-     take the mutex quickly -- see the bounded wait in
-     vitamips_vita_gxm_drain_presents(). */
-  volatile int suspending;
 } VitaMipsVitaPlatform;
 
 int vitamips_vita_platform_start(VitaMipsVitaPlatform *platform,

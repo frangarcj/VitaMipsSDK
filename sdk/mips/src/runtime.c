@@ -378,6 +378,51 @@ static VitaMipsKermitSlots g_kermit_slots;
 /* Async split state: the completion snapshot captured when the request was
    raised, consumed by the matching finish. */
 static uint32_t g_pending_completion[VITAMIPS_NUM_CHANNELS];
+/* A suspend drain may observe a response on behalf of its owning thread.
+   Keep that completion consumable: the owner's later finish() must succeed
+   without touching the channel slot a second time. */
+static uint8_t g_suspend_completed[VITAMIPS_NUM_CHANNELS];
+
+static int finish_owned_request(uint32_t channel, int defer_to_owner)
+{
+  uint32_t request_bit = vitamips_kermit_request_bit(channel);
+  uint32_t spin;
+
+  g_trace->phase = VITAMIPS_KERMIT_TRACE_WAIT_RESPONSE;
+  for (spin = 0;
+       g_shared->dbg_response_seen[channel] == g_pending_completion[channel];
+       spin++) {
+    if (spin > g_timeout_spins) {
+      /* A normal caller abandons a timed-out request so the channel can be
+         reused.  Suspend is different: dropping the ownership would make a
+         later retry observe a false idle state and freeze with an ARM
+         handler still in flight.  Preserve the request and response target;
+         the power worker will retry while Compat is still runnable. */
+      if (defer_to_owner) {
+        g_trace->timeouts++;
+        g_trace->phase = VITAMIPS_KERMIT_TRACE_TIMEOUT;
+        return VITAMIPS_MIPS_ERR_TIMEOUT;
+      }
+      REG32(0xBC300050) &= ~request_bit;
+      g_response_armed[channel] = 0u;
+      g_response_target[channel] = 0;
+      g_trace->timeouts++;
+      g_trace->phase = VITAMIPS_KERMIT_TRACE_TIMEOUT;
+      vitamips_kermit_slots_mark_idle(&g_kermit_slots, channel);
+      return VITAMIPS_MIPS_ERR_TIMEOUT;
+    }
+    __asm__ volatile ("nop");
+  }
+  __asm__ volatile ("sync" ::: "memory");
+  g_response_target[channel] = 0;
+  REG32(0xBC300050) &= ~request_bit;
+  g_trace->responses++;
+  g_trace->phase = VITAMIPS_KERMIT_TRACE_COMPLETE;
+  vitamips_kermit_slots_mark_idle(&g_kermit_slots, channel);
+  if (defer_to_owner)
+    g_suspend_completed[channel] = 1u;
+  return VITAMIPS_MIPS_OK;
+}
 
 int vitamips_kermit_request_begin(uint32_t mode, uint32_t command,
                                   uint32_t channel,
@@ -393,6 +438,12 @@ int vitamips_kermit_request_begin(uint32_t mode, uint32_t command,
   if (mode >= VITAMIPS_NUM_MODES || channel >= VITAMIPS_NUM_CHANNELS ||
       request == 0 || response == 0)
     return VITAMIPS_MIPS_ERR_ARGUMENT;
+  /* sceKermitRequest holds sceKernelPowerLock in Sony's driver.  Once the
+     power VIRQ is pending, kermit_power prevents another request from
+     extending the drain forever.  Reject before touching the stable slot;
+     callers may retry normally after the cold resume. */
+  if (vitamips_mips_power_is_pending() || g_suspend_completed[channel])
+    return VITAMIPS_MIPS_ERR_BUSY;
 
   /* Fill in the wire fields on the caller's private staging request before
      it is copied: the copy that lands in the shared slot must already be
@@ -453,36 +504,36 @@ int vitamips_kermit_request_poll(uint32_t channel)
 
 int vitamips_kermit_request_finish(uint32_t channel)
 {
-  uint32_t request_bit;
-  uint32_t spin;
-
   if (channel >= VITAMIPS_NUM_CHANNELS)
     return VITAMIPS_MIPS_ERR_ARGUMENT;
-  if (!vitamips_kermit_slots_is_owned(&g_kermit_slots, channel))
-    return VITAMIPS_MIPS_ERR_ARGUMENT;
-  request_bit = vitamips_kermit_request_bit(channel);
-  g_trace->phase = VITAMIPS_KERMIT_TRACE_WAIT_RESPONSE;
-  for (spin = 0;
-       g_shared->dbg_response_seen[channel] == g_pending_completion[channel];
-       spin++) {
-    if (spin > g_timeout_spins) {
-      REG32(0xBC300050) &= ~request_bit;
-      g_response_armed[channel] = 0u;
-      g_response_target[channel] = 0;
-      g_trace->timeouts++;
-      g_trace->phase = VITAMIPS_KERMIT_TRACE_TIMEOUT;
-      vitamips_kermit_slots_mark_idle(&g_kermit_slots, channel);
-      return VITAMIPS_MIPS_ERR_TIMEOUT;
+  if (!vitamips_kermit_slots_is_owned(&g_kermit_slots, channel)) {
+    if (g_suspend_completed[channel]) {
+      g_suspend_completed[channel] = 0u;
+      return VITAMIPS_MIPS_OK;
     }
-    __asm__ volatile ("nop");
+    return VITAMIPS_MIPS_ERR_ARGUMENT;
   }
-  __asm__ volatile ("sync" ::: "memory");
-  g_response_target[channel] = 0;
-  REG32(0xBC300050) &= ~request_bit;
-  g_trace->responses++;
-  g_trace->phase = VITAMIPS_KERMIT_TRACE_COMPLETE;
-  vitamips_kermit_slots_mark_idle(&g_kermit_slots, channel);
-  return VITAMIPS_MIPS_OK;
+  return finish_owned_request(channel, 0);
+}
+
+int vitamips_kermit_quiesce_for_suspend(void)
+{
+  uint32_t channel;
+  int result = VITAMIPS_MIPS_OK;
+
+  /* The ARM consumers remain live until Compat has both halves of the
+     suspend handshake.  Drain centrally instead of waiting for the guest
+     owner to run again: gpSP can have an async GE list outstanding while
+     its main thread is already in a vblank wait. */
+  for (channel = 0; channel < VITAMIPS_NUM_CHANNELS; channel++) {
+    int channel_result;
+    if (!vitamips_kermit_slots_is_owned(&g_kermit_slots, channel))
+      continue;
+    channel_result = finish_owned_request(channel, 1);
+    if (channel_result != VITAMIPS_MIPS_OK)
+      result = channel_result;
+  }
+  return result;
 }
 
 void vitamips_kermit_set_drain_hook(uint32_t channel, void (*hook)(void))
@@ -558,6 +609,7 @@ int vitamips_mips_init(const VitaMipsMipsConfig *config)
     g_response_target[i] = 0;
     g_response_armed[i] = 0;
     g_pending_completion[i] = 0;
+    g_suspend_completed[i] = 0;
   }
   vitamips_kermit_slots_init(&g_kermit_slots);
   g_shared->magic = VITAMIPS_RPC_MAGIC;
