@@ -51,6 +51,45 @@ static SceGxmProgram *scanout_compile(const char *source, shark_type type)
   return copy;
 }
 
+/* Releases exactly what a single, still-incomplete scanout_init_locked()
+   attempt allocated -- compiled shaders, patcher registration, the
+   vertex/fragment programs and the mapped geometry buffer -- in reverse
+   order, and resets every field it touches back to its pre-attempt state
+   (NULL / -1) so a retried call (or a later vitamips_vita_gxm_destroy() of
+   the whole device) starts clean instead of leaking or double-releasing.
+   Mirrors the guarded-by-existence teardown style of
+   vitamips_vita_gxm_destroy() and ge_init_rollback() in ge.c. */
+static void scanout_init_rollback(VitaMipsVitaGxm *gxm)
+{
+  vitamips_vita_gxm_free(gxm->scanout_geometry_uid);
+  gxm->scanout_geometry_uid = -1;
+  gxm->scanout_vertices = NULL;
+  gxm->scanout_indices = NULL;
+
+  if (gxm->scanout_fragment_program) {
+    sceGxmShaderPatcherReleaseFragmentProgram(gxm->patcher,
+                                              gxm->scanout_fragment_program);
+    gxm->scanout_fragment_program = NULL;
+  }
+  if (gxm->scanout_vertex_program) {
+    sceGxmShaderPatcherReleaseVertexProgram(gxm->patcher,
+                                            gxm->scanout_vertex_program);
+    gxm->scanout_vertex_program = NULL;
+  }
+  if (gxm->scanout_fragment_gxp)
+    sceGxmShaderPatcherUnregisterProgram(gxm->patcher,
+                                        gxm->scanout_fragment_id);
+  gxm->scanout_fragment_id = NULL;
+  free(gxm->scanout_fragment_gxp);
+  gxm->scanout_fragment_gxp = NULL;
+  if (gxm->scanout_vertex_gxp)
+    sceGxmShaderPatcherUnregisterProgram(gxm->patcher,
+                                        gxm->scanout_vertex_id);
+  gxm->scanout_vertex_id = NULL;
+  free(gxm->scanout_vertex_gxp);
+  gxm->scanout_vertex_gxp = NULL;
+}
+
 static int scanout_init_locked(VitaMipsVitaGxm *gxm)
 {
   SceGxmVertexAttribute attributes[2];
@@ -77,8 +116,10 @@ static int scanout_init_locked(VitaMipsVitaGxm *gxm)
                                             SHARK_VERTEX_SHADER);
   gxm->scanout_fragment_gxp = scanout_compile(scanout_fragment_cg,
                                               SHARK_FRAGMENT_SHADER);
-  if (!gxm->scanout_vertex_gxp || !gxm->scanout_fragment_gxp)
-    return -1;
+  if (!gxm->scanout_vertex_gxp || !gxm->scanout_fragment_gxp) {
+    result = -1;
+    goto fail;
+  }
   gxm->last_stage = "register scanout GXP";
   if ((result = sceGxmShaderPatcherRegisterProgram(
            gxm->patcher, gxm->scanout_vertex_gxp,
@@ -86,15 +127,17 @@ static int scanout_init_locked(VitaMipsVitaGxm *gxm)
       (result = sceGxmShaderPatcherRegisterProgram(
            gxm->patcher, gxm->scanout_fragment_gxp,
            &gxm->scanout_fragment_id)) < 0)
-    return result;
+    goto fail;
   position = sceGxmProgramFindParameterByName(gxm->scanout_vertex_gxp,
                                               "aPosition");
   coordinates = sceGxmProgramFindParameterByName(gxm->scanout_vertex_gxp,
                                                  "aTexCoord");
   sampler = sceGxmProgramFindParameterByName(gxm->scanout_fragment_gxp,
                                              "uTexture");
-  if (!position || !coordinates || !sampler)
-    return -1;
+  if (!position || !coordinates || !sampler) {
+    result = -1;
+    goto fail;
+  }
   gxm->scanout_sampler = sceGxmProgramParameterGetResourceIndex(sampler);
 
   memset(attributes, 0, sizeof(attributes));
@@ -122,14 +165,16 @@ static int scanout_init_locked(VitaMipsVitaGxm *gxm)
            SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
            SCE_GXM_MULTISAMPLE_NONE, NULL, gxm->scanout_vertex_gxp,
            &gxm->scanout_fragment_program)) < 0)
-    return result;
+    goto fail;
 
   gxm->last_stage = "alloc scanout geometry";
   vertices = vitamips_vita_gxm_alloc(
       4u * sizeof(*vertices) + 8u * sizeof(uint16_t),
       SCE_GXM_MEMORY_ATTRIB_READ, &gxm->scanout_geometry_uid);
-  if (!vertices)
-    return -1;
+  if (!vertices) {
+    result = -1;
+    goto fail;
+  }
   indices = (uint16_t *)(vertices + 4);
   /* Full-screen quad; texture row 0 (v=0) at the top of the panel. */
   vertices[0].x = -1.0f; vertices[0].y =  1.0f;
@@ -146,6 +191,13 @@ static int scanout_init_locked(VitaMipsVitaGxm *gxm)
   gxm->scanout_indices = indices;
   gxm->scanout_initialized = 1;
   return 0;
+
+fail:
+  /* Undo exactly what this attempt allocated/registered so a retried
+     scanout_init_locked() (or vitamips_vita_gxm_destroy() of the
+     surrounding gxm) starts clean instead of leaking. */
+  scanout_init_rollback(gxm);
+  return result;
 }
 
 static SceGxmTextureFormat scanout_texture_format(uint32_t psp_format)

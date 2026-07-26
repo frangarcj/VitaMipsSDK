@@ -90,6 +90,11 @@ static void mapped_free(SceUID uid) {
   sceKernelFreeMemBlock(uid);
 }
 
+void vitamips_vita_gxm_free(SceUID uid)
+{
+  mapped_free(uid);
+}
+
 static void *fragment_usse_alloc(SceUInt32 size, SceUID *uid,
                                  SceUInt32 *offset) {
   void *base = NULL;
@@ -148,11 +153,10 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
   gxm = calloc(1, sizeof(*gxm));
   if (!gxm)
     return -1;
-  gxm->mutex = sceKernelCreateMutex("VitaMipsGxm", 0, 0, NULL);
-  if (gxm->mutex < 0) {
-    free(gxm);
-    return -1;
-  }
+  /* Every UID defaults to -1 (0 is a legal SceUID) before anything is
+     attempted, so vitamips_vita_gxm_destroy() can tell "never created" from
+     "created" for any resource regardless of where create() fails. */
+  gxm->mutex = -1;
   gxm->vdm_uid = gxm->vertex_ring_uid = gxm->fragment_ring_uid = -1;
   gxm->fragment_usse_uid = gxm->patcher_uid = -1;
   gxm->patcher_vertex_usse_uid = gxm->patcher_fragment_usse_uid = -1;
@@ -167,6 +171,13 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
   gxm->scanout_geometry_uid = -1;
   gxm->psp_depth_uid = gxm->psp_stencil_uid = -1;
 
+  gxm->last_stage = "sceKernelCreateMutex";
+  gxm->mutex = sceKernelCreateMutex("VitaMipsGxm", 0, 0, NULL);
+  if (gxm->mutex < 0) {
+    res = gxm->mutex;
+    goto fail;
+  }
+
   memset(&init, 0, sizeof(init));
   /* UBC/DXT and the rest of Vita's extended texture formats require this
    * capability to be selected before sceGxmInitialize. */
@@ -177,7 +188,8 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
   init.parameterBufferSize = SCE_GXM_DEFAULT_PARAMETER_BUFFER_SIZE;
   gxm->last_stage = "sceGxmVshInitialize";
   if ((res = sceGxmVshInitialize(&init)) < 0)
-    return res;
+    goto fail;
+  gxm->vsh_initialized = 1;
 
   gxm->context_host = malloc(SCE_GXM_MINIMUM_CONTEXT_HOST_MEM_SIZE);
   vdm = mapped_alloc(SCE_GXM_DEFAULT_VDM_RING_BUFFER_SIZE,
@@ -190,8 +202,10 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
       SCE_GXM_DEFAULT_FRAGMENT_USSE_RING_BUFFER_SIZE, &gxm->fragment_usse_uid,
       &fragment_usse_offset);
   if (!gxm->context_host || !vdm || !vertex_ring || !fragment_ring ||
-      !gxm->fragment_usse)
-    return -1;
+      !gxm->fragment_usse) {
+    res = -1;
+    goto fail;
+  }
 
   memset(&context, 0, sizeof(context));
   context.hostMem = gxm->context_host;
@@ -208,7 +222,7 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
   context.fragmentUsseRingBufferOffset = fragment_usse_offset;
   gxm->last_stage = "sceGxmCreateContext";
   if ((res = sceGxmCreateContext(&context, &gxm->context)) < 0)
-    return res;
+    goto fail;
 
   memset(&target, 0, sizeof(target));
   target.width = VITAMIPS_GXM_WIDTH;
@@ -218,18 +232,20 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
   target.driverMemBlock = -1;
   gxm->last_stage = "sceGxmCreateRenderTarget";
   if ((res = sceGxmCreateRenderTarget(&target, &gxm->target)) < 0)
-    return res;
+    goto fail;
 
   {
     uint32_t i;
     for (i = 0; i < VITAMIPS_GXM_BUFFER_COUNT; i++) {
       gxm->last_stage = "framebuffer_alloc";
       gxm->framebuffers[i] = framebuffer_alloc(&gxm->framebuffer_uids[i]);
-      if (!gxm->framebuffers[i])
-        return -1;
+      if (!gxm->framebuffers[i]) {
+        res = -1;
+        goto fail;
+      }
       gxm->last_stage = "sceGxmSyncObjectCreate";
       if ((res = sceGxmSyncObjectCreate(&gxm->display_sync[i])) < 0)
-        return res;
+        goto fail;
       gxm->last_stage = "sceGxmColorSurfaceInit";
       if ((res = sceGxmColorSurfaceInit(
                &gxm->surfaces[i], SCE_GXM_COLOR_FORMAT_A8B8G8R8,
@@ -237,7 +253,7 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
                SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT, VITAMIPS_GXM_WIDTH,
                VITAMIPS_GXM_HEIGHT, VITAMIPS_GXM_STRIDE,
                gxm->framebuffers[i])) < 0)
-        return res;
+        goto fail;
     }
   }
   gxm->back = 0;
@@ -251,13 +267,15 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
                                  SCE_GXM_MEMORY_ATTRIB_READ |
                                      SCE_GXM_MEMORY_ATTRIB_WRITE,
                                  &gxm->stencil_uid);
-    if (!depth || !stencil)
-      return -1;
+    if (!depth || !stencil) {
+      res = -1;
+      goto fail;
+    }
     if ((res = sceGxmDepthStencilSurfaceInit(
              &gxm->depth_surface, SCE_GXM_DEPTH_STENCIL_FORMAT_S8D24,
              SCE_GXM_DEPTH_STENCIL_SURFACE_TILED, VITAMIPS_GXM_STRIDE, depth,
              stencil)) < 0)
-      return res;
+      goto fail;
   }
 
   patcher_buffer = mapped_alloc(PATCHER_BUFFER_SIZE,
@@ -268,8 +286,10 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
       PATCHER_USSE_SIZE, &gxm->patcher_vertex_usse_uid, &patcher_vertex_offset);
   gxm->patcher_fragment_usse = fragment_usse_alloc(
       PATCHER_USSE_SIZE, &gxm->patcher_fragment_usse_uid, &patcher_fragment_offset);
-  if (!patcher_buffer || !gxm->patcher_vertex_usse || !gxm->patcher_fragment_usse)
-    return -1;
+  if (!patcher_buffer || !gxm->patcher_vertex_usse || !gxm->patcher_fragment_usse) {
+    res = -1;
+    goto fail;
+  }
   memset(&patcher, 0, sizeof(patcher));
   patcher.hostAllocCallback = host_alloc;
   patcher.hostFreeCallback = host_free;
@@ -283,20 +303,22 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
   patcher.fragmentUsseOffset = patcher_fragment_offset;
   gxm->last_stage = "sceGxmShaderPatcherCreate";
   if ((res = sceGxmShaderPatcherCreate(&patcher, &gxm->patcher)) < 0)
-    return res;
+    goto fail;
   if ((res = sceGxmShaderPatcherRegisterProgram(
            gxm->patcher, &_binary_shaders_clear_v_gxp_start, &gxm->vertex_id)) < 0)
-    return res;
+    goto fail;
   if ((res = sceGxmShaderPatcherRegisterProgram(
            gxm->patcher, &_binary_shaders_clear_f_gxp_start, &gxm->fragment_id)) < 0)
-    return res;
+    goto fail;
 
   position = sceGxmProgramFindParameterByName(
       &_binary_shaders_clear_v_gxp_start, "aPosition");
   gxm->color_parameter = sceGxmProgramFindParameterByName(
       &_binary_shaders_clear_f_gxp_start, "uClearColor");
-  if (!position || !gxm->color_parameter)
-    return -1;
+  if (!position || !gxm->color_parameter) {
+    res = -1;
+    goto fail;
+  }
   memset(&attribute, 0, sizeof(attribute));
   attribute.streamIndex = 0;
   attribute.offset = 0;
@@ -310,20 +332,22 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
   if ((res = sceGxmShaderPatcherCreateVertexProgram(
            gxm->patcher, gxm->vertex_id, &attribute, 1, &stream, 1,
            &gxm->vertex_program)) < 0)
-    return res;
+    goto fail;
   gxm->last_stage = "sceGxmShaderPatcherCreateFragmentProgram";
   if ((res = sceGxmShaderPatcherCreateFragmentProgram(
            gxm->patcher, gxm->fragment_id, SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
            SCE_GXM_MULTISAMPLE_NONE, NULL,
            &_binary_shaders_clear_v_gxp_start, &gxm->fragment_program)) < 0)
-    return res;
+    goto fail;
 
   gxm->vertices = mapped_alloc(VITAMIPS_GXM_TOTAL_LEGACY_VERTICES * sizeof(VitaMipsGxmLegacyVertex),
                             SCE_GXM_MEMORY_ATTRIB_READ, &gxm->vertex_uid);
   gxm->indices = mapped_alloc(VITAMIPS_GXM_INDEX_CAPACITY * sizeof(uint16_t),
                            SCE_GXM_MEMORY_ATTRIB_READ, &gxm->index_uid);
-  if (!gxm->vertices || !gxm->indices)
-    return -1;
+  if (!gxm->vertices || !gxm->indices) {
+    res = -1;
+    goto fail;
+  }
   /* Fullscreen background triangle (clip space). */
   gxm->vertices[0] = (VitaMipsGxmLegacyVertex){-1.0f, -1.0f};
   gxm->vertices[1] = (VitaMipsGxmLegacyVertex){3.0f, -1.0f};
@@ -342,14 +366,33 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
   gxm->last_stage = "init complete";
   *out = gxm;
   return 0;
+
+fail:
+  /* destroy() tears down exactly the subset of "gxm" that was actually
+     built (every field defaults to NULL/-1/0, so each teardown step is
+     individually guarded), balances sceGxmVshInitialize() if it ran, and
+     frees "gxm" itself -- so a second create()/destroy() cycle after this
+     one starts from a clean slate instead of leaking or re-failing
+     sceGxmVshInitialize(). */
+  vitamips_vita_gxm_destroy(gxm);
+  return res;
 }
 
+/* Safe to call on any state "gxm" can be in, including a partially built
+   object handed back by a failed vitamips_vita_gxm_create(): every field
+   defaults to NULL/-1/0 (calloc plus the explicit -1 UID init in create()),
+   and every teardown step below is individually guarded on the resource it
+   releases actually existing, in the reverse order create() builds them.
+   This lets create()'s fail path call destroy() directly instead of needing
+   its own parallel unwind logic, and lets a second create()/destroy() cycle
+   start clean after any single failure. */
 void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
   void *base;
   uint32_t index;
-  if (!gxm || !gxm->initialized)
+  if (!gxm)
     return;
-  sceGxmFinish(gxm->context);
+  if (gxm->context)
+    sceGxmFinish(gxm->context);
   for (index = 0u; index < VITAMIPS_GXM_GE_BLEND_CACHE_ENTRIES; index++)
     if (gxm->ge_blend_cache[index].valid)
       sceGxmShaderPatcherReleaseFragmentProgram(
@@ -425,11 +468,17 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
   if (gxm->scanout_fragment_gxp)
     sceGxmShaderPatcherUnregisterProgram(gxm->patcher,
                                          gxm->scanout_fragment_id);
-  sceGxmShaderPatcherReleaseFragmentProgram(gxm->patcher, gxm->fragment_program);
-  sceGxmShaderPatcherReleaseVertexProgram(gxm->patcher, gxm->vertex_program);
-  sceGxmShaderPatcherUnregisterProgram(gxm->patcher, gxm->fragment_id);
-  sceGxmShaderPatcherUnregisterProgram(gxm->patcher, gxm->vertex_id);
-  sceGxmShaderPatcherDestroy(gxm->patcher);
+  if (gxm->fragment_program)
+    sceGxmShaderPatcherReleaseFragmentProgram(gxm->patcher,
+                                              gxm->fragment_program);
+  if (gxm->vertex_program)
+    sceGxmShaderPatcherReleaseVertexProgram(gxm->patcher, gxm->vertex_program);
+  if (gxm->fragment_id)
+    sceGxmShaderPatcherUnregisterProgram(gxm->patcher, gxm->fragment_id);
+  if (gxm->vertex_id)
+    sceGxmShaderPatcherUnregisterProgram(gxm->patcher, gxm->vertex_id);
+  if (gxm->patcher)
+    sceGxmShaderPatcherDestroy(gxm->patcher);
   if (gxm->patcher_fragment_usse_uid >= 0 &&
       sceKernelGetMemBlockBase(gxm->patcher_fragment_usse_uid, &base) >= 0) {
     sceGxmUnmapFragmentUsseMemory(base);
@@ -465,8 +514,10 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
   mapped_free(gxm->psp_stencil_uid);
   mapped_free(gxm->stencil_uid);
   mapped_free(gxm->depth_uid);
-  sceGxmDestroyRenderTarget(gxm->target);
-  sceGxmDestroyContext(gxm->context);
+  if (gxm->target)
+    sceGxmDestroyRenderTarget(gxm->target);
+  if (gxm->context)
+    sceGxmDestroyContext(gxm->context);
   if (gxm->fragment_usse_uid >= 0 &&
       sceKernelGetMemBlockBase(gxm->fragment_usse_uid, &base) >= 0) {
     sceGxmUnmapFragmentUsseMemory(base);
@@ -490,8 +541,13 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
     shark_end();
   if (gxm->shared_cdram_mapped)
     sceGxmUnmapMemory(gxm->shared_cdram);
-  sceGxmTerminate();
-  sceKernelDeleteMutex(gxm->mutex);
+  /* Balances sceGxmVshInitialize() only if it actually ran, so a create()
+     that failed before reaching it (or that never called this destroy on a
+     NULL/never-allocated gxm) does not send GXM an extra terminate. */
+  if (gxm->vsh_initialized)
+    sceGxmTerminate();
+  if (gxm->mutex >= 0)
+    sceKernelDeleteMutex(gxm->mutex);
   memset(gxm, 0, sizeof(*gxm));
   free(gxm);
 }

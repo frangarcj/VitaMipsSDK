@@ -75,5 +75,10 @@ const char *vitamips_vita_gxm_last_stage(const VitaMipsVitaGxm *gxm);
    excluding the periodic PSP-framebuffer blit. */
 uint32_t vitamips_vita_gxm_rendered_present_count(const VitaMipsVitaGxm *gxm);
 int vitamips_vita_gxm_display_result(const VitaMipsVitaGxm *gxm);
+/* Count of sceGxmDisplayQueueAddEntry() failures; each one is rolled back
+   (pending flip count, front/back and dirty state all restored) so scanout
+   keeps retrying, but hardware diagnosis needs visibility into how often it
+   happens. */
+uint32_t vitamips_vita_gxm_present_failures(const VitaMipsVitaGxm *gxm);
 
 #endif

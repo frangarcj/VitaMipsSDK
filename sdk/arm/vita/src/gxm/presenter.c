@@ -12,9 +12,24 @@ int vitamips_vita_gxm_present_locked(VitaMipsVitaGxm *gxm,
                                      const char *complete_stage)
 {
   uint32_t base = (uint32_t)(uintptr_t)gxm->framebuffers[gxm->back];
+  /* Increment before AddEntry so an early callback (the queue thread can in
+     principle run before this function returns) never observes a count that
+     is one flip short. */
   __sync_fetch_and_add(&vitamips_gxm_pending_flips, 1);
   gxm->display_result = sceGxmDisplayQueueAddEntry(
       gxm->display_sync[gxm->front], gxm->display_sync[gxm->back], &base);
+  if (gxm->display_result < 0) {
+    /* AddEntry failed: display_flip_callback() will never run for this
+       entry, so nothing will ever decrement the counter we just bumped --
+       undo it here. front/back must not rotate either, since the back
+       buffer was never actually handed to the display queue; rotating
+       anyway would make scanout.c believe an unqueued buffer is on screen.
+       Leave dirty state and present metrics untouched and let the next
+       scanout/present attempt retry against the same buffers. */
+    __sync_fetch_and_sub(&vitamips_gxm_pending_flips, 1);
+    gxm->present_failures++;
+    return gxm->display_result;
+  }
   gxm->front = gxm->back;
   gxm->back = (gxm->back + 1u) % VITAMIPS_GXM_BUFFER_COUNT;
   gxm->ge_frame_dirty = 0;
@@ -28,6 +43,11 @@ int vitamips_vita_gxm_present_locked(VitaMipsVitaGxm *gxm,
 uint32_t vitamips_vita_gxm_rendered_present_count(const VitaMipsVitaGxm *gxm)
 {
   return gxm ? gxm->rendered_present_count : 0u;
+}
+
+uint32_t vitamips_vita_gxm_present_failures(const VitaMipsVitaGxm *gxm)
+{
+  return gxm ? gxm->present_failures : 0u;
 }
 
 int vitamips_vita_gxm_present_surface(VitaMipsVitaGxm *gxm,

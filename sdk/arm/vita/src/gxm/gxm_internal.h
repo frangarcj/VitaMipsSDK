@@ -65,6 +65,10 @@ typedef struct VitaMipsGxmBlendCacheEntry {
 
 struct VitaMipsVitaGxm {
   int initialized;
+  /* Set once sceGxmVshInitialize() succeeds; guards the balancing
+     sceGxmTerminate() call so a create() that fails partway through never
+     leaves the GXM global state initialized without a matching terminate. */
+  int vsh_initialized;
   int ge_initialized;
   int ge_list_active;
   int ge_scene_active;
@@ -86,6 +90,11 @@ struct VitaMipsVitaGxm {
      opposed to the periodic PSP-framebuffer blit; the host uses this to
      keep the blit from flashing over an actively rendering application. */
   uint32_t rendered_present_count;
+  /* Count of sceGxmDisplayQueueAddEntry() failures observed by
+     present_locked(); pending_flips and the front/back indices are rolled
+     back on each one so scanout keeps retrying, but a hardware-diagnosis
+     read needs to see that it happened. */
+  uint32_t present_failures;
   void *context_host;
   SceGxmContext *context;
   SceGxmRenderTarget *target;
@@ -236,6 +245,12 @@ int vitamips_vita_gxm_lock(VitaMipsVitaGxm *gxm);
 void vitamips_vita_gxm_unlock(VitaMipsVitaGxm *gxm);
 void *vitamips_vita_gxm_alloc(uint32_t size, uint32_t attributes,
                               SceUID *uid);
+/* Counterpart to vitamips_vita_gxm_alloc(): unmaps and frees a mapped
+   memblock, or does nothing if uid is negative (never allocated / already
+   freed). Shared by device.c's destroy() and the staged rollback paths in
+   ge.c/scanout.c so partial GE or scanout init state can be torn down
+   without duplicating the unmap-then-free sequence. */
+void vitamips_vita_gxm_free(SceUID uid);
 int vitamips_vita_gxm_present_surface(VitaMipsVitaGxm *gxm,
                                       const char *complete_stage);
 int vitamips_vita_gxm_present_locked(VitaMipsVitaGxm *gxm,
