@@ -1,6 +1,6 @@
 # Plan vivo de VitaMips SDK
 
-Estado: hoja de ruta activa, revisada el 2026-07-23. Marcar aquí cada tarea al
+Estado: hoja de ruta activa, revisada el 2026-07-26. Marcar aquí cada tarea al
 completarla y registrar la evidencia (test offline, build o prueba en Vita). La
 visión de arquitectura está en `future-framework.md`; los límites del entorno
 están en `baremetal-boundary.md`.
@@ -30,17 +30,64 @@ PSP.
 2. Completar sólo el GE que exijan cargas reales: clipping homogéneo,
    normales/pesos/iluminación, coherencia alpha/stencil, fog y los casos de
    textura/LOD aún rechazados (fases 8.3–8.5).
-3. Conectar el frontend GPU del emulador al renderer GE/GXM y añadir la
-   extensión explícita 960x544, manteniendo 480x272 como contrato PSP.
+3. Conectar el frontend GPU del emulador al renderer GE/GXM aprovechando la
+   extensión explícita 960x544 ya implementada, sin cambiar el contrato PSP
+   de 480x272.
 4. Integrar input, audio SPU, filesystem/ROM y medir el pipeline N/N-1 antes
    del primer arranque ZN-1 (fase 9).
-5. Endurecer suspend/resume durante trabajo en vuelo: request Kermit, lista GE
-   y bloque de audio. El cold resume repetible ya está cerrado; esto es estrés
-   y quiesce de subsistemas, no una nueva implementación del flujo base.
+5. Cerrar la robustez de suspend/resume y teardown bajo trabajo en vuelo. Ya
+   existen ownership por request Kermit, drain por canal, barrera PowerLock y
+   restauración de regiones CDRAM; falta el gate repetido en hardware y hacer
+   seguros los timeouts/stragglers antes de destruir sus dependencias.
 
 La reproducción completa de contratos Sony de controller/display y las
 ampliaciones generales de ThreadMan quedan como compatibilidad bajo demanda:
 no bloquean por sí solas el primer camino POPS.
+
+## Corte de estado — 2026-07-26 (base `0ea3f9d` + robustez local)
+
+La revisión de los 26 commits desde `2f6d01f` confirma un avance sólido de
+robustez y rendimiento, pero no cierra todavía el GE ni el lifecycle:
+
+- [x] Cada canal Kermit conserva un snapshot inmutable de su request y puede
+      drenarse sin que una request asíncrona de GE, audio o MSFS reutilice el
+      almacenamiento de otra.
+- [x] El backend GE usa arenas de vértices rotatorias protegidas por fences,
+      divide primitivas grandes y publica métricas de high-water/stalls.
+- [x] GXM tiene rollback por etapas, rollback de present fallido, scanout sin
+      bloqueo y load/store forzado de depth/stencil entre spans.
+- [x] La caché transformada respeta generaciones `TFLUSH` y puede revalidar
+      por contenido una entrada de una generación anterior sin repetir la
+      transformación.
+- [x] La caché persistente de shaders valida versión, fuente, ABI y checksum;
+      un arranque caliente evita recompilar los programas fijos.
+- [x] `ZBP`/`ZBW` ya se decodifican y se exponen en telemetría. Esto sólo
+      prepara el contrato: el render target de profundidad PSP sigue abierto.
+- [x] El suspend en vuelo añade gate MIPS de PowerLock, drain de canales,
+      worker de power dedicado y reactivación de regiones CDRAM tras resume.
+- [x] Hacer dependency-safe los timeouts de suspend/transporte: el unwind
+      reintenta tras cerrar productores y nunca destruye servicios/GXM si un
+      worker que aún puede tocarlos no ha confirmado su salida.
+- [x] Fijar el transporte como process-lifetime: cualquier segundo start se
+      rechaza antes de sobrescribir UIDs/slots, incluso si el primer intento
+      falló o sus rutas terminaron después.
+- [x] Restablecer region clip y viewport de superficie completa al entrar en
+      el quad de scanout, además de fijar depth/stencil/cull; una lista ya no
+      puede recortar el present posterior mediante estado raster heredado.
+- [x] Corregir la telemetría del runner interactivo tras la prueba gpSP:
+      mide los presents del scanout real (59.3--59.9 fps en Vita), expone sus
+      skips, registra cada resultado normal 0/1/2 una sola vez para no inundar
+      CatLog y etiqueta el motivo de parada (`timeout`, chord, exit, excepción
+      o retorno del host).
+- [ ] Añadir una máscara/telemetría de estado GE no soportado y rechazar el
+      draw si afecta al resultado, en vez de ignorar silenciosamente opcodes
+      desconocidos.
+- [ ] Gate de Vita: varias secuencias suspend/resume durante gpSP con GE,
+      audio y MSFS activos, seguidas de salida ordenada; exigir cero timeouts,
+      cero `wk_bad`, captures estables y métricas acotadas de arena/caché.
+  - [x] Primer ciclo real durante gpSP (2026-07-26): suspend y resume
+        completados, el payload siguió sin excepción y recuperó 59/60 tras
+        un bajón transitorio coincidente con los eventos AppMgr.
 
 ## Decisiones fijadas
 
@@ -253,7 +300,10 @@ selección viven en `docs/scecompat-contracts.md`.
       en línea y recuperar la frontera de llamada de Sony, la prueba pasó en
       hardware: `raise=0/0/0x10`, una request y una respuesta, `timeout=0` y
       `[MIPS] Kermit ping PASS`. El build de este sample verifica además esa
-      forma en el ELF enlazado antes de permitir el despliegue.
+      forma en el ELF enlazado antes de permitir el despliegue. El gate se
+      actualizó el 2026-07-26 tras el split async: el `jal` vive ahora en
+      `vitamips_kermit_request_begin`, mientras `mfic`/`mtic` permanecen en
+      `raise_compat_interrupt`; el payload-only vuelve a compilar y validar.
       El PASS se endurece a ocho round-trips: el primer ABI ARM corregido dejó
       `response_addr=0x887fff80`, pero sin devolver el ACK de respuesta el slot
       no avanzaba a la segunda request. Un latch por canal reproduce ahora el
@@ -640,6 +690,12 @@ Base ME antes de exponer servicios nuevos:
       de duplicados en la tabla.
 - [x] Validar `39-service-echo` en Vita: negociación dinámica, `calls=8/8`,
       rechazo de id inexistente `reject=1` y PASS.
+- [x] Corregir y validar visualmente `39-service-echo`: sus `printf` sólo
+      alimentaban CatLog y dejaban visible eDRAM heredada, que parecía un
+      stride incorrecto. Ahora inicializa `pspDebugScreen`, publica
+      `0xa8200000` como 480x272/stride 512/8888 y arma captura directa sin
+      lista GE. Captura real 960x544 revisada el 2026-07-26: escala 2x exacta,
+      filas estables y sin corrimiento de pitch.
 - [x] Arquitectura host en dos niveles (`docs/host-architecture.md`):
       `libvitamips_host` con teardown único ordenado y deberes periódicos
       del bucle, contrato `VitaMipsServiceOps` (bundle con descriptor,
@@ -720,6 +776,9 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         scissor (`x=831` dentro, `x=832` fuera en la superficie Vita).
   - [x] Añadir patrones enfrentados que distingan inequívocamente cull y depth
         y verificarlos por píxel en una captura de hardware.
+- [ ] Completar el backend de depth PSP: `ZBP`/`ZBW` ya se decodifican y se
+      trazan, pero falta crear/reutilizar superficies por target, conservarlas
+      entre listas y exponer correctamente su contenido visible al MIPS.
 - [ ] Fase 8.3 — formatos de vértice, índices y transformaciones 3D/GUM.
   - [x] Revertir `sceGumDrawArray`, `sceGumUpdateMatrix` y los comandos
         model/view/projection/texture emitidos por `sceGuSetMatrix`.
@@ -780,17 +839,19 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
     - [x] Sondear los huecos GXM `0x96/0x97`: el inicializador público devuelve
           `SCE_GXM_ERROR_INVALID_VALUE`; no son P16/P32 disponibles. Mantener
           el remapeo fiel shift/mask/CSA de T16/T32 a P8.
-    - [x] Cachear los resultados transformados de T16/T32 y DXT entre listas.
-          Como PSPSDK `sceGuTexMode/Image` emite `TFLUSH`, cada lookup vuelve a
-          fingerprintar fuente y CLUT: sólo reutiliza si contenido y descriptor
-          siguen idénticos. El sample cambia entre dos listas un texel de
-          padding T16 fuera del ancho visible: exige un miss de contenido y
-          conserva las 21 aserciones y el SHA-256 del framebuffer.
+    - [x] Cachear los resultados transformados de T16/T32 y DXT entre listas,
+          con clave de descriptor y generación estricta de `TFLUSH`: mientras
+          no cambia la generación, un hit no vuelve a recorrer fuente/CLUT.
+    - [x] Revalidar por hash de contenido las entradas de una generación
+          anterior y promoverlas a la generación actual sin repetir el
+          remapeo/transformación. El gate de hardware observa
+          `revalidated=4` manteniendo las 21 aserciones y el SHA-256.
     - [ ] Medir en texturas grandes el coste del fingerprint frente a repetir
           remapeo/transformación y sustituir FNV-1a si otro dirty tracker ofrece
           mejor rendimiento sin debilitar la semántica de `TFLUSH`.
-    - [x] Ejecutar en Vita el gate endurecido con padding T16 mutable:
-          `hits=4 misses=6 resets=0`, `sync=0/0`, 21 aserciones y SHA-256
+    - [x] Ejecutar en Vita el gate endurecido con padding T16 mutable y
+          revalidación entre generaciones: `revalidated=4`, `sync=0/0`, 21
+          aserciones y SHA-256
           `6ff5e4daabaa05e2bf7655f77f4044421e6c6259dc0f461dd050df7604d08312`.
   - [x] Añadir texturas 3D con interpolación en perspectiva y matriz UV para
         `GU_TEXTURE_COORDS` y `GU_TEXTURE_MATRIX` proyectada desde posición o
@@ -965,10 +1026,18 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         software para BIOS/MMIO, slow path del DRC y dirty tracking medido.
   - [ ] Publicar code cache DRC con writeback D-cache e invalidate I-cache;
         usar canarios/límites software porque no existen guard pages TLB.
-- [ ] Mantener una caché RAM de GXP y programas GXM por clave normalizada de
-      estado GE; añadir caché persistente sólo después de medir compilación.
-- [ ] Mantener 480x272 como semántica PSP y ofrecer 960x544 como extensión
-      explícita, no como cambio silencioso de `sceDisplay`.
+- [x] Mantener en RAM los programas fijos y variantes alpha/blend ya
+      implementadas, con caché por el estado que afecta al programa GXM.
+- [x] Persistir en disco los GXP fijos producidos por vitaShaRK con formato
+      versionado y validación de fuente, ABI y checksum; el warm start omite
+      el compilador. Extender la clave al añadir fog/iluminación dinámica.
+- [ ] Sacar del mutex GXM el decode y la preparación de IR que no necesitan
+      tocar el contexto gráfico; medir contención con listas grandes.
+- [ ] Sustituir el crecimiento monotónico de la caché/arena de texturas por
+      almacenamiento reclamable protegido por fences, con fallback explícito
+      en vez de degradarse definitivamente al agotarse.
+- [x] Mantener 480x272 como semántica PSP y ofrecer 960x544 como extensión
+      explícita, no como cambio silencioso de `sceDisplay` (`c5b0612`).
 
 ## Fase 9 — Camino al emulador arcade PSX
 
@@ -1028,6 +1097,10 @@ Pendiente para ejecutarlo:
       shims corren a 0x28/0x30.
 - [x] Empaquetado pcbctool + runner FROM_FILE (payload desde
       `ux0:data/VitaMips/payload.bin`, ciclo de iteración ~90 s).
+- [x] Repetir gpSP con runner FROM_FILE sin deadline (2026-07-26): más de
+      75 s, siete ventanas posteriores al antiguo corte, sin `runner stopping`,
+      `_exit` ni excepción. El cierre observado antes era el timeout de 9 s
+      del harness de samples usado al empaquetarlo embebido.
 
 **2026-07-25 — EL JUEGO CORRE EN LA VITA** (SDK `a68b12b`, gpsp `0bc967c`;
 evidencia `vita-gpsp-sma2.png`): SMA2 arranca, se ve y se oye. Cadena de
@@ -1079,14 +1152,24 @@ Pendiente de la fase (rendimiento y pulido):
       59-60/60 siempre. Robustez GE: listas con error se consumen y sus
       slots se reutilizan (antes un fallo congelaba el vídeo para
       siempre); triple buffer en el presentador.
+- [x] Revalidar en hardware la suite de frames GE tras los vértices sin color:
+      18/18 casos pasan con captura en formato exacto (2026-07-26).
+- [x] El solapamiento real de gpSP ya usa ownership por request Kermit y drain
+      de canal para GE asíncrono, audio y MSFS sin alias de argumentos.
 - [ ] Mapeo de mandos dentro del juego y navegador sin autoload.
-- [ ] Re-validar los samples GE no-triángulo tras los vértices sin color.
 - [ ] Calidad de audio bajo carga.
+- [ ] Añadir postprocesado opcional al único quad de scanout: sharp-bilinear,
+      corrección de color y rejilla LCD, sin alterar el framebuffer PSP.
 
 ## Validación continua
 
 Estas casillas son gates que se repiten en cada cambio, no trabajo pendiente
 de una sola ejecución; se dejan abiertas deliberadamente:
+
+Último corte local (2026-07-26, base `0ea3f9d`): pasan los 27 ejecutables de test
+portable bajo ASan/UBSan, una compilación desde cero del payload MIPS y el
+build Vita/VPK; también pasa `git diff --check`. El build MIPS queda sin los
+dos warnings de formato que emitía `pspcompat_ge.c`.
 
 - [ ] `./test.sh` pasa con ASan y UBSan.
 - [ ] Compila el payload MIPS.
@@ -1105,3 +1188,5 @@ de una sola ejecución; se dejan abiertas deliberadamente:
 - [ ] ¿Modo fijo por servicio o asignación negociada al arrancar?
 - [ ] ¿Formato declarativo para generar clientes/servidores de servicios?
 - [ ] ¿Política de ABI y compatibilidad entre versiones del launcher/payload?
+- [x] Dejar el build MIPS warning-clean corrigiendo los dos formatos de
+      `pspcompat_ge.c` (2026-07-26).
