@@ -788,6 +788,18 @@ the textured powered case becomes `100000` after gray modulation. Vita reports
 `a07de0d9c79e1fb2a4653a4517fd6c0a3802039215edbea68fac83b3900f4659`.
 Sample 51 preserves its exact specular capture after this extension.
 
+Lighting alpha follows the PSP material pipeline rather than copying vertex
+alpha unconditionally. The primary alpha is global ambient alpha multiplied by
+material alpha; when ambient color-material is enabled, vertex alpha replaces
+the fixed material alpha. This result then reaches alpha test, texture-alpha
+combination and blending normally. Sample `53-gum-material-alpha` makes the
+otherwise invisible 5650 alpha observable through SRC_ALPHA blending: global
+half alpha times fixed half material alpha blends red over blue to `4200bd`,
+while global half times vertex quarter alpha produces `2100de`. Vita reports
+`508` bytes, three primitives, `sync=0` and capture SHA-256
+`6b3a8381a72fda5c262563f113660a0e186383d80f1f49a809639397321831f5`.
+Sample 52 retains its exact capture with the new alpha uniforms.
+
 Point/spot lights with negative, non-finite, all-zero or excessively large
 attenuation coefficients fail explicitly. Spot direction must be nonzero and
 cutoff is restricted to `[0,1]`. Lines/sprites, other framebuffer formats,

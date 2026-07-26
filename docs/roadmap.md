@@ -731,7 +731,7 @@ runtime ni conocer los registros Kermit.
 
 ## Fase 8 — GE de PSP sobre GXM
 
-Progreso funcional estimado del GE general: **73%**. Es una estimación
+Progreso funcional estimado del GE general: **74%**. Es una estimación
 ponderada por rutas de uso y validación real en Vita, no un porcentaje de
 opcodes: la ruta habitual que necesita gpSP está aproximadamente al 90%, pero
 siguen abiertos depth PSP persistente, clipping, pesos/morph, combinaciones de
@@ -988,7 +988,14 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         y SHA-256
         `a07de0d9c79e1fb2a4653a4517fd6c0a3802039215edbea68fac83b3900f4659`.
         Sample 51 conserva su captura exacta.
-  - [ ] Reproducir el alpha de material dentro del resultado de iluminación.
+  - [x] Reproducir el alpha primario de lighting como alpha ambiente global
+        por alpha de material, sustituyendo este último por vertex alpha cuando
+        color-material ambient está activo. El sample 53 lo hace observable
+        mediante SRC_ALPHA sobre azul: alpha fijo 1/4 produce `4200bd` y alpha
+        desde vértice 1/8 produce `2100de`; `508` bytes, tres primitivas,
+        `sync=0` y SHA-256
+        `6b3a8381a72fda5c262563f113660a0e186383d80f1f49a809639397321831f5`.
+        Sample 52 conserva su captura exacta.
   - [ ] Añadir normal matrix inversa-transpuesta para escala no uniforme.
         Hasta entonces esos estados siguen rechazándose explícitamente.
   - [x] Cerrar la proyección con `w` negativo: un vértice detrás del ojo
