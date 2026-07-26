@@ -181,13 +181,12 @@ if [ -n "$EXPECTED" ] && ! grep -aE "$EXPECTED" "$LOG" >/dev/null; then
 fi
 # TFLUSH-generation keying (commit ad33c8e): every TFLUSH forces one lookup
 # miss, so this sample's ten TFLUSH-then-draw sequences are ten misses, zero
-# hits. Validated on hardware 2026-07-26. Misses whose source bytes are
-# unchanged are since satisfied by content-hash revalidation instead of a
-# full restage; that count is appended as revalidated=N after the pinned
-# fields and is deliberately not asserted here until hardware establishes
-# the sample's expected value.
+# hits. The four misses whose source bytes are unchanged across the TFLUSH
+# are satisfied by content-hash revalidation instead of a full restage
+# (matches the hits=4 of the pre-ad33c8e content-hash era). Both validated
+# on hardware 2026-07-26.
 if [ "$SAMPLE" = 24-gu-texture-extended ] &&
-   ! grep -aE '\[VitaMips\] GE texture cache: hits=0 misses=10 resets=0' \
+   ! grep -aE '\[VitaMips\] GE texture cache: hits=0 misses=10 resets=0 revalidated=4' \
       "$LOG" >/dev/null; then
   echo "Hardware texture-cache regression failed for sample $SAMPLE." >&2
   exit 3
