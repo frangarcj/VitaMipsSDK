@@ -83,7 +83,8 @@ static const char ge_vertex_3d_cg[] =
     "uniform float4 uLightSpot2, uniform float4 uLightSpot3, "
     "uniform float uLightCutoff0, uniform float uLightCutoff1, "
     "uniform float uLightCutoff2, uniform float uLightCutoff3, "
-    "uniform float4 uAmbientLight, uniform float4 uMaterialAmbient, "
+    "uniform float4 uAmbientLight, uniform float2 uLightingAlpha, "
+    "uniform float4 uMaterialAmbient, "
     "uniform float4 uMaterialDiffuse, uniform float4 uMaterialSpecular, "
     "uniform float3 uLightAmbient0, uniform float3 uLightAmbient1, "
     "uniform float3 uLightAmbient2, uniform float3 uLightAmbient3, "
@@ -126,7 +127,9 @@ static const char ge_vertex_3d_cg[] =
     "(light0.y*uLightSpecular0 + light1.y*uLightSpecular1 + "
     "light2.y*uLightSpecular2 + light3.y*uLightSpecular3)*materialSpecular); "
     "float lightingEnabled = saturate(uAmbientLight.w); "
-    "vColor = float4(litColor, aColor.a)*lightingEnabled + "
+    "float litAlpha = uLightingAlpha.x * (uMaterialAmbient.w*aColor.a + "
+    "(1.0f-uMaterialAmbient.w)*uLightingAlpha.y); "
+    "vColor = float4(litColor, litAlpha)*lightingEnabled + "
     "aColor*(1.0f-lightingEnabled); "
     "vFog = saturate((uFogParams.x + eye.z) * uFogParams.y) * "
     "uFogParams.z + (1.0f-uFogParams.z); "
@@ -232,7 +235,8 @@ static const char ge_texture_vertex_3d_cg[] =
     "uniform float4 uLightSpot2, uniform float4 uLightSpot3, "
     "uniform float uLightCutoff0, uniform float uLightCutoff1, "
     "uniform float uLightCutoff2, uniform float uLightCutoff3, "
-    "uniform float4 uAmbientLight, uniform float4 uMaterialAmbient, "
+    "uniform float4 uAmbientLight, uniform float2 uLightingAlpha, "
+    "uniform float4 uMaterialAmbient, "
     "uniform float4 uMaterialDiffuse, uniform float4 uMaterialSpecular, "
     "uniform float3 uLightAmbient0, uniform float3 uLightAmbient1, "
     "uniform float3 uLightAmbient2, uniform float3 uLightAmbient3, "
@@ -286,8 +290,10 @@ static const char ge_texture_vertex_3d_cg[] =
     "light3.y*uLightSpecular3)*materialSpecular); "
     "float lightingEnabled = saturate(uAmbientLight.w); "
     "float separateSpecular = saturate(uAmbientLight.w-1.0f); "
+    "float litAlpha = uLightingAlpha.x * (uMaterialAmbient.w*aColor.a + "
+    "(1.0f-uMaterialAmbient.w)*uLightingAlpha.y); "
     "vColor = float4(saturate(litBase + "
-    "litSpecular*(1.0f-separateSpecular)), aColor.a)*lightingEnabled + "
+    "litSpecular*(1.0f-separateSpecular)), litAlpha)*lightingEnabled + "
     "aColor*(1.0f-lightingEnabled); "
     "vSpecular = litSpecular*separateSpecular*lightingEnabled; "
     "vTexCoord = direct * (1.0f-uTextureMatrixMode) + "
@@ -767,6 +773,8 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
       gxm->ge_vertex_3d_gxp, "uLightCutoff3");
   gxm->ge_ambient_light_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_vertex_3d_gxp, "uAmbientLight");
+  gxm->ge_lighting_alpha_parameter = sceGxmProgramFindParameterByName(
+      gxm->ge_vertex_3d_gxp, "uLightingAlpha");
   gxm->ge_material_ambient_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_vertex_3d_gxp, "uMaterialAmbient");
   gxm->ge_material_diffuse_parameter = sceGxmProgramFindParameterByName(
@@ -855,6 +863,9 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
           gxm->ge_texture_vertex_3d_gxp, "uLightCutoff3");
   gxm->ge_texture_ambient_light_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_texture_vertex_3d_gxp, "uAmbientLight");
+  gxm->ge_texture_lighting_alpha_parameter =
+      sceGxmProgramFindParameterByName(
+          gxm->ge_texture_vertex_3d_gxp, "uLightingAlpha");
   gxm->ge_texture_material_ambient_parameter =
       sceGxmProgramFindParameterByName(
           gxm->ge_texture_vertex_3d_gxp, "uMaterialAmbient");
@@ -946,6 +957,7 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
       !gxm->ge_light_cutoff_parameter[2] ||
       !gxm->ge_light_cutoff_parameter[3] ||
       !gxm->ge_ambient_light_parameter ||
+      !gxm->ge_lighting_alpha_parameter ||
       !gxm->ge_material_ambient_parameter ||
       !gxm->ge_material_diffuse_parameter ||
       !gxm->ge_light_ambient_parameter[0] ||
@@ -984,6 +996,7 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
       !gxm->ge_texture_light_cutoff_parameter[2] ||
       !gxm->ge_texture_light_cutoff_parameter[3] ||
       !gxm->ge_texture_ambient_light_parameter ||
+      !gxm->ge_texture_lighting_alpha_parameter ||
       !gxm->ge_texture_material_ambient_parameter ||
       !gxm->ge_texture_material_diffuse_parameter ||
       !gxm->ge_texture_light_ambient_parameter[0] ||
@@ -1780,6 +1793,7 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
   float light_specular[4][3];
   float light_direction[4][4];
   float light_spot[4][4];
+  float lighting_alpha[2];
   float material_ambient[4];
   float material_diffuse[4];
   float material_emissive[4];
@@ -1800,6 +1814,7 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
   const SceGxmProgramParameter *const *light_spot_parameter;
   const SceGxmProgramParameter *const *light_cutoff_parameter;
   const SceGxmProgramParameter *ambient_light_parameter;
+  const SceGxmProgramParameter *lighting_alpha_parameter;
   const SceGxmProgramParameter *material_ambient_parameter;
   const SceGxmProgramParameter *material_diffuse_parameter;
   const SceGxmProgramParameter *const *light_ambient_parameter;
@@ -1837,6 +1852,9 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
   ambient_light_parameter = state->raster.texture_enabled ?
       gxm->ge_texture_ambient_light_parameter :
       gxm->ge_ambient_light_parameter;
+  lighting_alpha_parameter = state->raster.texture_enabled ?
+      gxm->ge_texture_lighting_alpha_parameter :
+      gxm->ge_lighting_alpha_parameter;
   material_ambient_parameter = state->raster.texture_enabled ?
       gxm->ge_texture_material_ambient_parameter :
       gxm->ge_material_ambient_parameter;
@@ -1936,6 +1954,8 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
     ambient_light[2] = (float)((ambient >> 16) & 0xffu) / 255.0f;
     ambient_light[3] = state->raster.lighting_enabled ?
         1.0f + (float)state->lighting.mode : 0.0f;
+    lighting_alpha[0] = (float)state->lighting.ambient_alpha / 255.0f;
+    lighting_alpha[1] = (float)state->lighting.material_alpha / 255.0f;
     material_ambient[0] = (float)(material_a & 0xffu) / 255.0f;
     material_ambient[1] = (float)((material_a >> 8) & 0xffu) / 255.0f;
     material_ambient[2] = (float)((material_a >> 16) & 0xffu) / 255.0f;
@@ -1960,6 +1980,9 @@ static int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
     if ((result = sceGxmSetUniformDataF(
              uniforms, ambient_light_parameter, 0, 4,
              ambient_light)) < 0 ||
+        (result = sceGxmSetUniformDataF(
+             uniforms, lighting_alpha_parameter, 0, 2,
+             lighting_alpha)) < 0 ||
         (result = sceGxmSetUniformDataF(
              uniforms, material_ambient_parameter, 0, 4,
              material_ambient)) < 0 ||
