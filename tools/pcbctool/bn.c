@@ -256,9 +256,7 @@ static void bn_rshift1(u8 *d, u8 *a, u32 n)
 void bn_gcd(u8 *out_d, u8 *in_a, u8 *in_b, u32 n)
 {
 	u8 a[512], b[512], t[512], mn[512];
-	int shift;
 
-	shift = 0;
 	memset(mn, 0, 512);
 	mn[0] = 0x80;
 
@@ -295,14 +293,9 @@ void bn_gcd(u8 *out_d, u8 *in_a, u8 *in_b, u32 n)
 			}else{
 				bn_rshift1(a, a, n);
 				bn_rshift1(b, b, n);
-				shift += 1;
 			}
 		}
 	}
 
-	// skip this step
-	//bn_lshift(a, a, shift, n);
-
 	memcpy(out_d, a, n);
 }
-

@@ -177,12 +177,12 @@ check-power-codegen: payload.elf
 	@echo "ok: complete pcff/sysmem cold-resume context retained"
 
 # The hardware accepts the Sony-shaped out-of-line BC300050 edge and rejected
-# an otherwise equivalent generation after GCC inlined it.  Check the linked
-# payload, not merely the C attribute, so every deploy of the smoke test keeps
-# the code shape that was verified on a real Vita.
+# an otherwise equivalent generation after GCC inlined it. Check the linked
+# payload, not merely the C attribute. The async split moved the edge from the
+# synchronous wrapper into request_begin, which is shared by both paths.
 check-kermit-codegen: payload.elf
 	@$(PSP_OBJDUMP) -dr $< | \
-		sed -n '/<vitamips_kermit_request>:/,/^$$/p' | \
+		sed -n '/<vitamips_kermit_request_begin>:/,/^$$/p' | \
 		grep -Eq 'jal[[:space:]].*<raise_compat_interrupt>'
 	@$(PSP_OBJDUMP) -dr $< | \
 		sed -n '/<raise_compat_interrupt>:/,/^$$/p' | grep -q 'mfic'

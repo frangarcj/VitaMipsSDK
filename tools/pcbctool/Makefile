@@ -2,7 +2,7 @@ TARGET = pcbctool
 OBJS = pcbctool.o kirk_engine.o crypto.o bn.o ec.o
 
 CC = gcc
-CFLAGS = -Wall -g -O0
+CFLAGS = -Wall -fno-common -g -O0
 
 all: $(TARGET)
 

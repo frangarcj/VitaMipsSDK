@@ -555,7 +555,7 @@ static int enqueue(const void *list, void *stall, int callback_id, int head)
         static uint32_t enq_ok;
         if (++enq_ok == 300u) {
           printf("[ge] enq ok=300 dup=%u noslot=%u\n",
-                 g_enq_dup, g_enq_noslot);
+                 (unsigned)g_enq_dup, (unsigned)g_enq_noslot);
           enq_ok = 0;
           g_enq_dup = 0;
           g_enq_noslot = 0;
