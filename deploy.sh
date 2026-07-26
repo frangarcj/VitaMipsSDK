@@ -166,7 +166,7 @@ wait "$LISTENER_PID" 2>/dev/null || true
 LISTENER_PID=
 
 echo "Debug log: $LOG"
-if ! rg -a '\[VitaMips\]|\[MIPS\]' "$LOG" 2>/dev/null; then
+if ! grep -aE '\[VitaMips\]|\[MIPS\]' "$LOG" 2>/dev/null; then
   echo "WARNING: launch was accepted, but no VitaMips diagnostics were captured." >&2
   exit 2
 fi
@@ -175,12 +175,16 @@ fi
 # successful deployment merely because the process produced some output. The
 # assertion regex is the sample.mk SAMPLE_EXPECTED value, taken verbatim.
 EXPECTED=$(sed -n 's/^SAMPLE_EXPECTED[[:space:]]*:=[[:space:]]*//p' "$MANIFEST")
-if [ -n "$EXPECTED" ] && ! rg -a "$EXPECTED" "$LOG" >/dev/null; then
+if [ -n "$EXPECTED" ] && ! grep -aE "$EXPECTED" "$LOG" >/dev/null; then
   echo "Hardware regression failed for sample $SAMPLE." >&2
   exit 3
 fi
+# TFLUSH-generation keying (commit ad33c8e): every TFLUSH forces one restage,
+# so this sample's ten TFLUSH-then-draw sequences are ten misses, zero hits.
+# The old hits=4 came from content-hash dedup across TFLUSHes, removed because
+# it read+hashed every source byte per draw. Validated on hardware 2026-07-26.
 if [ "$SAMPLE" = 24-gu-texture-extended ] &&
-   ! rg -a '\[VitaMips\] GE texture cache: hits=4 misses=6 resets=0' \
+   ! grep -aE '\[VitaMips\] GE texture cache: hits=0 misses=10 resets=0' \
       "$LOG" >/dev/null; then
   echo "Hardware texture-cache regression failed for sample $SAMPLE." >&2
   exit 3
