@@ -91,6 +91,11 @@ static int transport_thread(SceSize argc, void *argument)
       vitamips_arm_dispatcher_complete(&transport->dispatcher, mode, channel,
                                        response);
     }
+    /* Stop may have been requested while the handler was running. Do not
+       call back into Compat after the provider has begun teardown; the host
+       is waiting for this thread, not for a response to a cancelled exit. */
+    if (!transport->running)
+      break;
     result = sceCompatReturnValueEx(channel, &return_parameter, response);
     if (transport->platform->shared)
     {
@@ -115,7 +120,10 @@ void vitamips_vita_transport_init(VitaMipsVitaTransport *transport,
 int vitamips_vita_transport_register(VitaMipsVitaTransport *transport,
                                      const VitaMipsArmService *service)
 {
-  int result = vitamips_arm_service_register(&transport->registry, service);
+  int result;
+  if (!transport || !service || transport->start_attempted)
+    return -1;
+  result = vitamips_arm_service_register(&transport->registry, service);
   if (result < 0)
     return result;
   if (!route_exists(transport, service->mode, service->channel))
@@ -137,8 +145,13 @@ int vitamips_vita_transport_start(VitaMipsVitaTransport *transport)
   uint32_t i;
   uint32_t started;
   int result;
-  if (!transport || !transport->platform || !transport->route_count)
+  if (!transport || !transport->platform || !transport->route_count ||
+      transport->start_attempted)
     return -1;
+  /* Set before allocating anything: even a partial failure can leave a route
+     blocked in SceCompat until process death, so retrying must not overwrite
+     its UID or argument slot. */
+  transport->start_attempted = 1;
   transport->running = 1;
   for (i = 0; i < transport->route_count; i++)
   {
@@ -239,10 +252,9 @@ void vitamips_vita_transport_log_stragglers(
   {
     if (transport->routes[i].thread < 0)
       continue;
-    sceClibPrintf("[VitaMips] transport route mode=%u channel=%u parked in "
-                  "SceCompat past Stop+Uninit (no wake primitive; ScePspemu "
-                  "parks its workers too) -- inert by the running-flag "
-                  "gate\n",
+    sceClibPrintf("[VitaMips] transport route mode=%u channel=%u still live "
+                  "past Stop+Uninit (no wake primitive); retaining service "
+                  "dependencies until it joins or the process exits\n",
                   transport->routes[i].mode, transport->routes[i].channel);
   }
 }

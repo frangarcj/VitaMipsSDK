@@ -43,7 +43,9 @@ typedef struct VitaMipsHostConfig {
 /* The host owns the composition the old runner main() hand-rolled:
    lifecycle order, the transport route table, the control plane and the
    periodic loop duties (clock, input, vblank/blit, log drain). Applications
-   own their main(), register service bundles and drive the tick loop. */
+   own their main(), register service bundles and drive the tick loop. A host
+   instance is single-start because SceCompat cannot reliably cancel parked
+   per-route waiters; create a fresh process for another session. */
 typedef struct VitaMipsHost {
   VitaMipsVitaPlatform platform;
   VitaMipsVitaPlatformConfig platform_config;
@@ -90,18 +92,21 @@ int vitamips_host_advertise(VitaMipsHost *host,
    points to must outlive the host. Dynamic descriptors get their
    mode/channel assigned here. */
 int vitamips_host_add_service(VitaMipsHost *host, VitaMipsServiceOps *ops);
-/* Bring the platform up in the hardware-validated order: platform, GXM
+/* Bring the platform up once in the hardware-validated order: platform, GXM
    (+GE when compiled), service start hooks, transport, arm_ready, suspend
    ack, PS-button lock, initial input/display publication. On failure the
-   partial composition is unwound internally. */
+   partial composition is unwound internally. A second call after transport
+   was attempted is rejected, including after shutdown. */
 int vitamips_host_start(VitaMipsHost *host);
 /* Run one loop iteration: power events, clock/input/display/log duties and
    service ticks, then a 1 ms yield. Returns 0 when the application should
    leave the loop (exit request, MIPS exception, resume failure). */
 int vitamips_host_tick(VitaMipsHost *host);
-/* Single ordered teardown; also safe after a failed start. Joins every
-   Compat producer before stopping SceCompat, then stops services in
-   reverse order, and returns to LiveArea on a genuine user exit. */
+/* Single ordered teardown; also safe after a failed start. It gates and
+   joins Compat producers around Stop/Uninit, then stops services in reverse
+   order and returns to LiveArea on a genuine user exit. If a bounded join
+   still times out, referenced services/GXM are retained for process-exit
+   cleanup instead of being freed below a live worker. */
 void vitamips_host_shutdown(VitaMipsHost *host);
 
 /* Shared monotonic process clock of the last tick. */

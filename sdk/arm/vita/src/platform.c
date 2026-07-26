@@ -15,6 +15,8 @@
 
 #define VITAMIPS_PAYLOAD_OFFSET 0x600000u
 
+extern int sceClibPrintf(const char *format, ...);
+
 static int write_file(const char *path, const void *data, size_t size)
 {
   SceUID fd = sceIoOpen(path, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
@@ -97,13 +99,22 @@ void vitamips_vita_platform_stop(VitaMipsVitaPlatform *platform)
 
 void vitamips_vita_platform_finish(VitaMipsVitaPlatform *platform)
 {
+  int stop_result;
   if (!platform)
     return;
   /* Defensive: the normal path stops the suspend-ack worker explicitly in
      host_unwind before this runs. Cover callers that reach finish directly
-     (e.g. the fail: path in start above) without leaking a live thread. */
-  if (platform->suspend_thread >= 0)
-    vitamips_vita_platform_stop_suspend_ack(platform);
+     (e.g. the fail: path in start above) without freeing Compat state below
+     a live worker. A timeout deliberately retains all dependencies; callers
+     may retry, while process exit remains the final recovery path. */
+  if (platform->suspend_thread >= 0) {
+    stop_result = vitamips_vita_platform_stop_suspend_ack(platform);
+    if (stop_result < 0) {
+      sceClibPrintf("[VitaMips] platform finish deferred: suspend worker "
+                    "still live (%d)\n", stop_result);
+      return;
+    }
+  }
   if (platform->compat_initialized) {
     sceCompatUninit();
     platform->compat_initialized = 0;
@@ -161,8 +172,6 @@ static int complete_resume(VitaMipsVitaPlatform *platform)
   vitamips_vita_platform_publish_clock(platform);
   return vitamips_lifecycle_complete_resume(lifecycle);
 }
-
-extern int sceClibPrintf(const char *format, ...);
 
 /* ScePspemu imports these two user functions from SceAppMgrUser. VitaSDK
    exports their stubs through SceAppMgr but does not declare the generic
@@ -446,6 +455,8 @@ int vitamips_vita_platform_stop_suspend_ack(VitaMipsVitaPlatform *platform)
   sceKernelDeleteSema(platform->suspend_prepare_sema);
   platform->suspend_prepared_sema = -1;
   platform->suspend_prepare_sema = -1;
+  platform->suspend_quiesce = 0;
+  platform->suspend_quiesce_context = 0;
   platform->suspend_stop_requested = 0;
   return 0;
 }

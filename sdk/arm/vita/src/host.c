@@ -127,7 +127,8 @@ int vitamips_host_init(VitaMipsHost *host, const VitaMipsHostConfig *config)
 int vitamips_host_advertise(VitaMipsHost *host,
                             const VitaMipsServiceDescriptor *descriptor)
 {
-  if (!host || !host->enable_control || host->started)
+  if (!host || !host->enable_control || host->started ||
+      host->transport.start_attempted)
     return -1;
   return vitamips_arm_service_table_add_static(&host->table, descriptor);
 }
@@ -135,7 +136,7 @@ int vitamips_host_advertise(VitaMipsHost *host,
 int vitamips_host_add_service(VitaMipsHost *host, VitaMipsServiceOps *ops)
 {
   int expanded;
-  if (!host || !ops || host->started)
+  if (!host || !ops || host->started || host->transport.start_attempted)
     return -1;
   if (host->service_count >= VITAMIPS_HOST_MAX_SERVICES)
     return -2;
@@ -151,50 +152,71 @@ int vitamips_host_add_service(VitaMipsHost *host, VitaMipsServiceOps *ops)
 }
 
 /* The one teardown path, shared by shutdown and every start failure.
-   Ordering is hardware-derived (research/pspemu_shutdown_flow.md): on a
-   clean shutdown no worker may be mid sceCompatWaitAndGetRequest/
-   sceCompatReturnValueEx when sceCompatStop() flips the Compat provider,
-   so the first join runs before Stop. There is no poison/cancel primitive
-   in the RPC command space or the SceCompat API, and the reversed
-   sceCompatStop() implementation (mutex, core state transition, SceGrab
-   stop, compat clock to 0, bookkeeping wipe) signals NO per-mode
-   semaphore: Stop wakes nobody on any channel. The remaining wake source
-   is sceCompatUninit() -- it releases the process's Compat GUID object,
-   which plausibly deletes the per-mode semaphores and errors waiters out
-   -- so the last join retry runs after platform_finish below. If even
-   that leaves a route parked, we are exactly where Sony's own teardown
-   is: ScePspemu parks its workers in wait loops and lets process death
-   reap them. That end state is inert here by construction -- the running
-   flag is cleared before Stop and transport_thread() re-checks it before
-   touching anything on every wake, and the transport lives inside the
-   static VitaMipsHost -- so it is logged per-route as a diagnostic, not
-   an error. Whenever platform_started is set, sceCompatStart() already
-   succeeded inside vitamips_vita_platform_start(), so
-   vitamips_vita_platform_stop() always has a real Compat session to stop,
-   whether or not transport ever started.
+   Ordering is hardware-derived (research/pspemu_shutdown_flow.md): request
+   workers are first gated and joined before Stop. Stop does not wake the
+   per-mode waiters, so join is retried after Stop and once more after Uninit,
+   which releases the process Compat object.
 
-   The suspend-ack worker is stopped first, ahead of Compat: it is only
-   ever woken through our own semaphore (never Compat's), so it does not
-   need Stop to unblock, and stopping the most-recently-started resource
-   first keeps this path LIFO with how vitamips_host_start brought things
-   up. */
-static void host_unwind(VitaMipsHost *host)
+   A timeout never grants permission to destroy dependencies. A route may be
+   parked inside sceCompatWaitAndGetRequest(), but it may also still be in a
+   service handler; likewise the suspend worker may still be running the GXM
+   quiesce callback. In either case services/GXM stay owned by the host until
+   every producer has joined. A negative return leaves them available for a
+   later retry or for process-exit cleanup without use-after-free. */
+static int host_unwind(VitaMipsHost *host)
 {
   uint32_t index;
   int join_result = 0;
-  int suspend_result = vitamips_vita_platform_stop_suspend_ack(&host->platform);
+  int suspend_result;
+
+  host->started = 0;
+  suspend_result = vitamips_vita_platform_stop_suspend_ack(&host->platform);
   if (suspend_result < 0)
     sceClibPrintf("[VitaMips] suspend-ack stop timed out: %d\n",
                   suspend_result);
-  if (host->transport_started || host->platform_started) {
+  if (host->transport.start_attempted || host->platform_started) {
     vitamips_vita_transport_request_stop(&host->transport);
-    join_result = host->transport_started
+    join_result = host->transport.start_attempted
                       ? vitamips_vita_transport_join(&host->transport)
                       : 0;
     vitamips_vita_platform_stop(&host->platform);
     if (join_result < 0)
       join_result = vitamips_vita_transport_join(&host->transport);
   }
+
+  /* A quiesce callback can be waiting for a route that held GXM during the
+     first join. Retry after gating transport and stopping Compat, while all
+     callback dependencies are still alive. */
+  if (suspend_result < 0)
+    suspend_result = vitamips_vita_platform_stop_suspend_ack(&host->platform);
+  if (suspend_result < 0) {
+    sceClibPrintf("[VitaMips] teardown deferred: suspend worker still owns "
+                  "host dependencies (%d)\n", suspend_result);
+    return suspend_result;
+  }
+
+  if (host->platform_started) {
+    vitamips_vita_platform_finish(&host->platform);
+    if (host->platform.compat_initialized) {
+      sceClibPrintf("[VitaMips] teardown deferred: platform finish retained "
+                    "live suspend state\n");
+      return -1;
+    }
+    host->platform_started = 0;
+  }
+
+  if (join_result < 0) {
+    join_result = vitamips_vita_transport_join(&host->transport);
+    if (join_result < 0) {
+      vitamips_vita_transport_log_stragglers(&host->transport);
+      sceClibPrintf("[VitaMips] teardown deferred: transport still owns "
+                    "service dependencies (%d)\n", join_result);
+      return join_result;
+    }
+    sceClibPrintf("[VitaMips] transport stragglers joined after Uninit\n");
+  }
+  host->transport_started = 0;
+
   for (index = host->services_started; index-- > 0;) {
     VitaMipsServiceOps *ops = host->services[index];
     if (ops->stop)
@@ -205,22 +227,8 @@ static void host_unwind(VitaMipsHost *host)
     vitamips_vita_gxm_destroy(host->gxm);
     host->gxm = 0;
   }
-  if (host->platform_started)
-    vitamips_vita_platform_finish(&host->platform);
-  if (join_result < 0) {
-    /* Third attempt, now past sceCompatUninit(): if releasing the Compat
-       object is what finally errors parked waiters out of
-       sceCompatWaitAndGetRequest, this is where they become joinable. */
-    join_result = vitamips_vita_transport_join(&host->transport);
-    if (join_result < 0)
-      vitamips_vita_transport_log_stragglers(&host->transport);
-    else
-      sceClibPrintf("[VitaMips] transport stragglers joined after Uninit\n");
-  }
-  host->transport_started = 0;
   host->gxm_created = 0;
-  host->platform_started = 0;
-  host->started = 0;
+  return 0;
 }
 
 /* Optional payload override from disk (the pcbctool-encrypted artifact the
@@ -291,7 +299,7 @@ int vitamips_host_start(VitaMipsHost *host)
   uint32_t index;
   VitaMipsInputData input;
   void *file_payload = 0;
-  if (!host || host->started)
+  if (!host || host->started || host->transport.start_attempted)
     return -1;
   if (host->payload_path) {
     result = host_load_payload_file(host, &file_payload);
@@ -486,12 +494,24 @@ static void host_tick_display(VitaMipsHost *host, uint32_t vblank)
           host->gxm, pixels, config.width, config.height,
           config.buffer_width, config.pixel_format);
       {
-        /* One line per distinct scanout outcome: the classic (480x272)
-           path had no coverage since the extended-mode push, and a silent
-           per-vblank failure is indistinguishable from a black panel. */
-        static int last_logged_result = -1000;
-        if (scanout_result != last_logged_result) {
-          last_logged_result = scanout_result;
+        /* Success (0), a full flip queue (1) and GE mutex contention (2)
+           commonly alternate under load. Log each normal outcome once so
+           CatLog does not perturb pacing; keep changed errors visible. */
+        static uint32_t logged_normal_results;
+        static int last_logged_error;
+        int should_log = 0;
+        if (scanout_result >= 0 && scanout_result < 32) {
+          uint32_t bit = 1u << (uint32_t)scanout_result;
+          if ((logged_normal_results & bit) == 0u) {
+            logged_normal_results |= bit;
+            should_log = 1;
+          }
+        } else if (scanout_result < 0 &&
+                   scanout_result != last_logged_error) {
+          last_logged_error = scanout_result;
+          should_log = 1;
+        }
+        if (should_log) {
           sceClibPrintf("[VitaMips] scanout result=%d stage=%s\n",
                         scanout_result,
                         vitamips_vita_gxm_last_stage(host->gxm));
@@ -578,12 +598,17 @@ int vitamips_host_tick(VitaMipsHost *host)
 
 void vitamips_host_shutdown(VitaMipsHost *host)
 {
+  int unwind_result;
   if (!host)
     return;
-  if (!host->platform_started)
+  if (!host->platform_started && !host->transport_started &&
+      host->services_started == 0u && !host->gxm_created)
     return;
   vitamips_vita_platform_unlock_ps_button();
-  host_unwind(host);
+  unwind_result = host_unwind(host);
+  if (unwind_result < 0)
+    sceClibPrintf("[VitaMips] shutdown incomplete; retaining live "
+                  "dependencies until process exit: %d\n", unwind_result);
   if (vitamips_vita_platform_exit_requested(&host->platform))
     vitamips_vita_platform_exit_to_liveboard(&host->platform);
 }
