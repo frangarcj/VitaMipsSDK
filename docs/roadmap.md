@@ -731,11 +731,13 @@ runtime ni conocer los registros Kermit.
 
 ## Fase 8 — GE de PSP sobre GXM
 
-Progreso funcional estimado del GE general: **74%**. Es una estimación
+Progreso funcional estimado del GE general: **75%**. Es una estimación
 ponderada por rutas de uso y validación real en Vita, no un porcentaje de
 opcodes: la ruta habitual que necesita gpSP está aproximadamente al 90%, pero
 siguen abiertos depth PSP persistente, clipping, pesos/morph, combinaciones de
-textura/LOD, specular, coherencia stencil-alpha y scheduler completo.
+textura/LOD y coordenadas por normal/environment, coherencia stencil-alpha y
+scheduler completo. El núcleo de iluminación definido para triángulos 3D queda
+cerrado; esas tareas restantes pertenecen a otros bloques del GE.
 
 Decisión de arquitectura: el antiguo `VitaMipsDrawList` no es una API pública
 ni la base del renderer. Sólo queda como evidencia histórica del puente
@@ -861,7 +863,8 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
           `6ff5e4daabaa05e2bf7655f77f4044421e6c6259dc0f461dd050df7604d08312`.
   - [x] Añadir texturas 3D con interpolación en perspectiva y matriz UV para
         `GU_TEXTURE_COORDS` y `GU_TEXTURE_MATRIX` proyectada desde posición o
-        UV. Los modos por normal y environment esperan a iluminación.
+        UV. Los modos por normal y environment siguen pendientes como modos de
+        generación de coordenadas de textura.
   - [x] Invertir el swizzle PSP de texeles en tiles de 16 bytes por 8 filas
         para formatos directos y T4/T8/T16/T32. El sample GU real 29 pasa en
         Vita (`220` bytes, `55/49` words, `sync=0`) y su captura es bit a bit
@@ -996,8 +999,15 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         `sync=0` y SHA-256
         `6b3a8381a72fda5c262563f113660a0e186383d80f1f49a809639397321831f5`.
         Sample 52 conserva su captura exacta.
-  - [ ] Añadir normal matrix inversa-transpuesta para escala no uniforme.
-        Hasta entonces esos estados siguen rechazándose explícitamente.
+  - [x] Añadir la normal matrix inversa-transpuesta de model-view para escala
+        no uniforme y shear, compartida por los shaders 3D con y sin textura;
+        matrices singulares o no finitas siguen rechazándose. El sample 54
+        separa el baseline `sqrt(1/2)` (`b50000`) de la normal corregida bajo
+        escala X por dos, `2/sqrt(5)` (`e70000`), y verifica su modulación
+        texturizada (`180000`): `640` bytes, cuatro primitivas, `sync=0` y
+        SHA-256
+        `d112b955f6f42c6baf3e874a61a8551549416fb4fb4421b0e04588a3e0f9e582`.
+        Samples 52 y 53 conservan bit a bit sus capturas anteriores.
   - [x] Cerrar la proyección con `w` negativo: un vértice detrás del ojo
         dividía por `|w|` y proyectaba geometría espejada; ahora
         `w <= 0` falla el draw con regresión host. El culling real por

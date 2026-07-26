@@ -804,9 +804,19 @@ Point/spot lights with negative, non-finite, all-zero or excessively large
 attenuation coefficients fail explicitly. Spot direction must be nonzero and
 cutoff is restricted to `[0,1]`. Lines/sprites, other framebuffer formats,
 and non-triangle lighting remain explicit draw failures.
-Model/view transforms are accepted only when
-their 3x3 bases are orthogonal with uniform scale; non-uniform scale waits for
-an inverse-transpose normal matrix and is rejected.
+Normals are transformed by the inverse transpose of the combined model-view
+3x3 basis. The CPU normalizes that basis before forming its cofactors, avoiding
+overflow while preserving the direction that the vertex shader normalizes.
+This accepts invertible non-uniform scale and shear; singular and non-finite
+model/view bases remain explicit draw failures. Sample `54-gum-normal-matrix`
+distinguishes the old and new transforms with a normal `(sqrt(1/2),0,
+sqrt(1/2))`: the baseline diffuse is `b50000`, an X scale of two produces the
+corrected `2/sqrt(5)` result `e70000`, and the textured path modulates that to
+`180000`. Vita reports `640` bytes, four primitives, `sync=0` and capture
+SHA-256
+`d112b955f6f42c6baf3e874a61a8551549416fb4fb4421b0e04588a3e0f9e582`.
+Samples 52 and 53 retain their exact captures after introducing the shared
+normal-matrix uniform.
 
 Alpha test is performed on the fragment's rounded 8-bit alpha and supports all
 eight PSP comparisons and every 8-bit mask. ARM converts the mask into eight
