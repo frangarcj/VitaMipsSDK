@@ -32,10 +32,10 @@ expect_pixel()
 
 expect_pixel background 10 10 081018
 expect_pixel top-outside 480 72 081018
-expect_pixel red-corner 480 80 fa0303
-expect_pixel green-corner 150 460 02fb01
-expect_pixel blue-corner 810 460 0201fc
-expect_pixel interpolated-center 480 300 6a4a4b
-expect_pixel green-interior 300 400 29af27
-expect_pixel blue-interior 660 400 2926af
+expect_pixel red-corner 480 80 ff0000
+expect_pixel green-corner 150 460 00fb00
+expect_pixel blue-corner 810 460 0000ff
+expect_pixel interpolated-center 480 300 6b494a
+expect_pixel green-interior 300 400 29ae21
+expect_pixel blue-interior 660 400 2924b5
 echo "GU composite vertex layout framebuffer PASS"

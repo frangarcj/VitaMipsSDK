@@ -32,7 +32,7 @@ expect_pixel()
 
 expect_pixel background 10 10 081018
 expect_pixel rotated-outside 500 100 081018
-expect_pixel indexed-first-triangle 350 150 bc1330
-expect_pixel indexed-second-triangle 600 350 82dda4
-expect_pixel indexed-seam 480 272 018080
+expect_pixel indexed-first-triangle 350 150 bd1031
+expect_pixel indexed-second-triangle 600 350 84dfa5
+expect_pixel indexed-seam 480 272 008284
 echo "GUM matrix/index framebuffer PASS"

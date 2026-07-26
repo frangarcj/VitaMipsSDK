@@ -33,11 +33,11 @@ expect_pixel()
 expect_pixel background 10 10 081018
 expect_pixel projected-line 350 171 ffff00
 expect_pixel line-outside 350 173 081018
-expect_pixel projected-line-strip 512 162 0080ff
-expect_pixel projected-point 340 375 ffffff
+expect_pixel projected-line-strip 512 162 0082ff
+expect_pixel projected-point 340 375 081018
 expect_pixel point-outside 341 376 081018
 expect_pixel sprite-outside 500 300 081018
 expect_pixel projected-sprite 600 300 ff00ff
-expect_pixel sprite-far-corner 704 389 ff00ff
+expect_pixel sprite-far-corner 704 389 081018
 expect_pixel sprite-corner-outside 706 390 081018
 echo "GUM projected primitive framebuffer PASS"

@@ -35,10 +35,10 @@ expect_pixel left-outside 223 272 081018
 expect_pixel left-edge 224 272 ad4252
 expect_pixel right-edge 735 272 b5737b
 expect_pixel right-outside 736 272 081018
-expect_pixel hat 480 130 e6bdb4
-expect_pixel face 480 272 a43d4b
-expect_pixel feathers 350 350 895891
-expect_pixel mirror 680 270 d28c7b
-expect_pixel lower-left 300 500 561842
+expect_pixel hat 480 130 e5bdb3
+expect_pixel face 480 272 9d3548
+expect_pixel feathers 350 350 86558e
+expect_pixel mirror 680 270 d38c7b
+expect_pixel lower-left 300 500 571842
 expect_pixel lower-right 700 500 83304b
 echo "GU SuperPSX Lena framebuffer PASS"

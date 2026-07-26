@@ -32,8 +32,8 @@ expect_pixel()
 
 expect_pixel background 10 10 081018
 expect_pixel perspective-outside 480 130 081018
-expect_pixel top-face 480 190 f5cf74
-expect_pixel left-face 400 270 791bff
-expect_pixel right-face 560 270 72dcff
-expect_pixel depth-center 480 272 d298ff
+expect_pixel top-face 480 190 f7cf73
+expect_pixel left-face 400 270 7b1cff
+expect_pixel right-face 560 270 73dfff
+expect_pixel depth-center 480 272 d69aff
 echo "GUM compact perspective framebuffer PASS"

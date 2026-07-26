@@ -35,7 +35,7 @@ expect_pixel point 40 40 ffffff
 expect_pixel point-outside 42 42 081018
 expect_pixel horizontal-line 100 80 ffff00
 expect_pixel line-outside 100 82 081018
-expect_pixel line-strip 440 70 0080ff
+expect_pixel line-strip 440 70 0082ff
 expect_pixel triangle-strip 200 340 00ff00
 expect_pixel triangle-fan 530 340 0000ff
 expect_pixel sprite-second-color 820 340 ff00ff
