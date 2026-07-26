@@ -171,8 +171,8 @@ static int lighting_supported(const VitaMipsGeState *state,
   if (!state->raster.lighting_enabled)
     return 1;
   /* Hardware-backed subset: transformed geometry with up to four directional,
-     point or spot diffuse lights. Unsupported fixed-function lighting keeps
-     failing loudly rather than being approximated. */
+     point or spot ambient/diffuse/specular lights. Unsupported fixed-function
+     lighting keeps failing loudly rather than being approximated. */
   if (layout->transformed_2d || layout->normal_size == 0u ||
       state->raster.frame_format != 0u ||
       primitive->type < VITAMIPS_GE_PRIMITIVE_TRIANGLES ||
@@ -185,8 +185,7 @@ static int lighting_supported(const VitaMipsGeState *state,
   for (light = 0u; light < 4u; light++) {
     if (lighting->light[light].enabled &&
         (lighting->light[light].type > 2u ||
-         lighting->light[light].kind > 1u ||
-         lighting->light[light].ambient_color != 0u ||
+         lighting->light[light].kind > 2u ||
          (lighting->light[light].type != 0u &&
           !valid_light_attenuation(
               lighting->light[light].attenuation)) ||
