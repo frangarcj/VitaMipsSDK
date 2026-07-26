@@ -679,6 +679,12 @@ constant factor of 1 and therefore ignores fog as the PSP does. Sample
 far=9. Hardware produces white, the exact 5650 midpoint `0x8482ff`, and blue,
 with `sync=0`, four primitives and capture SHA-256
 `2eb49ba7319912414efff98f00a0abedc417de94299fd2e9aa64687d2a0f01e9`.
+Sample `45-gum-texture-fog` covers the textured path with a four-color 8888
+texture. At the midpoint its yellow, red and green texels become the exact
+5650 blue-fog mixtures `0x848284`, `0x840084` and `0x008284`; at far every
+quadrant is blue. It passes on hardware with `596` bytes, `sync=0`, four
+primitives and capture SHA-256
+`c95d5c051f0c6a84733bba3cbcaa414cb4e6010a4a783fb5db955a5c9fb71f2b`.
 
 Alpha test is performed on the fragment's rounded 8-bit alpha and supports all
 eight PSP comparisons and every 8-bit mask. ARM converts the mask into eight

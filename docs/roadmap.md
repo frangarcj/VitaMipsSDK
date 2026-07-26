@@ -922,6 +922,10 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         mezcla 50% a z=6 y azul exacto a far=9: `532` bytes, cuatro primitivas,
         `sync=0`, píxeles deterministas y SHA-256
         `2eb49ba7319912414efff98f00a0abedc417de94299fd2e9aa64687d2a0f01e9`.
+        El sample 45 cubre además textura 8888 + 3D + fog: `596` bytes,
+        cuatro primitivas, `sync=0`, mezcla exacta de los cuatro cuadrantes y
+        SHA-256
+        `c95d5c051f0c6a84733bba3cbcaa414cb4e6010a4a783fb5db955a5c9fb71f2b`.
         Quedan iluminación y el sistema más amplio de shaders por estado.
   - [x] Cerrar la proyección con `w` negativo: un vértice detrás del ojo
         dividía por `|w|` y proyectaba geometría espejada; ahora
