@@ -276,6 +276,15 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
              SCE_GXM_DEPTH_STENCIL_SURFACE_TILED, VITAMIPS_GXM_STRIDE, depth,
              stencil)) < 0)
       goto fail;
+    /* PSP depth/stencil is persistent memory: contents survive every list
+       segmentation (stall/resume, target switch, arena rotation). Without
+       force load/store GXM discards tile depth at each scene boundary, so
+       any depth-tested draw after a mid-list scene break rendered against
+       undefined depth. */
+    sceGxmDepthStencilSurfaceSetForceLoadMode(
+        &gxm->depth_surface, SCE_GXM_DEPTH_STENCIL_FORCE_LOAD_ENABLED);
+    sceGxmDepthStencilSurfaceSetForceStoreMode(
+        &gxm->depth_surface, SCE_GXM_DEPTH_STENCIL_FORCE_STORE_ENABLED);
   }
 
   patcher_buffer = mapped_alloc(PATCHER_BUFFER_SIZE,

@@ -742,6 +742,15 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
              SCE_GXM_DEPTH_STENCIL_SURFACE_TILED, VITAMIPS_GXM_PSP_WIDTH,
              depth, stencil)) < 0)
       goto fail;
+    /* PSP depth/stencil is persistent memory: contents survive every list
+       segmentation (stall/resume, target switch, arena rotation). Without
+       force load/store GXM discards tile depth at each scene boundary --
+       which is exactly how the depth-tested draws after 8182108's real
+       mid-list stalls silently vanished (bisected on hardware). */
+    sceGxmDepthStencilSurfaceSetForceLoadMode(
+        &gxm->psp_depth_surface, SCE_GXM_DEPTH_STENCIL_FORCE_LOAD_ENABLED);
+    sceGxmDepthStencilSurfaceSetForceStoreMode(
+        &gxm->psp_depth_surface, SCE_GXM_DEPTH_STENCIL_FORCE_STORE_ENABLED);
   }
   gxm->ge_initialized = 1;
   gxm->last_stage = "GE dynamic shader ready";
