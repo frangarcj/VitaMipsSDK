@@ -696,17 +696,23 @@ The portable state now persists those registers, and canonical vertex decode
 retains S8/S16/F32 normals rather than only skipping their input bytes.
 
 The hardware-backed lowering intentionally starts with 5650 triangle
-primitives, no texture, model emissive/ambient/diffuse, global ambient and one
-directional diffuse light 0. The vertex shader transforms and normalizes the
+primitives, no texture, model emissive/ambient/diffuse, global ambient and up
+to four directional diffuse lights. The vertex shader transforms and normalizes the
 normal, computes `max(dot(N,L),0)`, and combines fixed or vertex-driven
 ambient/diffuse material colors. Sample `46-gum-directional-light` exercises
 factors 1, `sqrt(1/2)` and 0. Vita produces `e72021`, `ad2021` and `212021`,
 with `572` list bytes, four primitives, `sync=0` and capture SHA-256
 `dbe125e0dfd7127527688372d17ee918230dc284b70d16554581490270f04b76`.
 Re-running sample 44 after this shader change preserves its prior fog capture
-bit for bit. Lines/sprites, other framebuffer formats, textured lighting,
-lights 1-3, point/spot, per-light ambient/specular and separate-specular mode
-remain explicit draw failures. Model/view transforms are accepted only when
+bit for bit. Sample `47-gum-multi-light` adds red +Z and green +X lights; its
+four panels produce `b51010`, `10b210`, additive `848210` and ambient-only
+`101010`. The list is `664` bytes, five primitives, `sync=0`, and capture
+SHA-256 is
+`084f15449c04d8630a9e6b417e3929ae793960d90c5926cc51c579aaa90fc7ed`.
+Sample 46 retains its exact prior capture under the four-light shader.
+Lines/sprites, other framebuffer formats, textured lighting, point/spot,
+per-light ambient/specular and separate-specular mode remain explicit draw
+failures. Model/view transforms are accepted only when
 their 3x3 bases are orthogonal with uniform scale; non-uniform scale waits for
 an inverse-transpose normal matrix and is rejected.
 
