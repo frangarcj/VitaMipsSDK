@@ -4,6 +4,7 @@
 #include <psp2/io/stat.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
+#include <psp2/power.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -536,6 +537,15 @@ int vitamips_host_tick(VitaMipsHost *host)
     return 0;
   }
   vblank = (uint32_t)sceDisplayGetVcount();
+  /* While the suspend-ack worker is acknowledging a real suspend, stop
+     feeding the MIPS: no clock/vblank publication means gpSP-class
+     payloads stall on their vblank wait within a frame, GE lists stop
+     arriving, and the quiesce's bounded GXM mutex wait succeeds. Resume
+     (poll_power above) clears the flag and publication picks back up. */
+  if (host->platform.suspending) {
+    sceKernelDelayThread(1000);
+    return 1;
+  }
   if (host->now >= host->next_clock) {
     vitamips_vita_platform_publish_clock(&host->platform);
     /* kermit_display exposes scanline phase, so the MIPS monotonic clock
@@ -554,6 +564,23 @@ int vitamips_host_tick(VitaMipsHost *host)
         !host->platform.exit_requested) {
       host->platform.exit_requested = 1;
       sceClibPrintf("[VitaMips] SELECT+START: exit requested\n");
+    }
+    /* Deterministic suspend trigger for hardware testing:
+       L+R+SELECT+UP asks the kernel for the exact same deep-sleep flow
+       the power button starts (prepare sema -> quiesce -> ACK -> freeze).
+       Waking remains physical by nature. Edge-triggered so holding the
+       chord across the resume cannot immediately re-suspend. */
+    {
+      static uint32_t last_buttons; /* host_tick runs on one thread */
+      uint32_t chord = SCE_CTRL_LTRIGGER | SCE_CTRL_RTRIGGER |
+          SCE_CTRL_SELECT | SCE_CTRL_UP;
+      if ((host->pad.buttons & chord) == chord &&
+          (last_buttons & chord) != chord) {
+        int power_result = scePowerRequestSuspend();
+        sceClibPrintf("[VitaMips] L+R+SELECT+UP: suspend requested (%d)\n",
+                      power_result);
+      }
+      last_buttons = host->pad.buttons;
     }
     vitamips_arm_input_translate(&input, host->pad.timeStamp,
                                  host->pad.buttons, host->pad.lx,

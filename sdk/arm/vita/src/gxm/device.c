@@ -624,6 +624,14 @@ int vitamips_vita_gxm_try_lock(VitaMipsVitaGxm *gxm)
   return sceKernelTryLockMutex(gxm->mutex, 1);
 }
 
+int vitamips_vita_gxm_lock_timeout(VitaMipsVitaGxm *gxm, uint32_t timeout_us)
+{
+  SceUInt32 timeout = timeout_us;
+  if (!gxm || gxm->mutex < 0)
+    return -1;
+  return sceKernelLockMutex(gxm->mutex, 1, &timeout);
+}
+
 void vitamips_vita_gxm_unlock(VitaMipsVitaGxm *gxm)
 {
   if (gxm && gxm->mutex >= 0)

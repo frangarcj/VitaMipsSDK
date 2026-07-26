@@ -284,6 +284,7 @@ int vitamips_vita_gxm_lock(VitaMipsVitaGxm *gxm);
    -- already owns it. Used by the periodic host-tick scanout path, which
    must never stall waiting for a long GE list. */
 int vitamips_vita_gxm_try_lock(VitaMipsVitaGxm *gxm);
+int vitamips_vita_gxm_lock_timeout(VitaMipsVitaGxm *gxm, uint32_t timeout_us);
 void vitamips_vita_gxm_unlock(VitaMipsVitaGxm *gxm);
 void *vitamips_vita_gxm_alloc(uint32_t size, uint32_t attributes,
                               SceUID *uid);

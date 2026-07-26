@@ -238,8 +238,20 @@ int vitamips_vita_gxm_drain_presents(VitaMipsVitaGxm *gxm)
      which never itself holds this mutex, and sceGxmDisplayQueueFinish()
      only waits on the GPU/display-queue thread -- display_flip_callback()
      (device.c) never touches gxm->mutex, so it cannot be blocked behind us
-     while we wait for it. */
-  lock_result = vitamips_vita_gxm_lock(gxm);
+     while we wait for it.
+
+     The wait is BOUNDED. Hardware-observed failure (gpSP under load,
+     2026-07-26): an unbounded lock here kept the prepared ACK from ever
+     being signalled while GE lists churned the mutex, the kernel's suspend
+     patience ran out, and it killed the process instead of freezing it.
+     By the time this runs the host loop has already stopped publishing
+     clock/vblank (platform->suspending), so the MIPS stalls within a frame
+     and one list-length is the expected wait; 500ms is generous. On
+     timeout, skip the drain rather than block the ACK -- in-flight
+     display-queue entries across a freeze are the state Sony's own
+     framebuffer-copy-only quiesce tolerates, and a missed ACK is certain
+     death. */
+  lock_result = vitamips_vita_gxm_lock_timeout(gxm, 500000u);
   if (lock_result < 0)
     return lock_result;
   sceGxmDisplayQueueFinish();
