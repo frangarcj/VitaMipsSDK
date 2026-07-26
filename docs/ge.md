@@ -689,23 +689,26 @@ quadrant is blue. It passes on hardware with `596` bytes, `sync=0`, four
 primitives and capture SHA-256
 `c95d5c051f0c6a84733bba3cbcaa414cb4e6010a4a783fb5db955a5c9fb71f2b`.
 
-## Directional and point lighting subset
+## Directional, point and spot lighting subset
 
 PSPSDK disassembly fixes the core lighting register contract: light enables
 are `0x18..0x1b`, color-material and model colors are `0x53..0x58`, global
 ambient is `0x5c/0x5d`, light type is `0x5f..0x62`, positions are
-`0x63..0x6e`, point attenuation coefficients are `0x7b..0x86`, and
-ambient/diffuse/specular light colors are `0x8f..0x9a`.
+`0x63..0x6e`, spot directions are `0x6f..0x7a`, point/spot attenuation
+coefficients are `0x7b..0x86`, spot exponents are `0x87..0x8a`, spot cutoffs
+are `0x8b..0x8e`, and ambient/diffuse/specular light colors are `0x8f..0x9a`.
 The portable state now persists those registers, and canonical vertex decode
 retains S8/S16/F32 normals rather than only skipping their input bytes.
 
 The hardware-backed lowering intentionally starts with 5650 triangle
 primitives, no texture, model emissive/ambient/diffuse, global ambient and up
-to four directional or point diffuse lights. The vertex shader transforms and
-normalizes the normal. Directional lights compute `max(dot(N,L),0)`; point
-lights derive L and distance in view space and multiply diffuse by
-`1/(constant + linear*d + quadratic*d*d)`. Both combine fixed or
-vertex-driven ambient/diffuse material colors. Sample
+to four directional, point or spot diffuse lights. The vertex shader transforms
+and normalizes the normal. Directional lights compute `max(dot(N,L),0)`; point
+and spot lights derive L and distance in view space and multiply diffuse by
+the saturated `1/(constant + linear*d + quadratic*d*d)`. Spot lights then
+apply `pow(max(dot(spotDirection,L),epsilon), exponent)` inside their cutoff
+and zero outside. All three combine fixed or vertex-driven ambient/diffuse
+material colors. Sample
 `46-gum-directional-light` exercises
 factors 1, `sqrt(1/2)` and 0. Vita produces `e72021`, `ad2021` and `212021`,
 with `572` list bytes, four primitives, `sync=0` and capture SHA-256
@@ -724,10 +727,26 @@ factors 3/4, 1/2 and 1/4. The list is `608` bytes, four primitives, `sync=0`,
 and capture SHA-256 is
 `595068775b042373b806ef4e66331b6a3efbe50091662a49a612b7b1150d89cb`.
 Re-running sample 47 after this shader extension preserves its prior capture
-bit for bit. Point lights with negative, non-finite, all-zero or excessively
-large attenuation coefficients fail explicitly. Lines/sprites, other
-framebuffer formats, textured lighting, spot lights, per-light
-ambient/specular and separate-specular mode remain explicit draw failures.
+bit for bit.
+
+Sample `49-gum-spot-light` covers cone exponent and cutoff. Its left panel is
+inside the cone with exponent zero and produces full diffuse `d61010`; the
+middle panel uses exponent 2 and produces the deterministic horizontal falloff
+`841010`, `7b1010`, `731010`; the right panel is outside cutoff 0.9 and keeps
+only ambient `101010`. It passes on Vita with `644` bytes, four primitives,
+`sync=0` and capture SHA-256
+`9fb00c089c6dc84f692a73083d56fb4e696315ad41df4e51d62f60c50e32cf80`.
+After this extension both sample 48 point lighting and sample 47 four-light
+directional rendering retain their prior exact SHA-256 captures. Keeping the
+spot pow base above zero is required: vitaShaRK's generated code returns NaN
+for `pow(0,0)`, and multiplying that by a zero non-spot selector does not
+remove the NaN.
+
+Point/spot lights with negative, non-finite, all-zero or excessively large
+attenuation coefficients fail explicitly. Spot direction must be nonzero and
+cutoff is restricted to `[0,1]`. Lines/sprites, other framebuffer formats,
+textured lighting, per-light ambient/specular and separate-specular mode remain
+explicit draw failures.
 Model/view transforms are accepted only when
 their 3x3 bases are orthogonal with uniform scale; non-uniform scale waits for
 an inverse-transpose normal matrix and is rejected.
