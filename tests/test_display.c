@@ -14,13 +14,33 @@ int main(void)
     VITAMIPS_DISPLAY_HEIGHT, VITAMIPS_DISPLAY_STRIDE, 3, 1, 42
   };
   VitaMipsDisplayConfig output = {0};
+  VitaMipsDisplayConfig poweron = {0};
   VitaMipsDisplayTiming timing = {0};
   VitaMipsDisplayModel model = {0};
   const VitaMipsDisplayConfig *selected;
 
   CHECK(!vitamips_display_read(&state, &output));
-  vitamips_display_publish(&state, &input);
+
+  /* Power-on latch: real hardware has no "nothing scanned out" state - the
+     display controller continuously presents whatever the previous owner
+     (XMB/loader) left latched, typically VRAM base. The shared state must
+     read as this inherited configuration before any MIPS-side publication,
+     with a valid (even) sequence so vitamips_display_read succeeds. */
+  vitamips_display_state_power_on(&state);
   CHECK(state.sequence == 2);
+  CHECK(vitamips_display_read(&state, &poweron));
+  CHECK(poweron.framebuffer == VITAMIPS_DISPLAY_POWERON_FRAMEBUFFER);
+  CHECK(poweron.width == VITAMIPS_DISPLAY_WIDTH);
+  CHECK(poweron.height == VITAMIPS_DISPLAY_HEIGHT);
+  CHECK(poweron.buffer_width == VITAMIPS_DISPLAY_STRIDE);
+  CHECK(poweron.pixel_format == VITAMIPS_DISPLAY_POWERON_PIXEL_FORMAT);
+  CHECK(poweron.sync == 0);
+  CHECK(poweron.activate_vcount == 0);
+
+  /* A later real publication (the MIPS side calling sceDisplaySetFrameBuf)
+     must override the inherited config normally, like any other update. */
+  vitamips_display_publish(&state, &input);
+  CHECK(state.sequence == 4);
   CHECK(vitamips_display_read(&state, &output));
   CHECK(output.framebuffer == VITAMIPS_DEBUG_FB_ADDR);
   CHECK(output.width == 480 && output.height == 272);

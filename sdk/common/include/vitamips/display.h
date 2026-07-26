@@ -15,6 +15,21 @@
 #define VITAMIPS_DISPLAY_STATE_ADDR 0xA8101000u
 #define VITAMIPS_DEBUG_FB_ADDR 0xA8200000u
 
+/* Power-on / inherited-state latch. Real PSP display hardware has no "no
+   framebuffer" state: the display controller scans out whatever the
+   previous owner (XMB, or the loader that launched this process) last
+   latched into sceDisplaySetFrameBuf, continuously, until someone calls it
+   again. Firmware/XMB conventionally leaves VRAM base latched at 480x272,
+   stride 512, 8888 - that is the configuration this SDK publishes before
+   any MIPS-side sceDisplaySetFrameBuf call, so a host reading the shared
+   state before the guest program runs never observes an undefined/empty
+   config. (Probing a real PSP's exact post-XMB latch could refine this
+   choice further; VRAM base / 512-stride / 8888 is the best-known default.)
+   Note buffer_width must be a multiple of 64 on real hardware - 512 is the
+   canonical stride and satisfies that constraint. */
+#define VITAMIPS_DISPLAY_POWERON_FRAMEBUFFER 0x04000000u
+#define VITAMIPS_DISPLAY_POWERON_PIXEL_FORMAT 3u /* PSP_DISPLAY_PIXEL_FORMAT_8888 */
+
 typedef struct VitaMipsDisplayState {
   volatile uint32_t sequence;
   volatile uint32_t framebuffer;
@@ -75,6 +90,27 @@ vitamips_display_publish(volatile VitaMipsDisplayState *state,
   state->activate_vcount = config->activate_vcount;
   vitamips_display_barrier();
   state->sequence = sequence + 2u;
+}
+
+static inline void
+vitamips_display_config_power_on(VitaMipsDisplayConfig *config)
+{
+  config->framebuffer = VITAMIPS_DISPLAY_POWERON_FRAMEBUFFER;
+  config->mode = 0;
+  config->width = VITAMIPS_DISPLAY_WIDTH;
+  config->height = VITAMIPS_DISPLAY_HEIGHT;
+  config->buffer_width = VITAMIPS_DISPLAY_STRIDE;
+  config->pixel_format = VITAMIPS_DISPLAY_POWERON_PIXEL_FORMAT;
+  config->sync = 0;
+  config->activate_vcount = 0;
+}
+
+static inline void
+vitamips_display_state_power_on(volatile VitaMipsDisplayState *state)
+{
+  VitaMipsDisplayConfig config;
+  vitamips_display_config_power_on(&config);
+  vitamips_display_publish(state, &config);
 }
 
 static inline int

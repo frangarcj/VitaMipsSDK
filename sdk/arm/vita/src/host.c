@@ -399,6 +399,15 @@ int vitamips_host_start(VitaMipsHost *host)
     sceClibPrintf("[VitaMips] display state mapping failed\n");
   host->last_vblank = (uint32_t)sceDisplayGetVcount();
   if (host->psp_display) {
+    host->psp_display->sequence = 0;
+    /* Real display hardware never has a "nothing latched" state: the
+       controller keeps scanning out whatever the previous owner (XMB, or
+       the loader that launched this process) last set. Publish that
+       inherited configuration now, before the MIPS guest has run a single
+       instruction, so vitamips_display_read never observes an empty
+       config and the Vita scanout path can treat it like any other
+       latched frame with no special-casing. */
+    vitamips_display_state_power_on(host->psp_display);
     host->psp_display->vblank_sequence = 0;
     vitamips_display_publish_vblank(host->psp_display, host->last_vblank,
                                     host->now);
