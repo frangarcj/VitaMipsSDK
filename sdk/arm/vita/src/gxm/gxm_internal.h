@@ -150,6 +150,12 @@ struct VitaMipsVitaGxm {
   const SceGxmProgramParameter *ge_projection_parameter;
   const SceGxmProgramParameter *ge_fog_parameter;
   const SceGxmProgramParameter *ge_fog_color_parameter;
+  const SceGxmProgramParameter *ge_light_direction_parameter;
+  const SceGxmProgramParameter *ge_ambient_light_parameter;
+  const SceGxmProgramParameter *ge_material_ambient_parameter;
+  const SceGxmProgramParameter *ge_material_diffuse_parameter;
+  const SceGxmProgramParameter *ge_light_diffuse_parameter;
+  const SceGxmProgramParameter *ge_material_emissive_parameter;
   const SceGxmProgramParameter *ge_texture_model_parameter;
   const SceGxmProgramParameter *ge_texture_view_parameter;
   const SceGxmProgramParameter *ge_texture_projection_parameter;

@@ -114,6 +114,65 @@ static int reject_draw(const VitaMipsGeState *state,
   return -1;
 }
 
+static float absolute(float value)
+{
+  return value < 0.0f ? -value : value;
+}
+
+static int uniform_orthogonal_matrix(const float matrix[12])
+{
+  float length0 = matrix[0] * matrix[0] + matrix[1] * matrix[1] +
+                  matrix[2] * matrix[2];
+  float length1 = matrix[3] * matrix[3] + matrix[4] * matrix[4] +
+                  matrix[5] * matrix[5];
+  float length2 = matrix[6] * matrix[6] + matrix[7] * matrix[7] +
+                  matrix[8] * matrix[8];
+  float scale = length0 > length1 ? length0 : length1;
+  float tolerance;
+  if (length2 > scale)
+    scale = length2;
+  if (scale < 1.0e-8f)
+    return 0;
+  tolerance = scale * 0.001f;
+  return absolute(length0 - length1) <= tolerance &&
+      absolute(length0 - length2) <= tolerance &&
+      absolute(matrix[0] * matrix[3] + matrix[1] * matrix[4] +
+               matrix[2] * matrix[5]) <= tolerance &&
+      absolute(matrix[0] * matrix[6] + matrix[1] * matrix[7] +
+               matrix[2] * matrix[8]) <= tolerance &&
+      absolute(matrix[3] * matrix[6] + matrix[4] * matrix[7] +
+               matrix[5] * matrix[8]) <= tolerance;
+}
+
+static int lighting_supported(const VitaMipsGeState *state,
+                              const VitaMipsGeVertexLayout *layout,
+                              const VitaMipsGePrimitive *primitive)
+{
+  const VitaMipsGeLightingState *lighting = &state->lighting;
+  if (!state->raster.lighting_enabled)
+    return 1;
+  /* First hardware-backed subset: untextured transformed geometry with a
+     single directional diffuse light. Unsupported fixed-function lighting
+     keeps failing loudly rather than being approximated. */
+  if (layout->transformed_2d || layout->normal_size == 0u ||
+      state->raster.texture_enabled || state->raster.frame_format != 0u ||
+      primitive->type < VITAMIPS_GE_PRIMITIVE_TRIANGLES ||
+      primitive->type == VITAMIPS_GE_PRIMITIVE_SPRITES ||
+      !uniform_orthogonal_matrix(state->model_matrix) ||
+      !uniform_orthogonal_matrix(state->view_matrix) ||
+      lighting->mode != 0u ||
+      (lighting->color_material & 4u) != 0u ||
+      lighting->light[1].enabled || lighting->light[2].enabled ||
+      lighting->light[3].enabled)
+    return 0;
+  if (lighting->light[0].enabled &&
+      (lighting->light[0].type != 0u || lighting->light[0].kind != 0u ||
+       lighting->light[0].ambient_color != 0u ||
+       lighting->light[0].specular_color != 0u))
+    return 0;
+  return 1;
+}
+
 int vitamips_vita_ge_gxm_draw(void *context,
 
                               const VitaMipsGeState *state,
@@ -174,7 +233,7 @@ int vitamips_vita_ge_gxm_draw(void *context,
   }
   index_format = primitive->vertex_type & VITAMIPS_GE_VTYPE_INDEX_MASK;
   if (vitamips_ge_vertex_layout(primitive->vertex_type, &layout) < 0 ||
-      state->raster.lighting_enabled ||
+      !lighting_supported(state, &layout, primitive) ||
       (state->raster.stencil_test_enabled &&
        (state->raster.stencil_fail > 5u ||
         state->raster.stencil_zfail > 5u ||
