@@ -47,21 +47,23 @@ int vitamips_vita_gxm_ge_begin_list(VitaMipsVitaGxm *gxm);
 int vitamips_vita_gxm_ge_end_list(VitaMipsVitaGxm *gxm);
 int vitamips_vita_gxm_ge_suspend_list(VitaMipsVitaGxm *gxm);
 int vitamips_vita_gxm_ge_resume_list(VitaMipsVitaGxm *gxm);
-/* frame_pixels: the mapped draw-target framebuffer (state->raster
-   frame_address resolved by the caller); GE scenes render into it at PSP
-   resolution, exactly like hardware. */
+/* frame_pixels/depth_pixels: mapped PSP draw targets resolved from FBP/FBW
+   and ZBP/ZBW. GE renders directly into both linear allocations. A NULL
+   depth_pixels retains the private fallback for lists without an explicit
+   depth target and for the separate GXM stencil path. */
 int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
                               const VitaMipsGeVertex *vertices,
                               uint32_t vertex_count, uint32_t vertex_type,
                               uint32_t primitive_type,
                               const VitaMipsGeState *state,
                               const void *const texture_pixels[8],
-                              const void *clut_pixels, void *frame_pixels);
+                              const void *clut_pixels, void *frame_pixels,
+                              void *depth_pixels);
 int vitamips_vita_gxm_ge_clear(VitaMipsVitaGxm *gxm,
                                const VitaMipsGeVertexClear2D *vertices,
                                uint32_t vertex_count,
                                const VitaMipsGeRasterState *raster,
-                               void *frame_pixels);
+                               void *frame_pixels, void *depth_pixels);
 uint32_t vitamips_vita_gxm_ge_texture_cache_hits(
     const VitaMipsVitaGxm *gxm);
 uint32_t vitamips_vita_gxm_ge_texture_cache_misses(
@@ -73,10 +75,8 @@ uint32_t vitamips_vita_gxm_ge_texture_cache_resets(
 uint32_t vitamips_vita_gxm_ge_texture_cache_revalidated(
     const VitaMipsVitaGxm *gxm);
 /* Count of scenes whose raster.depth_address (ZBP/ZBW) differed from the
-   previous scene's. Observation only: the backend still renders every PSP
-   render target into one private depth/stencil surface, so this measures
-   how often faithful per-target depth memory would matter without
-   changing selection; see ARCHITECTURE_PERFORMANCE_REVIEW.md P2. */
+   previous scene's. Each valid target is now a directly mapped D16 surface;
+   the counter remains useful target-switch telemetry. */
 uint32_t vitamips_vita_gxm_ge_depth_target_switches(
     const VitaMipsVitaGxm *gxm);
 /* Count of begin_list calls that had to sceGxmNotificationWait() because

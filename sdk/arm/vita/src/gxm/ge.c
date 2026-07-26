@@ -1426,15 +1426,15 @@ static SceGxmColorFormat ge_frame_color_format(uint32_t psp_format)
   }
 }
 
-/* Scenes render into the PSP framebuffer bytes themselves (hardware
-   semantics). A draw-target change mid-list flushes the open scene.
-   depth_address is the current raster.depth_address (ZBP/ZBW), observed
-   here only for the ge_depth_target_switches telemetry below -- this
-   backend still renders every scene into the single private
-   psp_depth_surface/depth_surface and must not select a surface from it. */
+/* Scenes render into the PSP framebuffer and D16 depth bytes themselves.
+   A color or depth-target change mid-list flushes the open scene. Stencil is
+   the exception: GXM exposes no combined D16+S8 format, so stencil draws keep
+   the existing private S8D24 surface until framebuffer-alpha aliasing is
+   implemented as a separate fidelity block. */
 static int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
                           uint32_t frame_stride, uint32_t frame_format,
-                          uint32_t depth_address)
+                          void *depth_pixels, uint32_t depth_stride,
+                          uint32_t depth_address, int private_stencil)
 {
   int result;
   if (!gxm->ge_list_active || !frame_pixels || frame_stride == 0u ||
@@ -1443,7 +1443,10 @@ static int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
   if (gxm->ge_scene_active) {
     if (gxm->ge_frame_pixels == frame_pixels &&
         gxm->ge_frame_stride == frame_stride &&
-        gxm->ge_frame_format == frame_format)
+        gxm->ge_frame_format == frame_format &&
+        gxm->ge_depth_pixels == depth_pixels &&
+        gxm->ge_depth_stride == depth_stride &&
+        gxm->ge_depth_private == private_stencil)
       return 0;
     gxm->last_stage = "GE endScene target switch";
     sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm));
@@ -1465,13 +1468,31 @@ static int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
         frame_pixels);
     if (result < 0)
       return result;
+    if (!private_stencil && depth_pixels) {
+      gxm->last_stage = "GE PSP D16 surface";
+      result = sceGxmDepthStencilSurfaceInit(
+          &gxm->ge_depth_surface, SCE_GXM_DEPTH_STENCIL_FORMAT_D16,
+          SCE_GXM_DEPTH_STENCIL_SURFACE_LINEAR, depth_stride,
+          depth_pixels, NULL);
+      if (result < 0)
+        return result;
+      sceGxmDepthStencilSurfaceSetForceLoadMode(
+          &gxm->ge_depth_surface,
+          SCE_GXM_DEPTH_STENCIL_FORCE_LOAD_ENABLED);
+      sceGxmDepthStencilSurfaceSetForceStoreMode(
+          &gxm->ge_depth_surface,
+          SCE_GXM_DEPTH_STENCIL_FORCE_STORE_ENABLED);
+    }
     gxm->last_stage = "GE beginScene";
     {
       const SceGxmValidRegion valid = { width - 1u, height - 1u };
+      SceGxmDepthStencilSurface *depth_surface =
+          !private_stencil && depth_pixels ? &gxm->ge_depth_surface :
+          (extended ? &gxm->depth_surface : &gxm->psp_depth_surface);
       result = sceGxmBeginScene(
           gxm->context, 0, extended ? gxm->target : gxm->psp_target, &valid,
           NULL, NULL, &gxm->ge_frame_surface,
-          extended ? &gxm->depth_surface : &gxm->psp_depth_surface);
+          depth_surface);
     }
     gxm->ge_frame_extended = extended;
     {
@@ -1491,6 +1512,9 @@ static int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
     gxm->ge_frame_pixels = frame_pixels;
     gxm->ge_frame_stride = frame_stride;
     gxm->ge_frame_format = frame_format;
+    gxm->ge_depth_pixels = depth_pixels;
+    gxm->ge_depth_stride = depth_stride;
+    gxm->ge_depth_private = private_stencil;
     if (gxm->ge_depth_address_valid &&
         depth_address != gxm->ge_last_depth_address)
       gxm->ge_depth_target_switches++;
@@ -2261,7 +2285,8 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
                               uint32_t primitive_type,
                               const VitaMipsGeState *state,
                               const void *const texture_pixels[8],
-                              const void *clut_pixels, void *frame_pixels)
+                              const void *clut_pixels, void *frame_pixels,
+                              void *depth_pixels)
 {
   VitaMipsGeVertex *destination;
   SceGxmFragmentProgram *fragment_program;
@@ -2346,7 +2371,9 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
   if ((result = ge_begin_scene(gxm, frame_pixels,
                                state->raster.frame_stride,
                                state->raster.frame_format,
-                               state->raster.depth_address)) < 0)
+                               depth_pixels, state->raster.depth_stride,
+                               state->raster.depth_address,
+                               state->raster.stencil_test_enabled)) < 0)
     return result;
   ge_apply_raster(gxm, &state->raster, transformed_2d, 0, 0);
   sceGxmSetVertexProgram(
@@ -2434,7 +2461,7 @@ int vitamips_vita_gxm_ge_clear(VitaMipsVitaGxm *gxm,
                                const VitaMipsGeVertexClear2D *vertices,
                                uint32_t vertex_count,
                                const VitaMipsGeRasterState *raster,
-                               void *frame_pixels)
+                               void *frame_pixels, void *depth_pixels)
 {
   VitaMipsGeVertex *destination;
   uint32_t color;
@@ -2444,6 +2471,8 @@ int vitamips_vita_gxm_ge_clear(VitaMipsVitaGxm *gxm,
   uint16_t y2;
   uint32_t index;
   float depth;
+  uint32_t pass;
+  uint32_t passes;
   int result;
 
   if (!gxm->ge_initialized || !vertices || !raster || vertex_count < 2u ||
@@ -2477,23 +2506,46 @@ int vitamips_vita_gxm_ge_clear(VitaMipsVitaGxm *gxm,
   for (index = 0; index < 3u; index++)
     gxm->indices[index] = (uint16_t)index;
 
-  if ((result = ge_begin_scene(gxm, frame_pixels,
-                               raster->frame_stride,
-                               raster->frame_format,
-                               raster->depth_address)) < 0)
-    return result;
-  ge_apply_raster(gxm, raster, 1, 1, (uint8_t)(color >> 24));
-  ge_apply_clear_clip(gxm, raster, x1, y1, x2, y2);
-  sceGxmSetVertexProgram(gxm->context, gxm->ge_vertex_program);
-  if ((result = ge_set_inv_half(gxm, gxm->ge_inv_half_parameter)) < 0)
-    return result;
-  sceGxmSetFragmentProgram(
-      gxm->context, (raster->clear_flags & VITAMIPS_GE_CLEAR_COLOR) != 0u ?
-                 gxm->ge_fragment_program : gxm->ge_fragment_no_color_program);
-  sceGxmSetVertexStream(gxm->context, 0, destination);
-  gxm->last_stage = "GE clear draw";
-  if ((result = sceGxmDraw(gxm->context, SCE_GXM_PRIMITIVE_TRIANGLES,
-                           SCE_GXM_INDEX_FORMAT_U16, gxm->indices, 3)) < 0)
-    return result;
+  /* D16 and S8 cannot share one GXM surface. A PSP clear that requests both
+     therefore becomes two identical draws: color+depth into the PSP-visible
+     D16 target, then depth+stencil into the private S8D24 mirror so a later
+     combined depth/stencil test also starts from the requested clear value. */
+  passes = depth_pixels &&
+      (raster->clear_flags & VITAMIPS_GE_CLEAR_DEPTH) != 0u &&
+      (raster->clear_flags & VITAMIPS_GE_CLEAR_STENCIL) != 0u ? 2u : 1u;
+  for (pass = 0u; pass < passes; pass++) {
+    VitaMipsGeRasterState pass_raster = *raster;
+    int private_stencil;
+    if (passes == 2u) {
+      if (pass == 0u)
+        pass_raster.clear_flags &= (uint8_t)~VITAMIPS_GE_CLEAR_STENCIL;
+      else
+        pass_raster.clear_flags = VITAMIPS_GE_CLEAR_DEPTH |
+                                  VITAMIPS_GE_CLEAR_STENCIL;
+    }
+    private_stencil =
+        (pass_raster.clear_flags & VITAMIPS_GE_CLEAR_STENCIL) != 0u;
+    if ((result = ge_begin_scene(gxm, frame_pixels,
+                                 pass_raster.frame_stride,
+                                 pass_raster.frame_format,
+                                 depth_pixels, pass_raster.depth_stride,
+                                 pass_raster.depth_address,
+                                 private_stencil)) < 0)
+      return result;
+    ge_apply_raster(gxm, &pass_raster, 1, 1, (uint8_t)(color >> 24));
+    ge_apply_clear_clip(gxm, &pass_raster, x1, y1, x2, y2);
+    sceGxmSetVertexProgram(gxm->context, gxm->ge_vertex_program);
+    if ((result = ge_set_inv_half(gxm, gxm->ge_inv_half_parameter)) < 0)
+      return result;
+    sceGxmSetFragmentProgram(
+        gxm->context,
+        (pass_raster.clear_flags & VITAMIPS_GE_CLEAR_COLOR) != 0u ?
+            gxm->ge_fragment_program : gxm->ge_fragment_no_color_program);
+    sceGxmSetVertexStream(gxm->context, 0, destination);
+    gxm->last_stage = "GE clear draw";
+    if ((result = sceGxmDraw(gxm->context, SCE_GXM_PRIMITIVE_TRIANGLES,
+                             SCE_GXM_INDEX_FORMAT_U16, gxm->indices, 3)) < 0)
+      return result;
+  }
   return 0;
 }

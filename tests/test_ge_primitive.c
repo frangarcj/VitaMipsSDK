@@ -78,6 +78,25 @@ static void test_line_strip(void)
   expect_vertex(&output[14], 3u);
 }
 
+static void test_clipped_line_strip_capacity(void)
+{
+  VitaMipsGeVertex input[VITAMIPS_GE_MAX_PROJECTED_VERTICES - 2u];
+  VitaMipsGeVertex output[VITAMIPS_GE_MAX_LOWERED_VERTICES];
+  uint32_t type;
+  uint32_t count;
+  uint32_t index;
+  for (index = 0u; index < VITAMIPS_GE_MAX_PROJECTED_VERTICES - 2u;
+       index++)
+    input[index] = vertex(index);
+  assert(vitamips_ge_primitive_lower(
+             VITAMIPS_GE_PRIMITIVE_LINES, 1, input,
+             VITAMIPS_GE_MAX_PROJECTED_VERTICES - 2u,
+             output, VITAMIPS_GE_MAX_LOWERED_VERTICES,
+             &type, &count) == 0);
+  assert(type == VITAMIPS_GE_PRIMITIVE_TRIANGLES);
+  assert(count == (VITAMIPS_GE_MAX_PROJECTED_VERTICES - 2u) * 3u);
+}
+
 static void test_sprite_uses_second_vertex_attributes(void)
 {
   VitaMipsGeVertex input[3] = {
@@ -494,6 +513,7 @@ int main(void)
 {
   test_native_topologies();
   test_line_strip();
+  test_clipped_line_strip_capacity();
   test_sprite_uses_second_vertex_attributes();
   test_rejections();
   test_chunk_triangle_strip();

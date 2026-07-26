@@ -301,15 +301,10 @@ typedef struct VitaMipsGeRasterState {
   uint8_t frame_reserved;
   /* Depth-buffer pointer/width published by ZBP/ZBW, decoded exactly like
      FBP/FBW (same address/stride split, no separate high-address command).
-     Retained for decode fidelity only: the Vita backend does not yet honor
-     these values. It still renders every PSP render target into one
-     private classic-resolution depth/stencil surface
-     (VitaMipsVitaGxm.psp_depth_surface) and the device's shared surface for
-     extended-resolution scenes, and only counts how often depth_address
-     changes between scenes (vitamips_vita_gxm_ge_depth_target_switches()).
-     Per-target GXM depth surfaces, PSP-visible depth results and PSP
-     stencil/framebuffer-alpha semantics need hardware validation and are
-     out of scope here; see ARCHITECTURE_PERFORMANCE_REVIEW.md P2. */
+     The Vita backend binds these PSP-visible bytes directly as a linear GXM
+     D16 surface. Stencil remains a separate private S8D24 path because GXM
+     has no combined D16+S8 format; framebuffer-alpha/stencil aliasing is a
+     separate fidelity block. */
   uint32_t depth_address;
   uint16_t depth_stride;
   uint8_t depth_reserved[2];

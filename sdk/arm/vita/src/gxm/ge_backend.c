@@ -36,6 +36,28 @@ static void *map_frame_target(VitaMipsVitaGeGxm *backend,
   return pixels;
 }
 
+/* A PSP depth target is native 16-bit linear memory. GXM can consume that
+   exact layout through D16, so ZBP/ZBW can remain the single source of truth
+   instead of being mirrored into a private D24 allocation. Invalid or absent
+   depth descriptors return NULL and keep the legacy private fallback for
+   draws that do not use an explicit depth buffer (notably stencil-only
+   samples). */
+static void *map_depth_target(VitaMipsVitaGeGxm *backend,
+                              const VitaMipsGeRasterState *raster)
+{
+  uint32_t address = raster->depth_address;
+  uint32_t stride = raster->depth_stride;
+  uint32_t height = raster->frame_stride >= 960u ? 544u : 272u;
+  uint32_t bytes;
+  if (stride == 0u || stride > 1024u)
+    return NULL;
+  if (address < 0x04200000u)
+    address = VITAMIPS_GE_EDRAM_PSP_ADDR +
+              (address & (VITAMIPS_GE_EDRAM_SIZE - 1u));
+  bytes = stride * height * 2u;
+  return vitamips_vita_map_mips(backend->platform, address, bytes);
+}
+
 static uint32_t read_index(const void *indices, uint32_t format,
                            uint32_t index)
 {
@@ -198,7 +220,7 @@ int vitamips_vita_ge_gxm_draw(void *context,
 {
   VitaMipsVitaGeGxm *backend = context;
   VitaMipsGeVertex expanded[VITAMIPS_GE_MAX_PRIMITIVE_VERTICES];
-  VitaMipsGeVertex projected[VITAMIPS_GE_MAX_PRIMITIVE_VERTICES];
+  VitaMipsGeVertex projected[VITAMIPS_GE_MAX_PROJECTED_VERTICES];
   VitaMipsGeVertex lowered[VITAMIPS_GE_MAX_LOWERED_VERTICES];
   VitaMipsGeState draw_state;
   const VitaMipsGeVertex *lower_input;
@@ -242,11 +264,12 @@ int vitamips_vita_ge_gxm_draw(void *context,
     vitamips_vita_cache_invalidate(clear_vertices, size);
     {
       void *frame_pixels = map_frame_target(backend, &state->raster);
+      void *depth_pixels = map_depth_target(backend, &state->raster);
       if (!frame_pixels)
         return reject_draw(state, primitive, __LINE__);
       return vitamips_vita_gxm_ge_clear(
           backend->gxm, clear_vertices, primitive->count, &state->raster,
-          frame_pixels);
+          frame_pixels, depth_pixels);
     }
   }
   index_format = primitive->vertex_type & VITAMIPS_GE_VTYPE_INDEX_MASK;
@@ -396,6 +419,7 @@ int vitamips_vita_ge_gxm_draw(void *context,
     VitaMipsGePrimitiveChunker chunker;
     VitaMipsGePrimitiveChunk chunk;
     void *frame_pixels;
+    void *depth_pixels;
     int rc;
 
     if (vitamips_ge_primitive_chunk_begin(
@@ -403,10 +427,12 @@ int vitamips_vita_ge_gxm_draw(void *context,
             VITAMIPS_GE_MAX_PRIMITIVE_VERTICES) < 0)
       return reject_draw(state, primitive, __LINE__);
     frame_pixels = map_frame_target(backend, &state->raster);
+    depth_pixels = map_depth_target(backend, &state->raster);
     if (!frame_pixels)
       return reject_draw(state, primitive, __LINE__);
     while ((rc = vitamips_ge_primitive_chunk_next(&chunker, &chunk)) == 1) {
       uint32_t local_count = 0u;
+      uint32_t local_primitive_type = primitive->type;
       uint32_t local;
 
       backend->chunk_count++;
@@ -430,13 +456,20 @@ int vitamips_vita_ge_gxm_draw(void *context,
       }
       lower_input = expanded;
       if (projected_to_screen) {
-        if (vitamips_ge_project_to_screen(state, expanded, local_count,
-                                          projected) < 0)
+        uint32_t projected_count;
+        if (vitamips_ge_clip_project_to_screen(
+                state, primitive->type, expanded, local_count,
+                projected, VITAMIPS_GE_MAX_PROJECTED_VERTICES,
+                &local_primitive_type, &projected_count) < 0)
           return reject_draw(state, primitive, __LINE__);
+        if (projected_count == 0u)
+          continue;
         lower_input = projected;
+        local_count = projected_count;
       }
       if (vitamips_ge_primitive_lower(
-              primitive->type, screen_primitive ? 1 : layout.transformed_2d,
+              local_primitive_type,
+              screen_primitive ? 1 : layout.transformed_2d,
               lower_input, local_count, lowered,
               VITAMIPS_GE_MAX_LOWERED_VERTICES, &lowered_type,
               &lowered_count) < 0)
@@ -444,7 +477,7 @@ int vitamips_vita_ge_gxm_draw(void *context,
       if (vitamips_vita_gxm_ge_draw(
               backend->gxm, lowered, lowered_count, render_vertex_type,
               lowered_type, render_state, texture_pixels, clut_pixels,
-              frame_pixels) < 0)
+              frame_pixels, depth_pixels) < 0)
         return reject_draw(state, primitive, __LINE__);
     }
     if (rc < 0)

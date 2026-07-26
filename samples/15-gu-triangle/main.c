@@ -106,11 +106,21 @@ int main(void)
   {
     volatile uint16_t *fb = (volatile uint16_t *)(0xA0000000u |
         (uint32_t)(uintptr_t)sceGeEdramGetAddr());
+    uint16_t cyan;
+    uint16_t depth_pixel;
+    uint16_t background;
     int probe_wait;
     for (probe_wait = 0; probe_wait < 30; probe_wait++)
       sceDisplayWaitVblankStart();
+    cyan = fb[80 * 512 + 120];
+    depth_pixel = fb[200 * 512 + 240];
+    background = fb[20 * 512 + 450];
     printf("probe cyan(120,80)=%04x depth(240,200)=%04x bg(450,20)=%04x\n",
-           fb[80 * 512 + 120], fb[200 * 512 + 240], fb[20 * 512 + 450]);
+           cyan, depth_pixel, background);
+    printf("GU cull depth %s\n",
+           cyan == 0xffe0u && depth_pixel == 0x001fu &&
+                   background == 0x1881u ?
+               "PASS" : "FAIL");
   }
 
   for (;;)

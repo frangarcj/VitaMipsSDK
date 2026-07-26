@@ -256,13 +256,15 @@ struct VitaMipsVitaGxm {
   SceUID psp_depth_uid;
   SceUID psp_stencil_uid;
   SceGxmColorSurface ge_frame_surface;
+  SceGxmDepthStencilSurface ge_depth_surface;
   void *ge_frame_pixels;
+  void *ge_depth_pixels;
   uint32_t ge_frame_stride;
   uint32_t ge_frame_format;
+  uint32_t ge_depth_stride;
+  int ge_depth_private;
   /* Last raster.depth_address (ZBP/ZBW) observed at a successful scene
-     begin, and whether one has been observed yet. Both scenes still render
-     into the single psp_depth_surface/depth_surface below regardless of
-     this value -- see ge_depth_target_switches. */
+     begin, and whether one has been observed yet. */
   uint32_t ge_last_depth_address;
   int ge_depth_address_valid;
   /* Nonzero while the open scene targets the Vita-extended 960x544 mode.
@@ -297,10 +299,7 @@ struct VitaMipsVitaGxm {
   uint32_t scanout_skips;
   uint32_t scanout_presents;
   /* Count of scenes that began with raster.depth_address different from
-     the previous scene's (see ge_last_depth_address above). Observation
-     only: every PSP target still renders into the same private depth
-     surface, so this measures how often faithful per-target depth memory
-     would matter on real hardware without changing any rendering. */
+     the previous scene's (see ge_last_depth_address above). */
   uint32_t ge_depth_target_switches;
 };
 

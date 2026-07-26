@@ -92,7 +92,7 @@ int vitamips_ge_primitive_lower(
 
   if (!input || !output || !output_type || !output_count ||
       input_count == 0u ||
-      input_count > VITAMIPS_GE_MAX_PRIMITIVE_VERTICES)
+      input_count > VITAMIPS_GE_MAX_PROJECTED_VERTICES)
     return -1;
   *output_count = 0u;
 
