@@ -467,9 +467,22 @@ static void host_tick_display(VitaMipsHost *host, uint32_t vblank)
          whole framebuffer per vblank cost ~60MB/s of cache ops at
          960x544. The CPU blit fallback is the one reader that needs
          coherent data. */
-      if (vitamips_vita_gxm_scanout_memory(
-              host->gxm, pixels, config.width, config.height,
-              config.buffer_width, config.pixel_format) < 0 &&
+      int scanout_result = vitamips_vita_gxm_scanout_memory(
+          host->gxm, pixels, config.width, config.height,
+          config.buffer_width, config.pixel_format);
+      {
+        /* One line per distinct scanout outcome: the classic (480x272)
+           path had no coverage since the extended-mode push, and a silent
+           per-vblank failure is indistinguishable from a black panel. */
+        static int last_logged_result = -1000;
+        if (scanout_result != last_logged_result) {
+          last_logged_result = scanout_result;
+          sceClibPrintf("[VitaMips] scanout result=%d stage=%s\n",
+                        scanout_result,
+                        vitamips_vita_gxm_last_stage(host->gxm));
+        }
+      }
+      if (scanout_result < 0 &&
           host->now >= host->next_blit) {
         vitamips_vita_cache_invalidate(pixels, bytes);
         vitamips_vita_gxm_blit(host->gxm, pixels, config.width,

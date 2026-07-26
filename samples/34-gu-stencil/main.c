@@ -1,4 +1,5 @@
 #include <pspdisplay.h>
+#include <pspge.h>
 #include <pspgu.h>
 #include <psploadexec.h>
 #include <pspuser.h>
@@ -75,7 +76,7 @@ int main(void)
   sync_result = sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
   /* Publish the drawn buffer like any correct PSP program - the display
      controller only ever shows what was last explicitly published. */
-  sceDisplaySetFrameBuf((void *)0x04000000, 512,
+  sceDisplaySetFrameBuf(sceGeEdramGetAddr(), 512,
                        PSP_DISPLAY_PIXEL_FORMAT_8888,
                        PSP_DISPLAY_SETBUF_IMMEDIATE);
   printf("GU stencil bytes=%d sync=%d %s\n",

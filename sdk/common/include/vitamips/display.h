@@ -26,8 +26,12 @@
    config. (Probing a real PSP's exact post-XMB latch could refine this
    choice further; VRAM base / 512-stride / 8888 is the best-known default.)
    Note buffer_width must be a multiple of 64 on real hardware - 512 is the
-   canonical stride and satisfies that constraint. */
-#define VITAMIPS_DISPLAY_POWERON_FRAMEBUFFER 0x04000000u
+   canonical stride and satisfies that constraint.
+   The framebuffer is expressed in this SDK's PSP-visible address space:
+   emulated eDRAM lives at VITAMIPS_GE_EDRAM_PSP_ADDR (0x08300000), not at
+   the real PSP's 0x04000000 - both sceDisplaySetFrameBuf validation and the
+   host's CDRAM mapping reject addresses below 0x08000000. */
+#define VITAMIPS_DISPLAY_POWERON_FRAMEBUFFER 0x08300000u
 #define VITAMIPS_DISPLAY_POWERON_PIXEL_FORMAT 3u /* PSP_DISPLAY_PIXEL_FORMAT_8888 */
 
 typedef struct VitaMipsDisplayState {
