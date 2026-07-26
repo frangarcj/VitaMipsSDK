@@ -135,7 +135,6 @@ endif()
 target_link_libraries(VitaMipsRunner
   SceAppMgr_stub
   SceCompat_stub
-  ScePower_stub
   SceShellSvc_stub
   SceCtrl_stub
   SceGxm_stub
