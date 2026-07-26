@@ -154,15 +154,24 @@ int vitamips_host_add_service(VitaMipsHost *host, VitaMipsServiceOps *ops)
    Ordering is hardware-derived (research/pspemu_shutdown_flow.md): on a
    clean shutdown no worker may be mid sceCompatWaitAndGetRequest/
    sceCompatReturnValueEx when sceCompatStop() flips the Compat provider,
-   so the first join runs before Stop. But there is no poison/cancel
-   primitive in the RPC command space or the SceCompat API, so a worker
-   parked idle in the scanner can only be unblocked by Stop itself: when
-   the bounded first join reports stragglers, Stop then re-join is the
-   documented fallback (pending hardware validation of that edge). Whenever
-   platform_started is set, sceCompatStart() already succeeded inside
-   vitamips_vita_platform_start(), so vitamips_vita_platform_stop() always
-   has a real Compat session to stop, whether or not transport ever
-   started.
+   so the first join runs before Stop. There is no poison/cancel primitive
+   in the RPC command space or the SceCompat API, and the reversed
+   sceCompatStop() implementation (mutex, core state transition, SceGrab
+   stop, compat clock to 0, bookkeeping wipe) signals NO per-mode
+   semaphore: Stop wakes nobody on any channel. The remaining wake source
+   is sceCompatUninit() -- it releases the process's Compat GUID object,
+   which plausibly deletes the per-mode semaphores and errors waiters out
+   -- so the last join retry runs after platform_finish below. If even
+   that leaves a route parked, we are exactly where Sony's own teardown
+   is: ScePspemu parks its workers in wait loops and lets process death
+   reap them. That end state is inert here by construction -- the running
+   flag is cleared before Stop and transport_thread() re-checks it before
+   touching anything on every wake, and the transport lives inside the
+   static VitaMipsHost -- so it is logged per-route as a diagnostic, not
+   an error. Whenever platform_started is set, sceCompatStart() already
+   succeeded inside vitamips_vita_platform_start(), so
+   vitamips_vita_platform_stop() always has a real Compat session to stop,
+   whether or not transport ever started.
 
    The suspend-ack worker is stopped first, ahead of Compat: it is only
    ever woken through our own semaphore (never Compat's), so it does not
@@ -172,23 +181,19 @@ int vitamips_host_add_service(VitaMipsHost *host, VitaMipsServiceOps *ops)
 static void host_unwind(VitaMipsHost *host)
 {
   uint32_t index;
+  int join_result = 0;
   int suspend_result = vitamips_vita_platform_stop_suspend_ack(&host->platform);
   if (suspend_result < 0)
     sceClibPrintf("[VitaMips] suspend-ack stop timed out: %d\n",
                   suspend_result);
   if (host->transport_started || host->platform_started) {
-    int join_result;
     vitamips_vita_transport_request_stop(&host->transport);
     join_result = host->transport_started
                       ? vitamips_vita_transport_join(&host->transport)
                       : 0;
     vitamips_vita_platform_stop(&host->platform);
-    if (join_result < 0) {
+    if (join_result < 0)
       join_result = vitamips_vita_transport_join(&host->transport);
-      if (join_result < 0)
-        sceClibPrintf("[VitaMips] transport join timed out after Stop: %d "
-                      "(worker may still be live)\n", join_result);
-    }
   }
   for (index = host->services_started; index-- > 0;) {
     VitaMipsServiceOps *ops = host->services[index];
@@ -202,6 +207,16 @@ static void host_unwind(VitaMipsHost *host)
   }
   if (host->platform_started)
     vitamips_vita_platform_finish(&host->platform);
+  if (join_result < 0) {
+    /* Third attempt, now past sceCompatUninit(): if releasing the Compat
+       object is what finally errors parked waiters out of
+       sceCompatWaitAndGetRequest, this is where they become joinable. */
+    join_result = vitamips_vita_transport_join(&host->transport);
+    if (join_result < 0)
+      vitamips_vita_transport_log_stragglers(&host->transport);
+    else
+      sceClibPrintf("[VitaMips] transport stragglers joined after Uninit\n");
+  }
   host->transport_started = 0;
   host->gxm_created = 0;
   host->platform_started = 0;

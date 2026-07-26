@@ -11,6 +11,9 @@ int sceCompatReturnValueEx(int channel,
                            const VitaMipsKermitReturnParam *parameter,
                            uint64_t value);
 
+extern int sceClibPrintf(const char *format, ...)
+    __attribute__((format(printf, 1, 2)));
+
 typedef struct VitaMipsVitaThreadArg {
   VitaMipsVitaTransport *transport;
   uint32_t route_index;
@@ -45,6 +48,15 @@ static int transport_thread(SceSize argc, void *argument)
     VitaMipsKermitReturnParam return_parameter;
     uint64_t response = UINT64_MAX;
     int result;
+    /* Teardown gate, checked before touching ANYTHING beyond this struct:
+       once running is cleared the host may be anywhere in host_unwind --
+       Compat stopped or uninitialized, services mid-destruction, shared
+       being unmapped. A worker that wakes here (Stop/Uninit releasing the
+       per-mode semaphore, or a spurious error) must exit without writing
+       shared counters or dispatching. The transport struct itself is safe:
+       it lives inside the static VitaMipsHost. */
+    if (!transport->running)
+      break;
     if (token < 0)
     {
       if (transport->platform->shared)
@@ -175,13 +187,16 @@ int vitamips_vita_transport_start(VitaMipsVitaTransport *transport)
 
 fail_started:
   /* Routes [0, started) are running threads that may already be parked in
-     sceCompatWaitAndGetRequest(); there is no poison primitive, so
-     sceCompatStop() is the only way to unblock them (mirrors host_unwind's
-     Stop-before-join rule; transport->platform is the same VitaMipsVitaPlatform
-     the host owns, so this leaves compat_started/compat state consistent
-     for whatever unwind path the caller takes next). Routes
-     [started, route_count) were created but never ran and can be deleted
-     directly. */
+     sceCompatWaitAndGetRequest(). There is no poison primitive, and the
+     reversed sceCompatStop() implementation signals no per-mode semaphore
+     (research/pspemu_shutdown_flow.md), so Stop is called here for Compat
+     state consistency, not as a wake mechanism -- a parked route may simply
+     never end. The bounded waits below collect whichever workers were
+     awake; stragglers keep their UID so host_unwind's later join attempts
+     (including the post-Uninit one) can retry, and the running-flag gate at
+     the top of transport_thread() makes any eventual wake exit inertly.
+     Routes [started, route_count) were created but never ran and can be
+     deleted directly. */
   transport->running = 0;
   vitamips_vita_platform_stop(transport->platform);
   for (i = 0; i < started; i++)
@@ -212,6 +227,24 @@ void vitamips_vita_transport_request_stop(VitaMipsVitaTransport *transport)
 {
   if (transport)
     transport->running = 0;
+}
+
+void vitamips_vita_transport_log_stragglers(
+    const VitaMipsVitaTransport *transport)
+{
+  uint32_t i;
+  if (!transport)
+    return;
+  for (i = 0; i < transport->route_count; i++)
+  {
+    if (transport->routes[i].thread < 0)
+      continue;
+    sceClibPrintf("[VitaMips] transport route mode=%u channel=%u parked in "
+                  "SceCompat past Stop+Uninit (no wake primitive; ScePspemu "
+                  "parks its workers too) -- inert by the running-flag "
+                  "gate\n",
+                  transport->routes[i].mode, transport->routes[i].channel);
+  }
 }
 
 int vitamips_vita_transport_join(VitaMipsVitaTransport *transport)

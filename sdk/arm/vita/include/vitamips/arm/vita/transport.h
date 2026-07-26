@@ -38,5 +38,10 @@ void vitamips_vita_transport_request_stop(VitaMipsVitaTransport *transport);
    a later retry can attempt the join again) and does not delete or
    terminate the still-live thread. */
 int vitamips_vita_transport_join(VitaMipsVitaTransport *transport);
+/* Print one line per route whose thread is still live (join timed out).
+   Diagnostic for the teardown edge where a worker stays parked inside
+   sceCompatWaitAndGetRequest past Stop+Uninit. */
+void vitamips_vita_transport_log_stragglers(
+    const VitaMipsVitaTransport *transport);
 
 #endif
