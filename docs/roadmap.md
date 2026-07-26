@@ -731,6 +731,12 @@ runtime ni conocer los registros Kermit.
 
 ## Fase 8 — GE de PSP sobre GXM
 
+Progreso funcional estimado del GE general: **70%**. Es una estimación
+ponderada por rutas de uso y validación real en Vita, no un porcentaje de
+opcodes: la ruta habitual que necesita gpSP está aproximadamente al 90%, pero
+siguen abiertos depth PSP persistente, clipping, pesos/morph, combinaciones de
+textura/LOD, specular, coherencia stencil-alpha y scheduler completo.
+
 Decisión de arquitectura: el antiguo `VitaMipsDrawList` no es una API pública
 ni la base del renderer. Sólo queda como evidencia histórica del puente
 MIPS→ARM→GXM. Las aplicaciones enlazan la GU/GUM real de PSPSDK, que produce
@@ -957,10 +963,17 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         `d61010`, `841010/7b1010/731010`, `101010` y SHA-256
         `9fb00c089c6dc84f692a73083d56fb4e696315ad41df4e51d62f60c50e32cf80`.
         Samples 47 y 48 retienen sus capturas exactas tras ampliar el shader.
-  - [ ] Añadir specular separado, alpha de material y combinación
-        textura+lighting;
-        añadir normal matrix para escala no uniforme. Hasta entonces esos
-        estados siguen rechazándose explícitamente.
+  - [x] Combinar textura 3D con iluminación diffuse direccional/point/spot en
+        el color primario que consume `MODULATE`. El sample 50 valida en Vita
+        un panel iluminado y otro sólo con ambiente: `568` bytes, tres
+        primitivas, `sync=0`, ocho píxeles exactos y SHA-256
+        `87677a46db0cbf71ef67edbcefe7fbfda2b5e4aa97ce478649daf36d7a0c887c`.
+        Samples 31 (textura sin lighting) y 45 (textura+fog) conservan sus
+        capturas exactas con el shader ampliado.
+  - [ ] Añadir componente specular y modo separate-specular.
+  - [ ] Reproducir el alpha de material dentro del resultado de iluminación.
+  - [ ] Añadir normal matrix inversa-transpuesta para escala no uniforme.
+        Hasta entonces esos estados siguen rechazándose explícitamente.
   - [x] Cerrar la proyección con `w` negativo: un vértice detrás del ojo
         dividía por `|w|` y proyectaba geometría espejada; ahora
         `w <= 0` falla el draw con regresión host. El culling real por

@@ -701,14 +701,17 @@ The portable state now persists those registers, and canonical vertex decode
 retains S8/S16/F32 normals rather than only skipping their input bytes.
 
 The hardware-backed lowering intentionally starts with 5650 triangle
-primitives, no texture, model emissive/ambient/diffuse, global ambient and up
-to four directional, point or spot diffuse lights. The vertex shader transforms
-and normalizes the normal. Directional lights compute `max(dot(N,L),0)`; point
-and spot lights derive L and distance in view space and multiply diffuse by
-the saturated `1/(constant + linear*d + quadratic*d*d)`. Spot lights then
-apply `pow(max(dot(spotDirection,L),epsilon), exponent)` inside their cutoff
-and zero outside. All three combine fixed or vertex-driven ambient/diffuse
-material colors. Sample
+primitives, model emissive/ambient/diffuse, global ambient and up to four
+directional, point or spot diffuse lights, with or without a texture. The
+vertex shader transforms and normalizes the normal. Directional lights compute
+`max(dot(N,L),0)`; point and spot lights derive L and distance in view space
+and multiply diffuse by the saturated
+`1/(constant + linear*d + quadratic*d*d)`. Spot lights then apply
+`pow(max(dot(spotDirection,L),epsilon), exponent)` inside their cutoff and zero
+outside. All three combine fixed or vertex-driven ambient/diffuse material
+colors. The textured 3D route passes that result as the primary color, so the
+existing `MODULATE` texture function multiplies the texel by the lit material
+without changing `REPLACE`. Sample
 `46-gum-directional-light` exercises
 factors 1, `sqrt(1/2)` and 0. Vita produces `e72021`, `ad2021` and `212021`,
 with `572` list bytes, four primitives, `sync=0` and capture SHA-256
@@ -742,11 +745,22 @@ spot pow base above zero is required: vitaShaRK's generated code returns NaN
 for `pow(0,0)`, and multiplying that by a zero non-spot selector does not
 remove the NaN.
 
+Sample `50-gum-texture-light` covers the combined route with an RGBA8888
+four-quadrant texture and directional diffuse lighting. The front-facing panel
+produces the exact 5650-derived RGB pixels `0000e7`, `e7e300`, `e70000` and
+`00e300`; the panel with its normal reversed receives only ambient and produces
+`000021`, `212000`, `210000` and `002000`. It passes on Vita with `568` bytes,
+three primitives, `sync=0` and capture SHA-256
+`87677a46db0cbf71ef67edbcefe7fbfda2b5e4aa97ce478649daf36d7a0c887c`.
+The same enlarged textured vertex shader preserves sample 31 with lighting
+disabled and sample 45 texture+fog bit for bit; the latter retains SHA-256
+`c95d5c051f0c6a84733bba3cbcaa414cb4e6010a4a783fb5db955a5c9fb71f2b`.
+
 Point/spot lights with negative, non-finite, all-zero or excessively large
 attenuation coefficients fail explicitly. Spot direction must be nonzero and
 cutoff is restricted to `[0,1]`. Lines/sprites, other framebuffer formats,
-textured lighting, per-light ambient/specular and separate-specular mode remain
-explicit draw failures.
+per-light ambient/specular and separate-specular mode remain explicit draw
+failures.
 Model/view transforms are accepted only when
 their 3x3 bases are orthogonal with uniform scale; non-uniform scale waits for
 an inverse-transpose normal matrix and is rejected.
