@@ -102,7 +102,10 @@ add_executable(VitaMipsRunner
   ${SDK_ROOT}/sdk/arm/vita/src/transport.c
   ${SDK_ROOT}/sdk/arm/vita/src/msfs.c
   ${SDK_ROOT}/sdk/arm/vita/src/audio.c
-  ${SDK_ROOT}/sdk/arm/vita/src/gxm/ge.c
+  ${SDK_ROOT}/sdk/arm/vita/src/gxm/ge_init.c
+  ${SDK_ROOT}/sdk/arm/vita/src/gxm/ge_scene.c
+  ${SDK_ROOT}/sdk/arm/vita/src/gxm/ge_state.c
+  ${SDK_ROOT}/sdk/arm/vita/src/gxm/ge_draw.c
   ${SDK_ROOT}/sdk/arm/vita/src/gxm/ge_texture.c
   ${SDK_ROOT}/sdk/arm/vita/src/gxm/ge_backend.c
   ${vitamips_resources})
