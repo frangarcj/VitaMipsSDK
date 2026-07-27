@@ -79,9 +79,20 @@ robustez y rendimiento, pero no cierra todavía el GE ni el lifecycle:
       skips, registra cada resultado normal 0/1/2 una sola vez para no inundar
       CatLog y etiqueta el motivo de parada (`timeout`, chord, exit, excepción
       o retorno del host).
-- [ ] Añadir una máscara/telemetría de estado GE no soportado y rechazar el
+- [x] Añadir una máscara/telemetría de estado GE no soportado y rechazar el
       draw si afecta al resultado, en vez de ignorar silenciosamente opcodes
-      desconocidos.
+      desconocidos. El brazo `default:` del decodificador registra cada
+      opcode no implementado (bitset de 256 + contador de palabras + contador
+      de draws saltados BEZIER/SPLINE/TRANSFER_START; NOP y TEXSYNC quedan
+      excluidos como no-ops reales) y mantiene taints vivos para el
+      subconjunto cuyo argumento actual hace imposible un resultado correcto
+      (ORIGIN pegajoso; color test/logic op/reverse normal/pixel masks
+      siguen su bit de enable, como estado PSP persistente). El backend
+      rechaza draws mientras haya taint (`reject_draw`, log acotado) y el
+      heartbeat del runner emite `hb ge-unsupported: words/draws/flags/mask`
+      solo cuando hay algo registrado. Cubierto en `test_ge` (host,
+      ASan/UBSan); pendiente solo de observarlo en la próxima sesión de
+      hardware.
 - [x] Gate de Vita: secuencias suspend/resume durante gpSP con GE, audio y
       MSFS activos, seguidas de salida ordenada. Evidencia: tras el fix de
       raíz `8fb57ab` (quiesce Kermit lado MIPS + re-arm de protección CDRAM

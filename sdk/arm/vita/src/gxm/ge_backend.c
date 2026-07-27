@@ -250,6 +250,12 @@ int vitamips_vita_ge_gxm_draw(void *context,
   if (!backend || !backend->platform || !backend->gxm || !state ||
       !primitive || primitive->count == 0u || primitive->count > 0xffffu)
     return -1;
+  /* An unsupported command left the state in a configuration this
+     pipeline cannot honor (see VITAMIPS_GE_UNSUPPORTED_*): rendering
+     would be wrong, so fail loudly instead. The taint clears when the
+     guest turns the feature back off. */
+  if (state->unsupported_flags)
+    return reject_draw(state, primitive, __LINE__);
   if (state->raster.clear_enabled) {
     VitaMipsGeVertexClear2D *clear_vertices;
     if (primitive->vertex_type != VITAMIPS_GE_VTYPE_CLEAR_2D ||

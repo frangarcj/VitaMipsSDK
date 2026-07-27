@@ -113,6 +113,68 @@ static void light_color(VitaMipsGeState *state, uint32_t index,
   *color = argument;
 }
 
+/* A word reached the decoder's default arm: a command this pipeline does
+   not implement. Record it (mask + count) instead of pretending it never
+   arrived, and raise/clear the live taints for the subset whose current
+   argument makes correct output impossible — the backend rejects draws
+   while any taint is set. Enables mirror persistent PSP state: turning
+   the feature back off clears the taint. BEZIER/SPLINE/TRANSFER_START
+   are whole skipped draws, counted separately so the telemetry
+   distinguishes "missing content" from "wrong state". */
+static void record_unsupported(VitaMipsGeState *state, uint32_t command,
+                               uint32_t argument)
+{
+  state->unsupported_mask[command >> 5] |= 1u << (command & 31u);
+  state->unsupported_words++;
+  switch (command) {
+  case VITAMIPS_GE_CMD_BEZIER:
+  case VITAMIPS_GE_CMD_SPLINE:
+  case VITAMIPS_GE_CMD_TRANSFER_START:
+    state->unsupported_draws++;
+    break;
+  case VITAMIPS_GE_CMD_ORIGIN:
+    state->unsupported_flags |= VITAMIPS_GE_UNSUPPORTED_ORIGIN;
+    break;
+  case VITAMIPS_GE_CMD_COLOR_TEST_ENABLE:
+    if (argument & 1u)
+      state->unsupported_flags |= VITAMIPS_GE_UNSUPPORTED_COLOR_TEST;
+    else
+      state->unsupported_flags &=
+          (uint8_t)~VITAMIPS_GE_UNSUPPORTED_COLOR_TEST;
+    break;
+  case VITAMIPS_GE_CMD_LOGIC_OP_ENABLE:
+    if (argument & 1u)
+      state->unsupported_flags |= VITAMIPS_GE_UNSUPPORTED_LOGIC_OP;
+    else
+      state->unsupported_flags &=
+          (uint8_t)~VITAMIPS_GE_UNSUPPORTED_LOGIC_OP;
+    break;
+  case VITAMIPS_GE_CMD_REVERSE_NORMAL:
+    if (argument & 1u)
+      state->unsupported_flags |= VITAMIPS_GE_UNSUPPORTED_REVERSE_NORMAL;
+    else
+      state->unsupported_flags &=
+          (uint8_t)~VITAMIPS_GE_UNSUPPORTED_REVERSE_NORMAL;
+    break;
+  case VITAMIPS_GE_CMD_MASK_RGB:
+    if (argument != 0u)
+      state->unsupported_flags |= VITAMIPS_GE_UNSUPPORTED_MASK_RGB;
+    else
+      state->unsupported_flags &=
+          (uint8_t)~VITAMIPS_GE_UNSUPPORTED_MASK_RGB;
+    break;
+  case VITAMIPS_GE_CMD_MASK_ALPHA:
+    if (argument != 0u)
+      state->unsupported_flags |= VITAMIPS_GE_UNSUPPORTED_MASK_ALPHA;
+    else
+      state->unsupported_flags &=
+          (uint8_t)~VITAMIPS_GE_UNSUPPORTED_MASK_ALPHA;
+    break;
+  default:
+    break;
+  }
+}
+
 void vitamips_ge_state_init(VitaMipsGeState *state)
 {
   if (state) {
@@ -936,6 +998,11 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
     case VITAMIPS_GE_CMD_BJUMP:
       return VITAMIPS_GE_DECODE_UNSUPPORTED_FLOW;
     default:
+      /* NOP and TEXSYNC are genuine no-ops for this pipeline; anything
+         else reaching here is a feature gap and gets recorded. */
+      if (command != VITAMIPS_GE_CMD_NOP &&
+          command != VITAMIPS_GE_CMD_TEXTURE_SYNC)
+        record_unsupported(state, command, argument);
       break;
     }
     pc++;

@@ -51,6 +51,11 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_VADDR = 0x01,
   VITAMIPS_GE_CMD_IADDR = 0x02,
   VITAMIPS_GE_CMD_PRIM = 0x04,
+  /* Commands below this comment are decoded only far enough to be
+     REJECTED or RECORDED as unsupported; see record_unsupported() in
+     ge.c and the unsupported_* telemetry in VitaMipsGeState. */
+  VITAMIPS_GE_CMD_BEZIER = 0x05,
+  VITAMIPS_GE_CMD_SPLINE = 0x06,
   VITAMIPS_GE_CMD_JUMP = 0x08,
   VITAMIPS_GE_CMD_BJUMP = 0x09,
   VITAMIPS_GE_CMD_CALL = 0x0A,
@@ -61,6 +66,7 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_BASE = 0x10,
   VITAMIPS_GE_CMD_VTYPE = 0x12,
   VITAMIPS_GE_CMD_OFFSET = 0x13,
+  VITAMIPS_GE_CMD_ORIGIN = 0x14,
   VITAMIPS_GE_CMD_REGION1 = 0x15,
   VITAMIPS_GE_CMD_REGION2 = 0x16,
   VITAMIPS_GE_CMD_LIGHTING_ENABLE = 0x17,
@@ -75,6 +81,8 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_ALPHA_TEST_ENABLE = 0x22,
   VITAMIPS_GE_CMD_DEPTH_TEST_ENABLE = 0x23,
   VITAMIPS_GE_CMD_STENCIL_TEST_ENABLE = 0x24,
+  VITAMIPS_GE_CMD_COLOR_TEST_ENABLE = 0x27,
+  VITAMIPS_GE_CMD_LOGIC_OP_ENABLE = 0x28,
   VITAMIPS_GE_CMD_MODEL_MATRIX_NUMBER = 0x3A,
   VITAMIPS_GE_CMD_MODEL_MATRIX_DATA = 0x3B,
   VITAMIPS_GE_CMD_VIEW_MATRIX_NUMBER = 0x3C,
@@ -95,6 +103,7 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_TEXTURE_V_OFFSET = 0x4B,
   VITAMIPS_GE_CMD_OFFSET_X = 0x4C,
   VITAMIPS_GE_CMD_OFFSET_Y = 0x4D,
+  VITAMIPS_GE_CMD_REVERSE_NORMAL = 0x51,
   VITAMIPS_GE_CMD_COLOR_MATERIAL = 0x53,
   VITAMIPS_GE_CMD_MATERIAL_EMISSIVE = 0x54,
   VITAMIPS_GE_CMD_MATERIAL_AMBIENT = 0x55,
@@ -181,6 +190,7 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_TEXTURE_LEVEL = 0xC8,
   VITAMIPS_GE_CMD_TEXTURE_FUNCTION = 0xC9,
   VITAMIPS_GE_CMD_TEXTURE_FLUSH = 0xCB,
+  VITAMIPS_GE_CMD_TEXTURE_SYNC = 0xCC,
   /* sceGuFog(near, far, color) emits far, 1/(far-near) and the color. */
   VITAMIPS_GE_CMD_FOG_FAR = 0xCD,
   VITAMIPS_GE_CMD_FOG_SLOPE = 0xCE,
@@ -204,7 +214,10 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_BLEND_MODE = 0xDF,
   VITAMIPS_GE_CMD_BLEND_FIXED_SRC = 0xE0,
   VITAMIPS_GE_CMD_BLEND_FIXED_DST = 0xE1,
-  VITAMIPS_GE_CMD_DEPTH_MASK = 0xE7
+  VITAMIPS_GE_CMD_DEPTH_MASK = 0xE7,
+  VITAMIPS_GE_CMD_MASK_RGB = 0xE8,
+  VITAMIPS_GE_CMD_MASK_ALPHA = 0xE9,
+  VITAMIPS_GE_CMD_TRANSFER_START = 0xEA
 };
 
 enum VitaMipsGeClearFlag {
@@ -375,6 +388,19 @@ typedef struct VitaMipsGeLightingState {
   uint8_t mode;
 } VitaMipsGeLightingState;
 
+/* Live taints raised by unsupported commands whose CURRENT argument makes
+   correct output impossible (record_unsupported() in ge.c). While any bit
+   is set the backend must reject draws instead of rendering wrong results;
+   enable-style commands clear their bit when the feature is turned back
+   off, mirroring persistent PSP state. ORIGIN never clears: once jump
+   origins are wrong, later addressing cannot be trusted. */
+#define VITAMIPS_GE_UNSUPPORTED_ORIGIN (1u << 0)
+#define VITAMIPS_GE_UNSUPPORTED_COLOR_TEST (1u << 1)
+#define VITAMIPS_GE_UNSUPPORTED_LOGIC_OP (1u << 2)
+#define VITAMIPS_GE_UNSUPPORTED_MASK_RGB (1u << 3)
+#define VITAMIPS_GE_UNSUPPORTED_MASK_ALPHA (1u << 4)
+#define VITAMIPS_GE_UNSUPPORTED_REVERSE_NORMAL (1u << 5)
+
 typedef struct VitaMipsGeState {
   uint32_t command[256];
   /* PSP GE affine matrices contain four float3 columns; projection is 4x4. */
@@ -394,6 +420,15 @@ typedef struct VitaMipsGeState {
   /* GE address of the first unexecuted word when a decode returns STALLED;
      a later segment resumes exactly there via VitaMipsGeExec.resume_pc. */
   uint32_t stall_pc;
+  /* Unsupported-command telemetry, persistent across lists like the rest
+     of the state (NOP and TEXSYNC excluded — true no-ops here):
+     one bit per command byte ever swallowed by the decoder's default arm,
+     a total word count, and a count of whole draw-class commands skipped
+     (BEZIER/SPLINE/TRANSFER_START — content those would have produced is
+     simply missing). unsupported_flags below holds the live taints. */
+  uint32_t unsupported_mask[8];
+  uint32_t unsupported_words;
+  uint32_t unsupported_draws;
   VitaMipsGeRasterState raster;
   VitaMipsGeTextureState texture;
   VitaMipsGeLightingState lighting;
@@ -407,7 +442,8 @@ typedef struct VitaMipsGeState {
   uint8_t matrix_cursor[4];
   uint8_t saw_finish;
   uint8_t saw_end;
-  uint8_t reserved;
+  /* VITAMIPS_GE_UNSUPPORTED_* bits; nonzero means draws must be rejected. */
+  uint8_t unsupported_flags;
 } VitaMipsGeState;
 
 typedef struct VitaMipsGePrimitive {

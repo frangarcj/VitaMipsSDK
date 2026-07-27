@@ -430,6 +430,25 @@ int main(void)
                           vitamips_vita_gxm_ge_texture_cache_resets(
                               host.gxm),
                           vitamips_vita_gxm_last_stage(host.gxm));
+            /* Unsupported-GE telemetry (roadmap: no silent opcode drops):
+               only when something was actually recorded, so a clean title
+               keeps a clean log. mask words print high-to-low, opcodes
+               0xE0-0xFF first. */
+            if (ge.state.unsupported_words != 0u)
+              sceClibPrintf("[VitaMips] hb ge-unsupported: words=%u "
+                            "draws=%u flags=%02x mask=%08x%08x%08x%08x"
+                            "%08x%08x%08x%08x\n",
+                            (unsigned)ge.state.unsupported_words,
+                            (unsigned)ge.state.unsupported_draws,
+                            (unsigned)ge.state.unsupported_flags,
+                            (unsigned)ge.state.unsupported_mask[7],
+                            (unsigned)ge.state.unsupported_mask[6],
+                            (unsigned)ge.state.unsupported_mask[5],
+                            (unsigned)ge.state.unsupported_mask[4],
+                            (unsigned)ge.state.unsupported_mask[3],
+                            (unsigned)ge.state.unsupported_mask[2],
+                            (unsigned)ge.state.unsupported_mask[1],
+                            (unsigned)ge.state.unsupported_mask[0]);
           }
           last_presents = presents;
           last_heartbeat = now;

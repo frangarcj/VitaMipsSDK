@@ -1038,6 +1038,63 @@ int main(void)
     }
   }
 
+  /* Unsupported-command telemetry: unknown opcodes are recorded in the
+     mask/word count, true no-ops (NOP, TEXSYNC) are not, skipped
+     draw-class commands are counted apart, and the live taints follow
+     their argument — persisting across list boundaries like the rest of
+     the PSP state, with ORIGIN sticky. */
+  {
+    VitaMipsGeState state;
+    DrawCapture capture;
+    static const uint32_t unsupported_list[] = {
+      0x00000000u, /* NOP: not recorded */
+      0xcc000000u, /* TEXSYNC: not recorded */
+      0xf0000000u, /* reserved: recorded, no taint */
+      0x20000001u, /* dither enable: recorded, no taint */
+      0x27000001u, /* color test enable: live taint */
+      0x05000010u, /* BEZIER: skipped draw */
+      0x0c000000u  /* END */
+    };
+    static const uint32_t untaint_list[] = {
+      0x27000000u, /* color test disable clears its taint */
+      0x0c000000u
+    };
+    static const uint32_t origin_list[] = {
+      0xe8ffffffu, /* MASK RGB nonzero: live taint */
+      0xe8000000u, /* MASK RGB zero clears it */
+      0x14000000u, /* ORIGIN: sticky taint */
+      0x0c000000u
+    };
+    memset(&capture, 0, sizeof(capture));
+    vitamips_ge_state_init(&state);
+    CHECK(vitamips_ge_decode(&state, unsupported_list,
+                             sizeof(unsupported_list) / 4u, capture_draw,
+                             &capture) == VITAMIPS_GE_DECODE_OK);
+    CHECK(state.unsupported_words == 4u);
+    CHECK(state.unsupported_draws == 1u);
+    CHECK(state.unsupported_flags == VITAMIPS_GE_UNSUPPORTED_COLOR_TEST);
+    CHECK((state.unsupported_mask[0xf0u >> 5] &
+           (1u << (0xf0u & 31u))) != 0u);
+    CHECK((state.unsupported_mask[0x27u >> 5] &
+           (1u << (0x27u & 31u))) != 0u);
+    CHECK((state.unsupported_mask[0] & 1u) == 0u);
+    CHECK((state.unsupported_mask[0xccu >> 5] &
+           (1u << (0xccu & 31u))) == 0u);
+    vitamips_ge_state_begin_list(&state);
+    CHECK(state.unsupported_flags == VITAMIPS_GE_UNSUPPORTED_COLOR_TEST);
+    CHECK(state.unsupported_words == 4u);
+    CHECK(vitamips_ge_decode(&state, untaint_list,
+                             sizeof(untaint_list) / 4u, capture_draw,
+                             &capture) == VITAMIPS_GE_DECODE_OK);
+    CHECK(state.unsupported_flags == 0u);
+    CHECK(state.unsupported_words == 5u);
+    CHECK(vitamips_ge_decode(&state, origin_list,
+                             sizeof(origin_list) / 4u, capture_draw,
+                             &capture) == VITAMIPS_GE_DECODE_OK);
+    CHECK(state.unsupported_flags == VITAMIPS_GE_UNSUPPORTED_ORIGIN);
+    CHECK(state.unsupported_words == 8u);
+  }
+
   puts("ok: PSP GE alpha/stencil state, stall and draw events");
   return 0;
 }
