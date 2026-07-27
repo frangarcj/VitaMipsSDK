@@ -1160,8 +1160,23 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
 - [x] Persistir en disco los GXP fijos producidos por vitaShaRK con formato
       versionado y validación de fuente, ABI y checksum; el warm start omite
       el compilador. Extender la clave al añadir fog/iluminación dinámica.
-- [ ] Sacar del mutex GXM el decode y la preparación de IR que no necesitan
-      tocar el contexto gráfico; medir contención con listas grandes.
+- [ ] Ampliar la visibilidad ARM/GXM de la RAM del guest de 8 a 64 MiB. El
+      corte actual es `VITAMIPS_CDRAM_SIZE` (contrato de bring-up, calcado
+      de los registros de protección) — no el mapeo: SceCompat entrega la
+      base del bloque completo y el probe 43 midió los 64 MiB respaldados.
+      Diseño en dos niveles: el contrato RPC/tokens/payload se queda en
+      8 MiB (su dominio real) y un `VITAMIPS_GUEST_RAM_SIZE = 0x04000000`
+      amplía solo los bounds de `vitamips_mips_cdram_offset`/`map_mips` y
+      el tamaño del `sceGxmMapMemory`, con tope duro exacto en 0x0c000000
+      (cruzarlo cuelga el bus Allegrex). Exige probe de hardware previo:
+      contigüidad de la VA ARM más allá de +0x800000, GXM map del rango
+      completo y una textura GE muestreada desde user RAM. Premio: el GE
+      lee cualquier RAM del guest (semántica PSP real) y desaparece la
+      clase "coloca tus buffers en la ventana" — salvo listas GU, que
+      siguen abajo por el alias KU1 de libpspgu (fix: sección de linker,
+      ver docs/superpsx-port.md). Contra: el bounds check es también la
+      valla de contención frente a punteros basura del guest; ampliarla es
+      una decisión consciente.
 - [ ] Sustituir el crecimiento monotónico de la caché/arena de texturas por
       almacenamiento reclamable protegido por fences, con fallback explícito
       en vez de degradarse definitivamente al agotarse.
