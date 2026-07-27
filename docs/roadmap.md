@@ -1144,10 +1144,17 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
   - [x] Repetir el smoke de hardware tras integrar el gestor KU (2026-07-16):
         Kermit `398/398`, display `delta=3`, audio `64/64` y filesystem 53
         requests; todos terminaron PASS, sin timeout, bad request ni excepción.
-  - [ ] Diseñar PSX fastmem sin page faults: máscaras para RAM/mirrors, tabla
-        software para BIOS/MMIO, slow path del DRC y dirty tracking medido.
+  - [x] Diseñar PSX fastmem sin page faults. Resuelto por adopción, no
+        desde cero: SuperPSX (`~/Fun/ps2/superpsx`) ya implementa el modelo
+        exacto que Allegrex exige — `mem_lut` software de 65536 entradas
+        (páginas de 64 KiB, mirrors kuseg/kseg incluidos) + fast paths
+        inline con range-check en el JIT, cero mmap/señales/guard pages.
+        Ver docs/superpsx-port.md (auditoría 2026-07-27).
   - [ ] Publicar code cache DRC con writeback D-cache e invalidate I-cache;
         usar canarios/límites software porque no existen guard pages TLB.
+        SuperPSX ya publica con `sceKernelDcacheWritebackAll` +
+        `sceKernelIcacheInvalidateAll` (la pareja que nuestro CRT conserva);
+        queda validarlo bare-metal en la etapa 1 del port.
 - [x] Mantener en RAM los programas fijos y variantes alpha/blend ya
       implementadas, con caché por el estado que afecta al programa GXM.
 - [x] Persistir en disco los GXP fijos producidos por vitaShaRK con formato
@@ -1173,20 +1180,36 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
 - [x] Mantener 480x272 como semántica PSP y ofrecer 960x544 como extensión
       explícita, no como cambio silencioso de `sceDisplay` (`c5b0612`).
 
-## Fase 9 — Camino al emulador arcade PSX
+## Fase 9 — Camino al emulador PSX (port de SuperPSX)
 
-- [ ] Usar el mapa software de 8.7 como cimiento; Allegrex no permite fastmem
-      por reserva virtual/page faults ni mirrors TLB.
-- [ ] Ejecutar tests CPU de SuperPSX headless en Allegrex.
-- [ ] Ejecutar tests GTE/VFPU.
-- [ ] Integrar DRC R3000A→Allegrex.
-- [ ] Reutilizar el frontend GE/GXM para las listas producidas por POPS o por
-      el backend GPU del emulador, sin crear un segundo protocolo gráfico.
-- [ ] Integrar input snapshot.
-- [ ] Integrar ring de audio/SPU.
-- [ ] Integrar filesystem/ROMs.
+Plan detallado en **docs/superpsx-port.md** (2026-07-27). La base no se
+escribe desde cero: se porta el target PSP de SuperPSX al estilo gpSP
+(compilar contra el SDK sin stubs, cerrar los huecos que destape, validar
+por etapas). El dynarec ya emite Allegrex nativo, el fastmem ya es tabla
+software y la GPU ya habla sceGu/GE, así que las piezas de abajo se
+redefinen como etapas del port:
+
+- [x] Usar el mapa software de 8.7 como cimiento — es el `mem_lut` + SMRV
+      que SuperPSX ya trae (ver 8.7 y docs/superpsx-port.md).
+- [ ] Etapa 0: rama `vitamips` en superpsx; enlaza contra el SDK sin stubs
+      PSP no autorizados.
+- [ ] Etapa 1: `jit_playground`/`int_playground`/`gte_playground` como
+      payloads headless en Allegrex (cubre "tests CPU" y "tests GTE/VFPU";
+      valida setjmp y la publicación del code cache bare-metal).
+- [ ] Etapa 2: BIOS/shell PSX con GPU por el servicio GE a 480×272 (VRAM
+      PSX en la eDRAM emulada); vigilar `hb ge-unsupported` (TRANSFER de
+      sceGuCopyImage, PMSK) y los reject_draw como medición de gaps.
+- [ ] Etapa 3: SPU por el servicio de audio (bloques 512, pacing upstream
+      por audio; caer a vcount si repite el síntoma 42 Hz de gpSP).
+- [ ] Etapa 4: ISO/CUE + memcards por MSFS; `superpsx.ini` desde ux0;
+      arrancar un juego real, guardar y recargar.
+- [ ] Etapa 5: ps1-tests (48 EXEs con ground truth) dentro del emulador en
+      Vita + comparación VRAM con el tooling Python; perfilado del dynarec
+      en Allegrex@333.
+- [ ] Etapa 6 (después): enhanced 960×544 por el target extendido y
+      servicios nuevos si hacen falta (transfer GE nativo, ME para MDEC).
 - [ ] Medir pipeline N/N-1.
-- [ ] Arrancar un target ZN-1 mínimo.
+- [ ] Arrancar un target ZN-1 mínimo (arcade; hereda todo lo anterior).
 
 ## Fase 9b — Port de gpSP como carga real intermedia
 
