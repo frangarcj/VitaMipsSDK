@@ -1,0 +1,4 @@
+SAMPLE_NAME := SuperMips
+SAMPLE_PSPCOMPAT := 1
+SAMPLE_LIBS := -lpspgu -lm
+SAMPLE_FEATURES := ge audio
