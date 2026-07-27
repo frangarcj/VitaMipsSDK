@@ -1,6 +1,7 @@
 #include <errno.h>
 #include <stdint.h>
 #include <sys/time.h>
+#include <sys/times.h>
 #include <time.h>
 
 #include <vitamips/clock.h>
@@ -41,6 +42,24 @@ int _gettimeofday(struct timeval *time_value, void *timezone_value)
   time_value->tv_sec = (time_t)(usec / 1000000ull);
   time_value->tv_usec = (suseconds_t)(usec % 1000000ull);
   return 0;
+}
+
+/* Newlib's clock() is _times() plus an addition, and the PSP toolchain sets
+   CLOCKS_PER_SEC to 1000000 - so the process time this reports has to be
+   microseconds. Bare metal has one runnable image and no kernel/user split:
+   elapsed monotonic time is the whole of it. */
+clock_t _times(struct tms *buffer)
+{
+  clock_t now = (clock_t)vitamips_time_monotonic_us();
+  if (!buffer) {
+    errno = EINVAL;
+    return (clock_t)-1;
+  }
+  buffer->tms_utime = now;
+  buffer->tms_stime = 0;
+  buffer->tms_cutime = 0;
+  buffer->tms_cstime = 0;
+  return now;
 }
 
 int clock_gettime(clockid_t clock_id, struct timespec *time_value)

@@ -338,6 +338,31 @@ int sceKernelDelayThread(SceUInt delay)
 
 int sceKernelDelayThreadCB(SceUInt delay) { return sceKernelDelayThread(delay); }
 
+/* Sony's system time is a free-running microsecond counter, the same unit the
+   scheduler already runs on. Applications use the Low variant as a cheap
+   frame/profiling stamp, so it must be truncation of the wide value rather
+   than an independent clock. */
+SceInt64 sceKernelGetSystemTimeWide(void)
+{
+  return (SceInt64)vitamips_time_monotonic_us();
+}
+
+int sceKernelGetSystemTime(SceKernelSysClock *clock)
+{
+  uint64_t now;
+  if (!clock)
+    return SCE_KERNEL_ERROR_ILLEGAL_ADDR;
+  now = vitamips_time_monotonic_us();
+  clock->low = (SceUInt32)now;
+  clock->hi = (SceUInt32)(now >> 32);
+  return 0;
+}
+
+unsigned int sceKernelGetSystemTimeLow(void)
+{
+  return (unsigned int)vitamips_time_monotonic_us();
+}
+
 int sceKernelSleepThread(void)
 {
   VitaMipsThread *thread = &g_threads[g_current];

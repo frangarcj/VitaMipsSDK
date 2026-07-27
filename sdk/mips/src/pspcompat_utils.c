@@ -23,3 +23,18 @@ void sceKernelDcacheWritebackInvalidateRange(const void *address,
 {
   vitamips_cache_writeback_invalidate_range(address, size);
 }
+
+/* Sony's invalidate-only variant drops clean lines without writing them back.
+   VitaMips exposes writeback-invalidate (Allegrex 0x1b) instead: it produces
+   the same post-condition - the next load misses and re-reads memory - and
+   only differs when the caller deliberately discards dirty lines it wrote
+   itself, which is a data-loss pattern no caller should rely on. */
+void sceKernelDcacheInvalidateRange(const void *address, unsigned int size)
+{
+  vitamips_cache_writeback_invalidate_range(address, size);
+}
+
+void sceKernelIcacheInvalidateAll(void)
+{
+  vitamips_cache_invalidate_instruction_all();
+}
