@@ -24,11 +24,17 @@ void sceKernelDcacheWritebackInvalidateRange(const void *address,
   vitamips_cache_writeback_invalidate_range(address, size);
 }
 
-/* Sony's invalidate-only variant drops clean lines without writing them back.
-   VitaMips exposes writeback-invalidate (Allegrex 0x1b) instead: it produces
-   the same post-condition - the next load misses and re-reads memory - and
-   only differs when the caller deliberately discards dirty lines it wrote
-   itself, which is a data-loss pattern no caller should rely on. */
+/* Sony's variant is hit-invalidate (0x19): dirty lines are DISCARDED, so a
+   caller whose buffer was rewritten by an external producer (GE transfer,
+   DMA) after unflushed CPU stores still reads the producer's fresh data.
+   VitaMips maps this onto writeback-invalidate (0x1b), which in that exact
+   pattern first pushes the stale dirty lines out and CLOBBERS the fresh
+   data. Today no such producer exists - the GE backend does not execute
+   TRANSFER, so nothing external writes CPU-shadowed buffers - which makes
+   the two equivalent for every current caller while never losing writes.
+   TRIPWIRE: implementing GE block transfer (sceGuCopyImage) makes the
+   difference real; this shim must become a faithful hit-invalidate (with
+   Sony's edge-line writeback for partial lines) in the same change. */
 void sceKernelDcacheInvalidateRange(const void *address, unsigned int size)
 {
   vitamips_cache_writeback_invalidate_range(address, size);

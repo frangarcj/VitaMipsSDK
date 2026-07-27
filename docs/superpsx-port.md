@@ -52,7 +52,12 @@ Del lado SDK (mismo patrón que los que gpSP destapó y cerramos):
    SuperPSX tiene fallback a memcpy, así que no bloquea el arranque, pero
    el block transfer GE es el primer candidato a feature nueva de fase 8
    que este port financia. La telemetría `hb ge-unsupported` dirá si el
-   fallback basta o cuánto cuesta.
+   fallback basta o cuánto cuesta. AVISO acoplado: el shim de
+   `sceKernelDcacheInvalidateRange` (etapa 0) es writeback-invalidate, no
+   el hit-invalidate de Sony; es equivalente mientras ningún productor
+   externo escriba buffers sombreados por la CPU, pero implementar el
+   TRANSFER exige convertirlo en hit-invalidate fiel en el mismo cambio
+   (tripwire comentado en pspcompat_utils.c).
 3. **Máscara/stencil GP0(E6)**: el backend PSP la parsea y la ignora
    (upstream); si algún juego la usa de verdad, en nuestro stack aparecerá
    como PMSK en la telemetría. No es regresión del port.
