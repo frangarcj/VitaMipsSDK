@@ -151,7 +151,8 @@ Steps 1-4 fix the architecture; 5-7 turn the tree into the importable SDK.
 
 ## Reference sample
 
-`samples/42-host-contract` (built, hardware validation pending) demonstrates
+`samples/42-host-contract` (hardware-validated 2026-07: `adds=8/8 stat=1
+echo=1 reject=1` PASS on Vita) demonstrates
 the new architecture end to end:
 
 - Its own ARM composition root (`arm/main.c`) linking `libvitamips_host`,

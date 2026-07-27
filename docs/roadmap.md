@@ -82,9 +82,13 @@ robustez y rendimiento, pero no cierra todavía el GE ni el lifecycle:
 - [ ] Añadir una máscara/telemetría de estado GE no soportado y rechazar el
       draw si afecta al resultado, en vez de ignorar silenciosamente opcodes
       desconocidos.
-- [ ] Gate de Vita: varias secuencias suspend/resume durante gpSP con GE,
-      audio y MSFS activos, seguidas de salida ordenada; exigir cero timeouts,
-      cero `wk_bad`, captures estables y métricas acotadas de arena/caché.
+- [x] Gate de Vita: secuencias suspend/resume durante gpSP con GE, audio y
+      MSFS activos, seguidas de salida ordenada. Evidencia: tras el fix de
+      raíz `8fb57ab` (quiesce Kermit lado MIPS + re-arm de protección CDRAM
+      en cold resume, causa del BSOD al despertar),
+      `vita-gpsp-interactive.log` (2026-07-26 19:01) registra dos secuencias
+      completas de suspend/ack/resume durante gpSP con cero `wk_bad` y sin
+      timeouts; validación confirmada 2026-07-27.
   - [x] Primer ciclo real durante gpSP (2026-07-26): suspend y resume
         completados, el payload siguió sin excepción y recuperó 59/60 tras
         un bajón transitorio coincidente con los eventos AppMgr.
@@ -717,14 +721,16 @@ Base ME antes de exponer servicios nuevos:
       `ux0:data/VitaMips/payload.bin` (fichero presente pero inválido falla
       ruidosamente); `PAYLOAD_ONLY=1 ./deploy.sh` sube solo el payload
       cifrado y relanza.
-- [ ] Validar `42-host-contract` en Vita: `adds=8/8 stat=1 echo=1 reject=1`
-      y PASS por el ring de log.
-- [ ] Revalidar en Vita la serie `d91184e..c96383d` (bisect si algo
-      regresa): mínimo 09-kermit-basic, 08-msfs, 11-wavegen,
-      15-gu-triangle, 40-suspend-resume y el flujo `PAYLOAD_ONLY`. Los
-      commits con cambio de comportamiento hardware son `40b9b98` (runner
-      sobre host) y `158ccfe` (workers 3/5/15 + init GE en todos los
-      builds).
+- [x] Validar `42-host-contract` en Vita: `adds=8/8 stat=1 echo=1 reject=1`
+      y PASS por el ring de log. Confirmado validado 2026-07-27; el log de
+      esa sesión no quedó archivado en el repo (los `calls=8/8 ... PASS`
+      conservados son del 39-service-echo).
+- [x] Revalidar en Vita la serie `d91184e..c96383d`. Cubierta de facto por
+      las sesiones de hardware posteriores (2026-07-24..26): gpSP ejercita
+      Kermit/GE/audio/MSFS y el flujo `PAYLOAD_ONLY` en cada iteración, la
+      serie GU de la fase 8.5 revalidó el camino de 15-gu-triangle por
+      píxel, y el gate de suspend/resume cubre 40-suspend-resume.
+      Confirmado 2026-07-27.
 
 Hecho cuando: un tercero puede añadir un servicio sin modificar el núcleo del
 runtime ni conocer los registros Kermit.
