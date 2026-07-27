@@ -67,11 +67,33 @@ texture windowing sin implementar en PSP, GP1 mayormente stubs en PSP.
 
 ## Etapas
 
-**Etapa 0 — rama `vitamips` en superpsx.** Como en gpSP: rama propia, diff
-upstream mínimo, build CMake apuntando al toolchain PSP habitual pero
-enlazando contra las libs del SDK. Criterio: `EBOOT`/payload enlaza sin
-stubs PSP no autorizados (mismo check de símbolos que la suite ya hace para
-supermips).
+**Etapa 0 — rama `vitamips` en superpsx. CERRADA (2026-07-27).** Como en
+gpSP: rama propia, diff upstream mínimo, y un `vitamips/Makefile` propio
+(no CMake: replica las listas de fuentes PSP y deja `CMakeLists.txt`
+intacto) que enlaza contra `libvitamips_pspcompat` + `libvitamips_mips` con
+`linker-bigmem.x`. Enlazan limpios `superpsx.elf` y los tres playgrounds
+(`jit`/`int`/`gte`), cero símbolos sin resolver y cero stubs de import PSP
+— el mismo check que la suite aplica a supermips. `superpsx.bin` son
+356 KiB frente al límite de 0x1e0000; `make -C vitamips payloads` deja los
+`.bin` cifrados por pcbctool listos para el runner FROM_FILE.
+
+Huecos reales que destapó el enlace, todos cerrados del lado SDK: `_times`
+(newlib `clock()`, microsegundos sobre el reloj monotónico),
+`sceKernelIcacheInvalidateAll`, `sceKernelDcacheInvalidateRange` y la
+familia `sceKernelGetSystemTime{,Wide,Low}`. `setjmp`/`longjmp` resuelven
+desde newlib sin nada extra (y hoy ni se usan: `cpu.c` ya aborta el bloque
+por retorno explícito, no por salto largo). `fstat`, `-lpsppower` y
+`pspdebug` ya estaban cubiertos.
+
+Hallazgo para la etapa 2, medido en el ELF enlazado: `display_list[2]`
+(2 MiB de listas GU de `gpu_psp_core.c`) cae en `.bss` de user RAM, en
+0x88882700 — fuera de la ventana CDRAM 0x08000000..0x08800000, así que el
+ARM no puede leerla y toda submission GE fallaría. Hay que moverla a una
+región CDRAM (precedente gpSP: `vitamips_cdram_user_region_acquire`); el
+hueco libre entre el arena de listas y la eDRAM emulada
+(0x080c0000..0x08300000, 2.25 MiB) le da sitio. El buffer de código de
+4 MiB (`tcache_data`, 0x88ac3d00) y `psx_ram`/`psx_vram_shadow` (heap, tras
+`.bss`) sí están donde deben: user RAM ejecutable, lejos de 0x8c000000.
 
 **Etapa 1 — playgrounds headless en Allegrex (cierra "tests CPU SuperPSX
 headless" de fase 9).** `jit_playground` e `int_playground` enlazan el
