@@ -1141,6 +1141,18 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
 - [ ] Sustituir el crecimiento monotónico de la caché/arena de texturas por
       almacenamiento reclamable protegido por fences, con fallback explícito
       en vez de degradarse definitivamente al agotarse.
+- [ ] Ampliar el presupuesto de vértices GE cuando un título lo roce (hoy
+      `VITAMIPS_GXM_GE_VERTEX_CAPACITY` = 4096 → 682 quads GU_SPRITES por
+      escena; supermips mide ~310-410 vía su heartbeat). Dos palancas, en
+      orden: (1) subir la capacidad — coste 144 KB por arena (+432 KB las
+      tres) por cada +4096 vértices de 36 B, techo lejano en índices u16;
+      (2) deduplicar por índices reales el lowering de sprites: hoy emite 6
+      vértices/quad (4 únicos + 2 duplicados) y el draw ya es indexado pero
+      con índices identidad (`ge.c`), así que emitir 4 vértices + patrón
+      `0,1,2,2,1,3` daría 682 → 1024 quads sin memoria extra. Strips no
+      sirven: los quads sueltos exigen degenerados que devuelven el coste.
+      No tocar antes de validar `ext_target` en hardware — camino caliente
+      validado; el disparador es `quad_high_water`/`dropped` del heartbeat.
 - [x] Mantener 480x272 como semántica PSP y ofrecer 960x544 como extensión
       explícita, no como cambio silencioso de `sceDisplay` (`c5b0612`).
 
