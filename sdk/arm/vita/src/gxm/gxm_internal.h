@@ -255,6 +255,18 @@ struct VitaMipsVitaGxm {
   SceGxmDepthStencilSurface psp_depth_surface;
   SceUID psp_depth_uid;
   SceUID psp_stencil_uid;
+  /* Vita-extended 960x544 GE target. Dedicated for the same reason
+     psp_target exists: GE scenes and the scanout/presenter scenes overlap
+     in flight (sceGxmEndScene is asynchronous and the host tick begins the
+     scanout scene as soon as the mutex is free), and gxm->target is sized
+     for scenesPerFrame=1. Extended-mode GE scenes borrowing gxm->target
+     put two-plus concurrent scenes on that one target, which corrupts its
+     internal tiling jobs - seen on hardware as misplaced/stale tile
+     rectangles. */
+  SceGxmRenderTarget *ext_target;
+  SceGxmDepthStencilSurface ext_depth_surface;
+  SceUID ext_depth_uid;
+  SceUID ext_stencil_uid;
   SceGxmColorSurface ge_frame_surface;
   SceGxmDepthStencilSurface ge_depth_surface;
   void *ge_frame_pixels;

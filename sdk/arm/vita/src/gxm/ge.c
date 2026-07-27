@@ -371,6 +371,15 @@ static SceGxmProgram *compile_ge_shader(const char *source, shark_type type)
    not touch anything outside what ge_init() itself owns. */
 static void ge_init_rollback(VitaMipsVitaGxm *gxm)
 {
+  if (gxm->ext_target) {
+    sceGxmDestroyRenderTarget(gxm->ext_target);
+    gxm->ext_target = NULL;
+  }
+  vitamips_vita_gxm_free(gxm->ext_depth_uid);
+  gxm->ext_depth_uid = -1;
+  vitamips_vita_gxm_free(gxm->ext_stencil_uid);
+  gxm->ext_stencil_uid = -1;
+
   if (gxm->psp_target) {
     sceGxmDestroyRenderTarget(gxm->psp_target);
     gxm->psp_target = NULL;
@@ -1250,6 +1259,48 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
     sceGxmDepthStencilSurfaceSetForceStoreMode(
         &gxm->psp_depth_surface, SCE_GXM_DEPTH_STENCIL_FORCE_STORE_ENABLED);
   }
+  {
+    SceGxmRenderTargetParams target;
+    void *depth;
+    void *stencil;
+    memset(&target, 0, sizeof(target));
+    /* 544 is already 32-aligned, so unlike the PSP target no padding row
+       block is needed. See gxm_internal.h for why extended GE scenes must
+       not share gxm->target with the scanout/presenter. */
+    target.width = VITAMIPS_GXM_WIDTH;
+    target.height = VITAMIPS_GXM_HEIGHT;
+    target.scenesPerFrame = 1;
+    target.multisampleMode = SCE_GXM_MULTISAMPLE_NONE;
+    target.driverMemBlock = -1;
+    gxm->last_stage = "create extended render target";
+    if ((result = sceGxmCreateRenderTarget(&target, &gxm->ext_target)) < 0)
+      goto fail;
+    depth = vitamips_vita_gxm_alloc(
+        VITAMIPS_GXM_WIDTH * VITAMIPS_GXM_HEIGHT * 4u,
+        SCE_GXM_MEMORY_ATTRIB_READ | SCE_GXM_MEMORY_ATTRIB_WRITE,
+        &gxm->ext_depth_uid);
+    stencil = vitamips_vita_gxm_alloc(
+        VITAMIPS_GXM_WIDTH * VITAMIPS_GXM_HEIGHT * 4u,
+        SCE_GXM_MEMORY_ATTRIB_READ | SCE_GXM_MEMORY_ATTRIB_WRITE,
+        &gxm->ext_stencil_uid);
+    if (!depth || !stencil) {
+      result = -1;
+      goto fail;
+    }
+    gxm->last_stage = "init extended depth surface";
+    if ((result = sceGxmDepthStencilSurfaceInit(
+             &gxm->ext_depth_surface, SCE_GXM_DEPTH_STENCIL_FORMAT_S8D24,
+             SCE_GXM_DEPTH_STENCIL_SURFACE_TILED, VITAMIPS_GXM_STRIDE,
+             depth, stencil)) < 0)
+      goto fail;
+    /* Same persistence contract as psp_depth_surface: contents must survive
+       every mid-list scene break (stall/resume, target switch, arena
+       rotation). */
+    sceGxmDepthStencilSurfaceSetForceLoadMode(
+        &gxm->ext_depth_surface, SCE_GXM_DEPTH_STENCIL_FORCE_LOAD_ENABLED);
+    sceGxmDepthStencilSurfaceSetForceStoreMode(
+        &gxm->ext_depth_surface, SCE_GXM_DEPTH_STENCIL_FORCE_STORE_ENABLED);
+  }
   gxm->ge_initialized = 1;
   gxm->last_stage = "GE dynamic shader ready";
   return 0;
@@ -1488,9 +1539,10 @@ static int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
       const SceGxmValidRegion valid = { width - 1u, height - 1u };
       SceGxmDepthStencilSurface *depth_surface =
           !private_stencil && depth_pixels ? &gxm->ge_depth_surface :
-          (extended ? &gxm->depth_surface : &gxm->psp_depth_surface);
+          (extended ? &gxm->ext_depth_surface : &gxm->psp_depth_surface);
       result = sceGxmBeginScene(
-          gxm->context, 0, extended ? gxm->target : gxm->psp_target, &valid,
+          gxm->context, 0, extended ? gxm->ext_target : gxm->psp_target,
+          &valid,
           NULL, NULL, &gxm->ge_frame_surface,
           depth_surface);
     }
