@@ -1123,6 +1123,19 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
           no publica una excepción fatal.
     - [x] Validar en Vita `27-memory-alias-probe`: KU0=KU1=seed y registro
           `0xCCCCCCCC -> 0xCCCCCCFC -> 0xCCCCCCCC`.
+    - [ ] Probe KU sobre la ventana bigmem (0x08800000+): lectura/escritura
+          restaurada por KU0 `0x08800000` y KU1 `0x48800000` con la
+          recuperación guardada existente. Motivo: el "KU imposible más allá
+          de 8 MiB" actual es una inferencia — los nibbles miden la región
+          BAJA, cuyo propósito en PSP real es proteger el kernel de user; la
+          RAM de usuario pudo no estar gated nunca, y bajo Adrenaline el
+          kernel PSP real hace un init de memoria que nosotros no
+          replicamos. Si el probe pasa: relink de `linker-bigmem.x` a base
+          KUSEG y desaparece el caso especial de listas GU (alias
+          `|0x40000000` válido en toda la app, semántica homebrew
+          completa). Si da DBE: revertir el init de memoria de `sysmem`
+          más allá de `0xABE0` (¿más bancos?, ¿granularidad por
+          `0xBC100040`=0xF0000003?) y replicarlo como la transición C→F→C.
   - [x] Revertir la inicialización Sony de protección antes de modificar bits:
         `sysmem.elf:0xABE0` implementa el nibble por bloque; Power Lock/TryLock
         usa `F`, Unlock usa `0` y loadexec restaura `C`. La prueba usa sólo la

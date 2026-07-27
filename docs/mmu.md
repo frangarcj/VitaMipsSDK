@@ -50,7 +50,17 @@ nibble por bloque de 256 KiB. `kermit_power.elf` usa `F` al completar
 
 Por tanto, para VitaMips, `C` es el estado Sony ordinario que deja utilizables
 K0/K1 pero no KU0/KU1; `F` es el estado Sony que expone también la ventana de
-usuario. El sample transaccional usa esa transición, no valores descubiertos
+usuario.
+
+AVISO sobre el alcance de esta conclusión (2026-07-27): todo lo anterior se
+midió sobre la región BAJA (0x08000000..0x087fffff), cuyo propósito en una
+PSP real es proteger el kernel frente a código de usuario. NO se ha probado
+acceso KU sobre la ventana bigmem (0x08800000+), que en PSP real es RAM de
+usuario y pudo no estar gated nunca; bajo Adrenaline el kernel PSP completo
+hace su init de memoria y el homebrew usa esos punteros KUSEG con
+normalidad. "KU imposible más allá de 8 MiB" es hoy una inferencia, no una
+medición — probe pendiente en el roadmap (fase 8.7); si pasa, un relink de
+`linker-bigmem.x` a base KUSEG elimina el caso especial de las listas GU. El sample transaccional usa esa transición, no valores descubiertos
 por fuerza bruta. El módulo GE adquiere ahora `0x08040000..0x080bffff` con la
 política Sony `F`: la aplicación entrega KU0 y PSPSDK escribe la lista
 directamente por KU1 `0x48040000`. Esa ruta no ejecuta `publish_list()`. El
