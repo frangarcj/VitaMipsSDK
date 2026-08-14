@@ -7,25 +7,7 @@
 /tools/pcbctool/*.o
 /tools/pcbctool/pcbctool
 /vita-*.log
-/ge-frame.ppm
-/ge-frame.png
-/ge-cull-depth.ppm
-/ge-cull-depth.png
-/ge-gum-indexed.ppm
-/ge-gum-indexed.png
-/ge-gum-perspective.ppm
-/ge-gum-perspective.png
-/ge-gu-primitives.ppm
-/ge-gu-primitives.png
-/ge-gum-screen-primitives.ppm
-/ge-gum-screen-primitives.png
-/ge-gu-composite-layout.ppm
-/ge-gu-composite-layout.png
-/ge-gu-texture.ppm
-/ge-gu-texture.png
-/ge-gu-texture-formats.ppm
-/ge-gu-texture-formats.png
-/ge-gu-texture-extended.ppm
-/ge-gu-texture-extended.png
-/ge-gu-lena.ppm
-/ge-gu-lena.png
+# Raw framebuffer captures are local regression artifacts. Curated screenshots
+# may still be committed explicitly with `git add -f`.
+/*.ppm
+/*.png

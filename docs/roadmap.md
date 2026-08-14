@@ -35,10 +35,11 @@ PSP.
    de 480x272.
 4. Integrar input, audio SPU, filesystem/ROM y medir el pipeline N/N-1 antes
    del primer arranque ZN-1 (fase 9).
-5. Cerrar la robustez de suspend/resume y teardown bajo trabajo en vuelo. Ya
-   existen ownership por request Kermit, drain por canal, barrera PowerLock y
-   restauración de regiones CDRAM; falta el gate repetido en hardware y hacer
-   seguros los timeouts/stragglers antes de destruir sus dependencias.
+5. [Cerrado] Robustez de suspend/resume y teardown bajo trabajo en vuelo:
+   ownership por request Kermit, drain por canal, barrera PowerLock,
+   restauración de regiones CDRAM y timeouts dependency-safe. Los ciclos
+   repetidos con gpSP, GE, audio y MSFS activos pasaron en hardware; se conserva
+   como gate de regresión cuando cambie lifecycle, no como trabajo pendiente.
 
 La reproducción completa de contratos Sony de controller/display y las
 ampliaciones generales de ThreadMan quedan como compatibilidad bajo demanda:
@@ -167,7 +168,7 @@ selección viven en `docs/scecompat-contracts.md`.
       `FrameBufferInit`, `LCDCSync` y `kermit_display`.
 - [ ] Interrupts: catalogar códigos de `Interrupt`/`WaitIntr` y ownership.
 - [ ] Shared32: catalogar locations conocidas y sus efectos laterales.
-- [ ] Power/peripherals y suspend: fijar semántica y lifecycle.
+- [x] Power/peripherals y suspend: fijar semántica y lifecycle.
   - [x] Máquina de estados portable de lifecycle (RUNNING/QUIESCING/
         SUSPENDED/RESUMING), época de commit y regresiones host. No conserva
         un falso acumulador de sueño: la monotónica usa process-time y se
@@ -237,11 +238,12 @@ selección viven en `docs/scecompat-contracts.md`.
         y correcto para si algún día cambia el empaquetado, pero no se
         espera que se dispare; el cierre seguirá siendo un kill directo del
         kernel como se observó en hardware.
-  - [ ] Extender el quiesce previo al ACK a transporte, audio y escenas GE
-        cuando existan primitivas de drain/cancel seguras. Re-armar
-        GXM/display en resume sólo si ciclos repetidos muestran que hace falta.
-  - [ ] Ciclos repetidos de hardware y recovery ante suspensión durante una
-        request, una lista GE y un bloque de audio.
+  - [x] Extender el quiesce previo al ACK al tráfico Kermit en vuelo y rearmar
+        la protección CDRAM al volver. El gate con gpSP cubre simultáneamente
+        transporte, GE, audio y MSFS; no hizo falta reinicializar GXM/display.
+  - [x] Ciclos repetidos de hardware y recovery durante carga real de gpSP con
+        requests, listas GE y audio activos, sin `wk_bad` ni timeouts
+        (validación confirmada 2026-07-27).
 - [ ] Audio, filesystem y cualquier servicio nuevo: completar su fila de
       auditoría antes de diseñar ABI propio.
 
@@ -1219,8 +1221,9 @@ redefinen como etapas del port:
 
 - [x] Usar el mapa software de 8.7 como cimiento — es el `mem_lut` + SMRV
       que SuperPSX ya trae (ver 8.7 y docs/superpsx-port.md).
-- [ ] Etapa 0: rama `vitamips` en superpsx; enlaza contra el SDK sin stubs
-      PSP no autorizados.
+- [x] Etapa 0: rama `vitamips` en superpsx; enlaza contra el SDK sin stubs
+      PSP no autorizados. Cerrada en `superpsx` commit `e20b586`; enlazan el
+      emulador y los playgrounds `jit`/`int`/`gte`.
 - [ ] Etapa 1: `jit_playground`/`int_playground`/`gte_playground` como
       payloads headless en Allegrex (cubre "tests CPU" y "tests GTE/VFPU";
       valida setjmp y la publicación del code cache bare-metal).
@@ -1351,12 +1354,13 @@ Pendiente de la fase (rendimiento y pulido):
 Estas casillas son gates que se repiten en cada cambio, no trabajo pendiente
 de una sola ejecución; se dejan abiertas deliberadamente:
 
-Último corte local (2026-07-26, base `0ea3f9d`): pasan los 27 ejecutables de test
-portable bajo ASan/UBSan, una compilación desde cero del payload MIPS y el
-build Vita/VPK; también pasa `git diff --check`. El build MIPS queda sin los
-dos warnings de formato que emitía `pspcompat_ge.c`.
+Último corte local (2026-08-14, rama `queue-present`): pasan desde cero los 27
+ejecutables de test portable bajo ASan/UBSan, las librerías y el payload MIPS
+`supermips` (sin símbolos pendientes ni imports PSP), y el launcher ARM/VPK;
+también pasa `git diff --check`. El payload mide 130.768 bytes y el VPK 263.706
+bytes.
 
-- [ ] `./test.sh` pasa con ASan y UBSan.
+- [ ] `make test` pasa con ASan y UBSan.
 - [ ] Compila el payload MIPS.
 - [ ] Compila el launcher ARM y el VPK.
 - [ ] No aparecen stubs PSP/kernel no autorizados en símbolos sin resolver.

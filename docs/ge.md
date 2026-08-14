@@ -216,6 +216,15 @@ with one bounded FTP connection:
 ./capture-frame.sh
 ```
 
+Las capturas crudas de trabajo (`*.ppm` y `*.png` en la raíz) son artefactos
+locales y quedan ignoradas por Git. La evidencia canónica de una regresión es
+el verificador versionado, sus píxeles esperados y el SHA-256 anotado en este
+documento. Cuando una captura sustituya a otra, debe conservar el nombre
+canónico que espera `verify-*-frame.sh`; sufijos como `-fail`, `-regression` o
+`-final` son sólo material temporal de diagnóstico. Una imagen ilustrativa que
+merezca conservarse en el repositorio se añade explícitamente y se documenta,
+como las capturas curadas de gpSP ya versionadas.
+
 The first 2026-07-16 scissor capture has SHA-256
 `5e783f745b22c287ea0158b3e8bd364e26e84959b2ada49ac3fec691e860ebce`.
 All four corners are the clear color `RGB(8,16,24)`. On the bottom triangle
