@@ -3,6 +3,8 @@
 #include <psp2/io/fcntl.h>
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 static int write_all(SceUID fd, const void *data, uint32_t size)
 {
@@ -17,43 +19,55 @@ static int write_all(SceUID fd, const void *data, uint32_t size)
   return 0;
 }
 
+/* Only the GPU drain and the front-buffer copy hold the GXM lock: the ux0
+   write takes seconds, and GE requests stalled behind it exceed the Kermit
+   timeout. One sceIoWrite of the whole image also replaces 544 row writes. */
 int vitamips_vita_gxm_capture_ppm(VitaMipsVitaGxm *gxm, const char *path)
 {
-  uint8_t row[VITAMIPS_GXM_WIDTH * 3u];
+  enum { PIXELS_SIZE = VITAMIPS_GXM_WIDTH * VITAMIPS_GXM_HEIGHT * 3u };
   char header[32];
+  uint8_t *image;
+  uint8_t *out;
   SceUID fd;
   uint32_t x;
   uint32_t y;
   int header_size;
-  int result = 0;
+  int result;
 
-  if (!gxm || !gxm->initialized || !path ||
-      vitamips_vita_gxm_lock(gxm) < 0)
+  if (!gxm || !gxm->initialized || !path)
     return -1;
-  sceGxmFinish(gxm->context);
-  fd = sceIoOpen(path, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
-  if (fd < 0) {
-    vitamips_vita_gxm_unlock(gxm);
-    return fd;
-  }
   header_size = snprintf(header, sizeof(header), "P6\n%u %u\n255\n",
                          VITAMIPS_GXM_WIDTH, VITAMIPS_GXM_HEIGHT);
   if (header_size <= 0 || (uint32_t)header_size >= sizeof(header))
-    result = -1;
-  else
-    result = write_all(fd, header, (uint32_t)header_size);
-  for (y = 0; result >= 0 && y < VITAMIPS_GXM_HEIGHT; y++) {
+    return -1;
+  image = malloc((size_t)header_size + PIXELS_SIZE);
+  if (!image)
+    return -1;
+  memcpy(image, header, (size_t)header_size);
+  out = image + header_size;
+  if (vitamips_vita_gxm_lock(gxm) < 0) {
+    free(image);
+    return -1;
+  }
+  sceGxmFinish(gxm->context);
+  for (y = 0; y < VITAMIPS_GXM_HEIGHT; y++)
     for (x = 0; x < VITAMIPS_GXM_WIDTH; x++) {
       uint32_t pixel =
           gxm->framebuffers[gxm->front][y * VITAMIPS_GXM_STRIDE + x];
-      row[x * 3u] = (uint8_t)pixel;
-      row[x * 3u + 1u] = (uint8_t)(pixel >> 8);
-      row[x * 3u + 2u] = (uint8_t)(pixel >> 16);
+      *out++ = (uint8_t)pixel;
+      *out++ = (uint8_t)(pixel >> 8);
+      *out++ = (uint8_t)(pixel >> 16);
     }
-    result = write_all(fd, row, sizeof(row));
+  vitamips_vita_gxm_unlock(gxm);
+
+  fd = sceIoOpen(path, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
+  if (fd < 0) {
+    free(image);
+    return fd;
   }
+  result = write_all(fd, image, (uint32_t)header_size + PIXELS_SIZE);
   if (sceIoClose(fd) < 0 && result >= 0)
     result = -1;
-  vitamips_vita_gxm_unlock(gxm);
+  free(image);
   return result;
 }

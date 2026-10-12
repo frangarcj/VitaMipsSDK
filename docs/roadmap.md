@@ -1055,9 +1055,14 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
   - [ ] Entregar `finish_func` tras el retiro GPU, no tras el decoder, y
         responder `sceGeDrawSync(1)` con DRAWING mientras quede un fence
         pendiente.
-  - [ ] La captura PPM del harness retiene el lock GXM durante su escritura
-        de ~3,5 s a ux0; cualquier petición GE en esa ventana excede el
-        timeout Kermit. Copiar el frame bajo lock y escribir fuera de él.
+  - [x] La captura PPM del harness retenía el lock GXM durante su escritura
+        de ~3,5 s a ux0 y cualquier petición GE en esa ventana excedía el
+        timeout Kermit. Ahora sólo el drain GPU y la copia del front buffer
+        van bajo lock y el archivo se escribe con un único `sceIoWrite`.
+        Validado 2026-10-12: la probe 57 pasa 3/3 solapada con la captura y
+        el sample 55 conserva su SHA-256 `21c98848…`. El bucle del host
+        sigue ocupado durante la escritura, así que el reloj del guest se
+        congela en esa ventana (sólo afecta a mediciones de tiempo).
   - [x] Revertir en `libpspgu.a` `sceGuCallList` (`BASE`+`CALL`, y la pareja
         `SIGNAL_CALL 0x11`+`END` del call mode 1), el `RET` que emite
         `sceGuFinish` en contexto `GU_CALL`, y `sceGuSignal`

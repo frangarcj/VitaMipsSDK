@@ -86,13 +86,10 @@ int main(void)
                         PSP_DISPLAY_PIXEL_FORMAT_565,
                         PSP_DISPLAY_SETBUF_IMMEDIATE);
 
-  /* The test harness captures the first completed frame and holds the GXM
-     lock for its multi-second ux0 write; any GE request in that window
-     stalls past the Kermit timeout. Give it a cheap frame and let it
-     finish before measuring. */
+  /* The harness captures the first completed frame; the measured
+     iterations then overlap its ux0 write, which must not hold the GXM
+     lock (a GE request stalled behind it exceeds the Kermit timeout). */
   render(list, 1u, 0xff808080u);
-  for (iteration = 0; iteration < 240u; iteration++)
-    sceDisplayWaitVblankStart();
 
   for (iteration = 0; iteration < ITERATIONS; iteration++) {
     unsigned int start;
