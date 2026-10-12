@@ -1046,10 +1046,18 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         sample 56, que conserva los hermanos válidos del mismo `PRIM`.
 - [ ] Fase 8.6 — scheduler fiel: listas múltiples, `CALL/RET`, `SIGNAL`,
       callbacks, break/continue y actualización incremental del stall.
-  - [ ] Hacer que `sceGuSync`/`sceGeListSync` espere también la notificación
-        de fragmentos GXM. Hoy sincroniza el retiro del decoder; la memoria
-        D16 es visible al MIPS tras el retiro real del GPU, que el sample 55
-        espera explícitamente antes de leer.
+  - [x] Hacer que `sceGuSync`/`sceGeListSync` espere también la notificación
+        de fragmentos GXM: SUBMIT sin cuerpo con `VITAMIPS_GE_SUBMIT_GPU_WAIT`
+        y `sceGxmNotificationWait` sobre el fence de la última escena GE.
+        Validado en Vita 2026-10-12 con la probe `57-ge-gpu-sync`
+        (antes `hits=0/3` en 6-8 ms; ahora `hits=3/3 PASS`, ~240 ms de GPU) y
+        el sample 55 sin su espera de 30 vblanks (PASS + verificador).
+  - [ ] Entregar `finish_func` tras el retiro GPU, no tras el decoder, y
+        responder `sceGeDrawSync(1)` con DRAWING mientras quede un fence
+        pendiente.
+  - [ ] La captura PPM del harness retiene el lock GXM durante su escritura
+        de ~3,5 s a ux0; cualquier petición GE en esa ventana excede el
+        timeout Kermit. Copiar el frame bajo lock y escribir fuera de él.
   - [x] Revertir en `libpspgu.a` `sceGuCallList` (`BASE`+`CALL`, y la pareja
         `SIGNAL_CALL 0x11`+`END` del call mode 1), el `RET` que emite
         `sceGuFinish` en contexto `GU_CALL`, y `sceGuSignal`

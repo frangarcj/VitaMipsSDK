@@ -163,9 +163,20 @@ split into a color+depth D16 draw and a depth+stencil private mirror draw.
 Sample 34 retains SHA-256
 `f1ef1ca6d3c05a51bb3efa31f87f87715ce5e35bf76e5754f70cde258eed32c5`.
 Framebuffer-alpha/stencil aliasing remains the separate gap documented below.
-The current scheduler retires decoded lists before the asynchronous GXM
-fragment notification; sample 55 therefore reads after GPU retirement, while
-exact `sceGuSync` GPU completion remains a phase-8.6 scheduler item.
+Blocking `sceGeDrawSync(0)`/`sceGeListSync(qid, 0)` (and so `sceGuSync`)
+return only after GPU retirement, not after decoding: the MIPS sends a
+body-less SUBMIT flagged `VITAMIPS_GE_SUBMIT_GPU_WAIT` and ARM waits on the
+fragment notification of the latest ended GE scene before replying. The
+request is skipped when nothing reached the decoder since the last wait.
+Sample 55 now reads its D16 bytes immediately after `sceGuSync`.
+
+Sample `57-ge-gpu-sync` is the discriminating probe: one draw of 250
+blended full-screen sprites, `sceGuSync`, then an immediate uncached read
+of the centre pixel, three times with distinct final colours. On hardware
+(2026-10-12) the previous decode-only sync returned in 6-8 ms and read stale
+memory (`hits=0/3`); with the GPU wait each sync takes ~240 ms and reads the
+final colour (`hits=3/3 PASS`). Sample 55 passes with its capture verifier.
+The runner heartbeat reports blocking waits as `gpuw=N`.
 
 ## Fidelity rules
 
