@@ -59,6 +59,15 @@ static SceGxmProgram *compile_ge_shader(const char *source, shark_type type)
    not touch anything outside what ge_init() itself owns. */
 static void ge_init_rollback(VitaMipsVitaGxm *gxm)
 {
+  if (gxm->wide_target) {
+    sceGxmDestroyRenderTarget(gxm->wide_target);
+    gxm->wide_target = NULL;
+  }
+  vitamips_vita_gxm_free(gxm->wide_depth_uid);
+  gxm->wide_depth_uid = -1;
+  vitamips_vita_gxm_free(gxm->wide_stencil_uid);
+  gxm->wide_stencil_uid = -1;
+
   if (gxm->ext_target) {
     sceGxmDestroyRenderTarget(gxm->ext_target);
     gxm->ext_target = NULL;

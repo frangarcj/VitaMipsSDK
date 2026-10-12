@@ -26,8 +26,7 @@ static void *map_frame_target(VitaMipsVitaGeGxm *backend,
   if (address < 0x04200000u)
     address = VITAMIPS_GE_EDRAM_PSP_ADDR +
               (address & (VITAMIPS_GE_EDRAM_SIZE - 1u));
-  /* FBW of 960+ marks the Vita-extended 960x544 mode. */
-  bytes = stride * (stride >= 960u ? 544u : 272u) *
+  bytes = stride * vitamips_vita_gxm_ge_target_height(stride) *
           (raster->frame_format == 3u ? 4u : 2u);
   /* GPU-write/GPU-read target: the ARM CPU never touches these bytes, so
      no cache maintenance - a full-framebuffer invalidate per draw cost
@@ -47,7 +46,7 @@ static void *map_depth_target(VitaMipsVitaGeGxm *backend,
 {
   uint32_t address = raster->depth_address;
   uint32_t stride = raster->depth_stride;
-  uint32_t height = raster->frame_stride >= 960u ? 544u : 272u;
+  uint32_t height = vitamips_vita_gxm_ge_target_height(raster->frame_stride);
   uint32_t bytes;
   if (stride == 0u || stride > 1024u)
     return NULL;
@@ -487,11 +486,25 @@ int vitamips_vita_ge_gxm_draw(void *context,
               VITAMIPS_GE_MAX_LOWERED_VERTICES, &lowered_type,
               &lowered_count) < 0)
         return reject_draw(state, primitive, __LINE__);
-      if (vitamips_vita_gxm_ge_draw(
-              backend->gxm, lowered, lowered_count, render_vertex_type,
-              lowered_type, render_state, texture_pixels, clut_pixels,
-              frame_pixels, depth_pixels) < 0)
-        return reject_draw(state, primitive, __LINE__);
+      {
+        int draw_result = vitamips_vita_gxm_ge_draw(
+            backend->gxm, lowered, lowered_count, render_vertex_type,
+            lowered_type, render_state, texture_pixels, clut_pixels,
+            frame_pixels, depth_pixels);
+        if (draw_result < 0) {
+          /* The GXM failure itself (code and stage) is the actionable
+             part; the state line below says which draw hit it. */
+          static uint32_t logged;
+          if (logged < 12u) {
+            logged++;
+            sceClibPrintf("[VitaMips] GE GXM draw failed: %08x stage=%s "
+                          "stride=%u\n", (unsigned)draw_result,
+                          vitamips_vita_gxm_last_stage(backend->gxm),
+                          (unsigned)state->raster.frame_stride);
+          }
+          return reject_draw(state, primitive, __LINE__);
+        }
+      }
     }
     if (rc < 0)
       return reject_draw(state, primitive, __LINE__);

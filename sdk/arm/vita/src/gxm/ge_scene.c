@@ -200,6 +200,66 @@ static SceGxmColorFormat ge_frame_color_format(uint32_t psp_format)
   }
 }
 
+uint32_t vitamips_vita_gxm_ge_target_height(uint32_t frame_stride)
+{
+  if (frame_stride == VITAMIPS_VITA_STRIDE)
+    return VITAMIPS_GXM_HEIGHT;
+  if (frame_stride == VITAMIPS_GXM_WIDE_WIDTH)
+    return VITAMIPS_GXM_WIDE_HEIGHT;
+  return VITAMIPS_GXM_PSP_HEIGHT;
+}
+
+/* First FBW-1024 draw: build the wide target and its private depth/stencil
+   (the fallback for draws without a PSP depth buffer, as for the other two
+   targets). Failure leaves nothing behind, so a later draw may retry. */
+static int ge_wide_target_create(VitaMipsVitaGxm *gxm)
+{
+  SceGxmRenderTargetParams target;
+  void *depth;
+  void *stencil;
+  int result;
+  if (gxm->wide_target)
+    return 0;
+  memset(&target, 0, sizeof(target));
+  target.width = VITAMIPS_GXM_WIDE_WIDTH;
+  target.height = VITAMIPS_GXM_WIDE_HEIGHT;
+  target.scenesPerFrame = 1;
+  target.multisampleMode = SCE_GXM_MULTISAMPLE_NONE;
+  target.driverMemBlock = -1;
+  gxm->last_stage = "create wide render target";
+  if ((result = sceGxmCreateRenderTarget(&target, &gxm->wide_target)) < 0) {
+    gxm->wide_target = NULL;
+    return result;
+  }
+  depth = vitamips_vita_gxm_alloc(
+      VITAMIPS_GXM_WIDE_WIDTH * VITAMIPS_GXM_WIDE_HEIGHT * 4u,
+      SCE_GXM_MEMORY_ATTRIB_READ | SCE_GXM_MEMORY_ATTRIB_WRITE,
+      &gxm->wide_depth_uid);
+  stencil = vitamips_vita_gxm_alloc(
+      VITAMIPS_GXM_WIDE_WIDTH * VITAMIPS_GXM_WIDE_HEIGHT * 4u,
+      SCE_GXM_MEMORY_ATTRIB_READ | SCE_GXM_MEMORY_ATTRIB_WRITE,
+      &gxm->wide_stencil_uid);
+  result = depth && stencil ? sceGxmDepthStencilSurfaceInit(
+      &gxm->wide_depth_surface, SCE_GXM_DEPTH_STENCIL_FORMAT_S8D24,
+      SCE_GXM_DEPTH_STENCIL_SURFACE_TILED, VITAMIPS_GXM_WIDE_WIDTH,
+      depth, stencil) : -1;
+  if (result < 0) {
+    sceGxmDestroyRenderTarget(gxm->wide_target);
+    gxm->wide_target = NULL;
+    vitamips_vita_gxm_free(gxm->wide_depth_uid);
+    gxm->wide_depth_uid = -1;
+    vitamips_vita_gxm_free(gxm->wide_stencil_uid);
+    gxm->wide_stencil_uid = -1;
+    return result;
+  }
+  /* Same persistence contract as the PSP and extended depth surfaces. */
+  sceGxmDepthStencilSurfaceSetForceLoadMode(
+      &gxm->wide_depth_surface, SCE_GXM_DEPTH_STENCIL_FORCE_LOAD_ENABLED);
+  sceGxmDepthStencilSurfaceSetForceStoreMode(
+      &gxm->wide_depth_surface, SCE_GXM_DEPTH_STENCIL_FORCE_STORE_ENABLED);
+  return 0;
+}
+
 /* Scenes render into the PSP framebuffer and D16 depth bytes themselves.
    A color or depth-target change mid-list flushes the open scene. Stencil is
    the exception: GXM exposes no combined D16+S8 format, so stencil draws keep
@@ -226,14 +286,23 @@ int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
     sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm));
     gxm->ge_scene_active = 0;
   }
-  /* An FBW of 960+ signals the Vita-extended 960x544 mode; those scenes
-     use the full-resolution render target. Classic strides render at PSP
-     resolution. */
+  /* FBW exactly 960 signals the Vita-extended 960x544 mode; FBW 1024 is
+     the PSP's 1024x512 off-screen surface (a legal PSP stride, so it must
+     not be mistaken for the extension); every other stride renders at PSP
+     screen resolution. */
   {
-    int extended = frame_stride >= VITAMIPS_VITA_STRIDE;
-    uint32_t width = extended ? VITAMIPS_GXM_WIDTH : VITAMIPS_GXM_PSP_WIDTH;
-    uint32_t height = extended ? VITAMIPS_GXM_HEIGHT
-                               : VITAMIPS_GXM_PSP_HEIGHT;
+    int extended = frame_stride == VITAMIPS_VITA_STRIDE;
+    int wide = frame_stride == VITAMIPS_GXM_WIDE_WIDTH;
+    uint32_t width = extended ? VITAMIPS_GXM_WIDTH :
+        wide ? VITAMIPS_GXM_WIDE_WIDTH : VITAMIPS_GXM_PSP_WIDTH;
+    uint32_t height = vitamips_vita_gxm_ge_target_height(frame_stride);
+    /* GXM requires the depth surface to span the colour surface; a PSP
+       depth buffer narrower than the target (sceGuInit leaves ZBW 512,
+       and FBW 1024 off-screen passes rarely set their own) cannot back
+       the scene, so it keeps the private depth/stencil. */
+    int psp_depth = !private_stencil && depth_pixels && depth_stride >= width;
+    if (wide && (result = ge_wide_target_create(gxm)) < 0)
+      return result;
     gxm->last_stage = "GE frame surface";
     result = sceGxmColorSurfaceInit(
         &gxm->ge_frame_surface, ge_frame_color_format(frame_format),
@@ -242,7 +311,7 @@ int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
         frame_pixels);
     if (result < 0)
       return result;
-    if (!private_stencil && depth_pixels) {
+    if (psp_depth) {
       gxm->last_stage = "GE PSP D16 surface";
       result = sceGxmDepthStencilSurfaceInit(
           &gxm->ge_depth_surface, SCE_GXM_DEPTH_STENCIL_FORMAT_D16,
@@ -261,15 +330,19 @@ int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
     {
       const SceGxmValidRegion valid = { width - 1u, height - 1u };
       SceGxmDepthStencilSurface *depth_surface =
-          !private_stencil && depth_pixels ? &gxm->ge_depth_surface :
-          (extended ? &gxm->ext_depth_surface : &gxm->psp_depth_surface);
+          psp_depth ? &gxm->ge_depth_surface :
+          (extended ? &gxm->ext_depth_surface :
+           wide ? &gxm->wide_depth_surface : &gxm->psp_depth_surface);
       result = sceGxmBeginScene(
-          gxm->context, 0, extended ? gxm->ext_target : gxm->psp_target,
+          gxm->context, 0,
+          extended ? gxm->ext_target :
+          wide ? gxm->wide_target : gxm->psp_target,
           &valid,
           NULL, NULL, &gxm->ge_frame_surface,
           depth_surface);
     }
-    gxm->ge_frame_extended = extended;
+    gxm->ge_scene_width = width;
+    gxm->ge_scene_height = height;
     {
       static uint32_t logged;
       static uint32_t last_stride;

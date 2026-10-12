@@ -28,14 +28,12 @@ static SceGxmDepthFunc ge_depth_func(uint8_t function)
 
 static uint32_t ge_scene_width(const VitaMipsVitaGxm *gxm)
 {
-  return gxm->ge_frame_extended ? VITAMIPS_GXM_WIDTH
-                                : VITAMIPS_GXM_PSP_WIDTH;
+  return gxm->ge_scene_width;
 }
 
 static uint32_t ge_scene_height(const VitaMipsVitaGxm *gxm)
 {
-  return gxm->ge_frame_extended ? VITAMIPS_GXM_HEIGHT
-                                : VITAMIPS_GXM_PSP_HEIGHT;
+  return gxm->ge_scene_height;
 }
 
 /* PSP-resolution rendering: region clip is 1:1 with GE coordinates. */
@@ -129,12 +127,9 @@ void ge_apply_raster(VitaMipsVitaGxm *gxm,
           SCE_GXM_DEPTH_WRITE_ENABLED : SCE_GXM_DEPTH_WRITE_DISABLED;
 
   {
-    uint32_t scene_width = gxm->ge_frame_extended ? VITAMIPS_GXM_WIDTH
-                                                  : VITAMIPS_GXM_PSP_WIDTH;
-    uint32_t scene_height = gxm->ge_frame_extended ? VITAMIPS_GXM_HEIGHT
-                                                   : VITAMIPS_GXM_PSP_HEIGHT;
-    sceGxmSetDefaultRegionClipAndViewport(gxm->context, scene_width - 1u,
-                                          scene_height - 1u);
+    sceGxmSetDefaultRegionClipAndViewport(gxm->context,
+                                          gxm->ge_scene_width - 1u,
+                                          gxm->ge_scene_height - 1u);
   }
   if (!transformed_2d) {
     float x_offset = raster->viewport_x_center -
@@ -296,13 +291,8 @@ int ge_set_inv_half(VitaMipsVitaGxm *gxm,
   int result;
   if (!parameter)
     return 0;
-  if (gxm->ge_frame_extended) {
-    inv_half[0] = 1.0f / 480.0f;
-    inv_half[1] = 1.0f / 272.0f;
-  } else {
-    inv_half[0] = 1.0f / 240.0f;
-    inv_half[1] = 1.0f / 136.0f;
-  }
+  inv_half[0] = 2.0f / (float)gxm->ge_scene_width;
+  inv_half[1] = 2.0f / (float)gxm->ge_scene_height;
   if ((result = sceGxmReserveVertexDefaultUniformBuffer(
            gxm->context, &vertex_uniforms)) < 0)
     return result;

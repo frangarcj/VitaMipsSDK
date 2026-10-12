@@ -82,6 +82,10 @@ uint32_t vitamips_vita_gxm_ge_depth_target_switches(
 /* Count of begin_list calls that had to sceGxmNotificationWait() because
    the next vertex arena in rotation was still GPU-owned. */
 uint32_t vitamips_vita_gxm_ge_vertex_arena_stalls(const VitaMipsVitaGxm *gxm);
+/* Rows a GE draw target spans for its FBW: 544 for the Vita-extended mode
+   (FBW exactly 960), 512 for the PSP 1024-wide off-screen surface (FBW
+   1024), 272 for every other PSP framebuffer. */
+uint32_t vitamips_vita_gxm_ge_target_height(uint32_t frame_stride);
 /* Blocks until the GPU has retired the latest ended GE scene. */
 int vitamips_vita_gxm_ge_wait_idle(VitaMipsVitaGxm *gxm);
 /* Count of wait_idle calls that actually blocked on the GPU. */

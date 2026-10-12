@@ -171,6 +171,7 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
   gxm->scanout_geometry_uid = -1;
   gxm->psp_depth_uid = gxm->psp_stencil_uid = -1;
   gxm->ext_depth_uid = gxm->ext_stencil_uid = -1;
+  gxm->wide_depth_uid = gxm->wide_stencil_uid = -1;
 
   gxm->last_stage = "sceKernelCreateMutex";
   gxm->mutex = sceKernelCreateMutex("VitaMipsGxm", 0, 0, NULL);
@@ -526,6 +527,10 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
     sceGxmDestroyRenderTarget(gxm->ext_target);
   mapped_free(gxm->ext_depth_uid);
   mapped_free(gxm->ext_stencil_uid);
+  if (gxm->wide_target)
+    sceGxmDestroyRenderTarget(gxm->wide_target);
+  mapped_free(gxm->wide_depth_uid);
+  mapped_free(gxm->wide_stencil_uid);
   mapped_free(gxm->stencil_uid);
   mapped_free(gxm->depth_uid);
   if (gxm->target)

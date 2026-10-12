@@ -24,6 +24,10 @@
 #define VITAMIPS_GXM_PSP_WIDTH 480u
 #define VITAMIPS_GXM_PSP_HEIGHT 272u
 #define VITAMIPS_GXM_PSP_MAX_STRIDE 1024u
+/* FBW 1024: the classic PSP off-screen surface (e.g. an emulator's VRAM).
+   Its GXM target spans the GE's full 1024-wide drawing space and 512 rows. */
+#define VITAMIPS_GXM_WIDE_WIDTH 1024u
+#define VITAMIPS_GXM_WIDE_HEIGHT 512u
 #define VITAMIPS_GXM_GE_VERTEX_CAPACITY 4096u
 /* GPU scene submission is asynchronous: sceGxmEndScene() returns before the
    GPU has finished reading the vertices a scene referenced. A single
@@ -274,6 +278,13 @@ struct VitaMipsVitaGxm {
   SceGxmDepthStencilSurface ext_depth_surface;
   SceUID ext_depth_uid;
   SceUID ext_stencil_uid;
+  /* PSP 1024x512 GE target for FBW 1024, dedicated for the same reason as
+     ext_target. Created on first use so titles that never draw there do
+     not pay its 4 MiB of private depth/stencil. */
+  SceGxmRenderTarget *wide_target;
+  SceGxmDepthStencilSurface wide_depth_surface;
+  SceUID wide_depth_uid;
+  SceUID wide_stencil_uid;
   SceGxmColorSurface ge_frame_surface;
   SceGxmDepthStencilSurface ge_depth_surface;
   void *ge_frame_pixels;
@@ -290,7 +301,9 @@ struct VitaMipsVitaGxm {
      (Future third mode, PPSSPP-style trick scaling: PSP coordinates over an
      N-times private surface; the uInvHalf normalization uniform is the
      hook.) */
-  int ge_frame_extended;
+  /* Dimensions of the open GE scene's render target. */
+  uint32_t ge_scene_width;
+  uint32_t ge_scene_height;
   const SceGxmProgramParameter *ge_inv_half_parameter;
   const SceGxmProgramParameter *ge_texture_inv_half_parameter;
   /* 60Hz memory scanout (CPU-drawn PSP framebuffers). */
