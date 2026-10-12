@@ -119,6 +119,19 @@ CRT, que ya salva estado FPU en ThreadMan; la lección del scheduler
 cooperativo de gpSP aplica: prioridades 0x28/0x30 para shims). Criterio:
 mismos resultados que en PPSSPP; "CPU: 0 errores", GTE dentro de tolerancia.
 
+**Etapa 2 — en curso (2026-10-12).** La BIOS arranca en la Vita y el
+emulador alcanza ~100 % tras el logo con cero rechazos GE; el hallazgo de
+`display_list` se resolvió con `VITAMIPS_GE_VISIBLE` (listas y pools de
+vértices en 0x080c0000..0x08200000, enlazados en KU0 para que el alias
+KU1 de libpspgu sea válido). Más huecos destapados: la eDRAM emulada
+debía estar abierta a usuario (SuperPSX la limpia por `|0x40000000` y el
+store cuelga sin excepción), FBW 1024 no es el modo extendido sino la
+superficie fuera de pantalla de 1024×512, y su ZBW por defecto (512) no
+puede respaldar esa escena en GXM. Queda la pantalla negra: render-to-
+texture dentro de la misma lista (ver roadmap, etapa 2).
+
+Plan original de la etapa:
+
 **Etapa 2 — BIOS y shell PSX con GPU por GE, 480×272.** VRAM PSX en la
 eDRAM emulada, render por el servicio GE, input digital por sceCtrl, sin
 audio. Vigilar `hb ge-unsupported` (TRANSFER, PMSK) y los rechazos de

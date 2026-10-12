@@ -1247,6 +1247,23 @@ redefinen como etapas del port:
 - [ ] Etapa 2: BIOS/shell PSX con GPU por el servicio GE a 480×272 (VRAM
       PSX en la eDRAM emulada); vigilar `hb ge-unsupported` (TRANSFER de
       sceGuCopyImage, PMSK) y los reject_draw como medición de gaps.
+  - [x] La BIOS arranca en Vita (2026-10-12, `superpsx` `bfc97ec`):
+        `PS-X Realtime Kernel Ver.2.5`, `System ROM Version 2.2`, ~100 %
+        de velocidad tras el logo y cero rechazos GE. Huecos del SDK
+        cerrados por el camino: `VITAMIPS_GE_VISIBLE` (`5318c71`), eDRAM
+        emulada abierta a usuario (`5318c71`) y target GXM 1024×512 para
+        FBW 1024 con depth privado si el ZBW no cubre (`d2feef2`).
+        Config en `ms0:/superpsx.ini` (`boot = bios`, `audio = disabled`)
+        y BIOS en `ms0:/bios/SCPH1001.BIN`.
+  - [ ] Pantalla negra: el blit VRAM PSX → framebuffer muestreaba una
+        copia CPU tomada antes de que corrieran los draws GP0 de la misma
+        lista. `413c4af` muestrea ventanas con TBW > ancho directamente
+        por la GPU (lineal con stride); pendiente de validar en hardware
+        con captura del shell.
+  - [ ] Pruebas desatendidas: la consola bloquea pantalla y suspende a los
+        ~10 s sin actividad; el PowerLock no basta, hace falta
+        `sceKernelPowerTick` periódico en el runner de pruebas (hoy código
+        TEMP local). Decidir si se convierte en opción del runner.
 - [ ] Etapa 3: SPU por el servicio de audio (bloques 512, pacing upstream
       por audio; caer a vcount si repite el síntoma 42 Hz de gpSP).
 - [ ] Etapa 4: ISO/CUE + memcards por MSFS; `superpsx.ini` desde ux0;
