@@ -216,6 +216,23 @@ static int stage_wide_indexed(const VitaMipsGeTextureState *state,
   return 0;
 }
 
+/* A direct texture whose TBW exceeds its width is a window into a wider
+   surface - typically a render target sampled back, like an emulator's
+   VRAM. GXM samples it in place through a strided linear descriptor, which
+   exists only for unpaletted 16/32-bit texels. */
+static int strided_texture(const VitaMipsGeTextureState *state)
+{
+  return state->buffer_width[0] != state->width[0];
+}
+
+static uint32_t direct_texel_bytes(uint32_t psp_format)
+{
+  return psp_format == 3u ? 4u : 2u;
+}
+
+/* GE textures sampled straight from shared CDRAM run in GPU order: they
+   see every earlier draw of the same list, as on the GE. Copied textures
+   are read by the CPU at decode time, before queued draws have run. */
 static int shared_texture_usable(const VitaMipsVitaGxm *gxm,
                                  const VitaMipsGeTextureState *state,
                                  const void *pixels, uint32_t bytes)
@@ -224,9 +241,17 @@ static int shared_texture_usable(const VitaMipsVitaGxm *gxm,
   uintptr_t address;
   if (!gxm->shared_cdram_mapped || state->pixel_format > 5u ||
       state->swizzled ||
-      state->buffer_width[0] != state->width[0] ||
       (state->width[0] & 7u) != 0u || ((uintptr_t)pixels & 3u) != 0u)
     return 0;
+  if (strided_texture(state)) {
+    uint32_t texel = direct_texel_bytes(state->pixel_format);
+    if (state->pixel_format > 3u ||
+        state->buffer_width[0] < state->width[0] ||
+        ((state->buffer_width[0] * texel) & 3u) != 0u)
+      return 0;
+    bytes = state->buffer_width[0] * texel * (state->height[0] - 1u) +
+        state->width[0] * texel;
+  }
   base = (uintptr_t)gxm->shared_cdram;
   address = (uintptr_t)pixels;
   return address >= base && bytes <= gxm->shared_cdram_size &&
@@ -603,10 +628,15 @@ int vitamips_vita_gxm_ge_stage_texture(
   }
   gxm->ge_texture_cursor = next_cursor;
   gxm_format = native_texture_format(state->pixel_format);
-  result = init_linear_texture(
-      texture, destination, gxm_format, width, height, state->pixel_format,
-      state->max_mip_level == 0u ? 0u :
-                                   state->max_mip_level + 1u);
+  if (direct && strided_texture(state))
+    result = sceGxmTextureInitLinearStrided(
+        texture, destination, gxm_format, width, height,
+        state->buffer_width[0] * direct_texel_bytes(state->pixel_format));
+  else
+    result = init_linear_texture(
+        texture, destination, gxm_format, width, height, state->pixel_format,
+        state->max_mip_level == 0u ? 0u :
+                                     state->max_mip_level + 1u);
   if (result < 0 || (palette &&
       (result = sceGxmTextureSetPalette(texture, palette)) < 0) ||
       (result = sceGxmTextureSetMinFilter(
