@@ -1237,9 +1237,13 @@ redefinen como etapas del port:
 - [x] Etapa 0: rama `vitamips` en superpsx; enlaza contra el SDK sin stubs
       PSP no autorizados. Cerrada en `superpsx` commit `e20b586`; enlazan el
       emulador y los playgrounds `jit`/`int`/`gte`.
-- [ ] Etapa 1: `jit_playground`/`int_playground`/`gte_playground` como
-      payloads headless en Allegrex (cubre "tests CPU" y "tests GTE/VFPU";
-      valida setjmp y la publicación del code cache bare-metal).
+- [x] Etapa 1: `jit_playground`/`int_playground`/`gte_playground` como
+      payloads headless en Allegrex (cubre "tests CPU" y "tests GTE/VFPU").
+      Vita 2026-10-12, runner FROM_FILE, `superpsx` `e20b586`: JIT 110/110
+      (igual que PPSSPP), intérprete 73/73, GTE 1963/1963 con C vs VFPU
+      1150/1150 y `max_delta=0`; sin excepciones ni log descartado. El JIT
+      verde valida la publicación del code cache bare-metal; `setjmp` no
+      lo usa ningún camino (el riesgo del plan queda disuelto).
 - [ ] Etapa 2: BIOS/shell PSX con GPU por el servicio GE a 480×272 (VRAM
       PSX en la eDRAM emulada); vigilar `hb ge-unsupported` (TRANSFER de
       sceGuCopyImage, PMSK) y los reject_draw como medición de gaps.

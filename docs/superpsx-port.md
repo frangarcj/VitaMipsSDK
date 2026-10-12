@@ -100,8 +100,18 @@ hueco libre entre el arena de listas y la eDRAM emulada
 4 MiB (`tcache_data`, 0x88ac3d00) y `psx_ram`/`psx_vram_shadow` (heap, tras
 `.bss`) sí están donde deben: user RAM ejecutable, lejos de 0x8c000000.
 
-**Etapa 1 — playgrounds headless en Allegrex (cierra "tests CPU SuperPSX
-headless" de fase 9).** `jit_playground` e `int_playground` enlazan el
+**Etapa 1 — playgrounds headless en Allegrex. CERRADA (2026-10-12).**
+En la Vita, con el runner `VITAMIPS_PAYLOAD_FROM_FILE=1` y los payloads de
+`make -C vitamips payloads` (`superpsx` `e20b586`): `jit_playground`
+110/110 (la misma cifra que PPSSPP; PS2 suma 25 tests de VU0 hasta 135),
+`int_playground` 73/73 y `gte_playground` 1963/1963 — GTE en C 1150/1150
+contra lo esperado y C vs VFPU 1150/1150 con `max_delta=0`. Ninguna
+excepción MIPS ni línea de log descartada. El dynarec verde demuestra que
+la publicación del code cache (`sceKernelDcacheWritebackAll` +
+`sceKernelIcacheInvalidateAll`) es correcta en bare-metal; `setjmp` no
+aparece en ningún camino del emulador ni de los playgrounds.
+
+Plan original de la etapa (cierra "tests CPU SuperPSX headless" de fase 9). `jit_playground` e `int_playground` enlazan el
 dynarec/intérprete reales con stubs de HW y se autovalidan — son el payload
 VitaMips perfecto: sin GPU, sin audio, salida por printf al ring. Luego
 `gte_playground` (compara GTE exacto vs VFPU — ejercita VFPU bajo nuestro
@@ -147,8 +157,8 @@ ME para MDEC). Fuera del alcance de este plan.
 
 ## Riesgos
 
-- `setjmp` bare-metal para excepciones mid-block: verificar pronto (etapa
-  1 lo ejercita); si falla, sustituir por retorno explícito del bloque.
+- `setjmp` bare-metal para excepciones mid-block: disuelto, ningún camino
+  lo usa (la etapa 1 lo confirmó; `cpu.c` aborta por retorno explícito).
 - El code buffer de 4 MiB convive con `.bss`+heap de 50 MiB en la ventana
   bigmem: sin guard pages, los canarios software de 8.7 siguen aplicando.
 - CI de superpsx solo compila (nunca ejecuta): el primer "corre de verdad"
