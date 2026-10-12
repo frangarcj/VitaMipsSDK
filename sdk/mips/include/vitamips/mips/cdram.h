@@ -14,6 +14,14 @@ extern "C" {
 #define VITAMIPS_MEMORY_PROTECTION_USER 0xfu
 #define VITAMIPS_CDRAM_USER_REGION_SLOTS 8u
 
+/* Tag application statics the GE must read - GU display lists, vertex
+   pools, CLUTs - so the linker keeps them in ARM-visible CDRAM even when
+   linker-bigmem.x moves .bss to user RAM. They are linked at their KU0
+   alias (0x080c0000..0x08200000, 1.25 MiB) like PSP user memory, and the
+   GE module opens KU0/KU1 at start: touch them only after module start. */
+#define VITAMIPS_GE_VISIBLE \
+  __attribute__((section(".vitamips.ge_bss"), aligned(64)))
+
 typedef struct VitaMipsCdramUserRegion {
   uint32_t token;
   uint32_t physical_address;

@@ -40,6 +40,17 @@ SECTIONS
     KEEP(*(SORT_BY_INIT_PRIORITY(.fini_array.*)))
     __fini_array_end = .;
   }
+  /* GE-visible statics (VITAMIPS_GE_VISIBLE) at the KU0 alias of the free
+     CDRAM below the pspDebugScreen framebuffer, as in linker-bigmem.x:
+     libpspgu's `list | 0x40000000` is the KU1 alias only for KU0 lists. */
+  .vitamips.ge_bss 0x080c0000 (NOLOAD) : {
+    __vitamips_ge_bss_start = .;
+    *(.vitamips.ge_bss .vitamips.ge_bss.*)
+    . = ALIGN(16);
+    __vitamips_ge_bss_end = .;
+  }
+  ASSERT(__vitamips_ge_bss_end <= 0x08200000,
+         "GE-visible statics overflow 0x080c0000..0x08200000")
   .bss : {
     __bss_start = .;
     *(.bss) *(.bss.*) *(COMMON)

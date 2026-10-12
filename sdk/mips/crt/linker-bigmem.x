@@ -57,6 +57,22 @@ SECTIONS
      that theory was disproven - the zeros came from a GE service context
      bug - but the separated layout is hardware-validated and kept.) */
   ASSERT(. <= 0x887e0000, "load image overflows the pcbctool payload window")
+  /* Application statics the GE reads (GU display lists, vertex pools),
+     tagged VITAMIPS_GE_VISIBLE: application .bss lands in user RAM, which
+     the ARM cannot map. They take the free CDRAM between the GE list arena
+     and the pspDebugScreen framebuffer (0x08200000), linked at the KU0
+     alias like PSP user memory: libpspgu writes lists through
+     `list | 0x40000000`, which is only the KU1 alias for a KU0 address. The
+     GE module opens USER protection for both aliases at start. */
+  . = 0x080c0000;
+  .vitamips.ge_bss (NOLOAD) : {
+    __vitamips_ge_bss_start = .;
+    *(.vitamips.ge_bss .vitamips.ge_bss.*)
+    . = ALIGN(16);
+    __vitamips_ge_bss_end = .;
+  }
+  ASSERT(. <= 0x08200000,
+         "GE-visible statics overflow 0x080c0000..0x08200000")
   . = 0x88500000;
   .bss.sdk (NOLOAD) : {
     __bss_start = .;

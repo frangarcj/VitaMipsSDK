@@ -8,6 +8,8 @@ extern uint8_t __bss_start[];
 extern uint8_t __bss_end[];
 extern uint8_t __bss2_start[];
 extern uint8_t __bss2_end[];
+extern uint8_t __vitamips_ge_bss_start[];
+extern uint8_t __vitamips_ge_bss_end[];
 typedef void (*InitFunction)(void);
 extern InitFunction __preinit_array_start[];
 extern InitFunction __preinit_array_end[];
@@ -53,6 +55,18 @@ void _vitamips_crt_start(void)
   {
     uint32_t *word = (uint32_t *)__bss2_start;
     while ((uint8_t *)word < __bss2_end)
+      *word++ = 0;
+  }
+  /* GE-visible statics are linked at their KU0 alias, which is gated by
+     the memory-protection registers until the GE module opens it. Zero
+     them through the uncached kernel alias instead: no protection needed,
+     and no dirty lines left to overwrite later uncached GE list writes. */
+  {
+    volatile uint32_t *word = (volatile uint32_t *)
+        (((uintptr_t)__vitamips_ge_bss_start & 0x1fffffffu) | 0xa0000000u);
+    volatile uint32_t *end = (volatile uint32_t *)
+        (((uintptr_t)__vitamips_ge_bss_end & 0x1fffffffu) | 0xa0000000u);
+    while (word < end)
       *word++ = 0;
   }
 

@@ -59,6 +59,10 @@ static uint32_t g_enq_dup;
 static uint32_t g_enq_noslot;
 static int g_edram_translation;
 static VitaMipsCdramUserRegion g_ge_list_region;
+static VitaMipsCdramUserRegion g_ge_bss_region;
+static VitaMipsCdramUserRegion g_ge_edram_region;
+extern uint8_t __vitamips_ge_bss_start[];
+extern uint8_t __vitamips_ge_bss_end[];
 
 /* Private staging storage: vitamips_kermit_request{,_begin}() copies this
    into channel 0's own stable slot, draining any prior owner first, so a
@@ -94,16 +98,38 @@ static void ge_drain_hook(void)
 
 static int ge_module_start(void *context)
 {
+  uint32_t ge_bss =
+      (uint32_t)(uintptr_t)__vitamips_ge_bss_start & 0x1fffffffu;
+  uint32_t ge_bss_size =
+      (uint32_t)(__vitamips_ge_bss_end - __vitamips_ge_bss_start);
+  int result;
   vitamips_kermit_set_drain_hook(VITAMIPS_GE_CHANNEL, ge_drain_hook);
   (void)context;
-  return vitamips_cdram_user_region_acquire(
+  result = vitamips_cdram_user_region_acquire(
       VITAMIPS_GE_LIST_ARENA_ADDR, VITAMIPS_GE_LIST_ARENA_SIZE,
       &g_ge_list_region);
+  /* PSP VRAM is user memory: applications write sceGeEdramGetAddr()
+     through its KU0/KU1 aliases (SuperPSX clears it via |0x40000000), and
+     a closed block hangs the store instead of faulting. */
+  if (result >= 0)
+    result = vitamips_cdram_user_region_acquire(
+        VITAMIPS_GE_EDRAM_PSP_ADDR, VITAMIPS_GE_EDRAM_SIZE,
+        &g_ge_edram_region);
+  /* libpspgu writes lists through the KU1 alias of VITAMIPS_GE_VISIBLE
+     statics, which needs USER protection like the list arena. */
+  if (result >= 0 && ge_bss_size != 0u)
+    result = vitamips_cdram_user_region_acquire(ge_bss, ge_bss_size,
+                                                &g_ge_bss_region);
+  return result;
 }
 
 static void ge_module_stop(void *context)
 {
   (void)context;
+  if (g_ge_bss_region.token != 0u)
+    vitamips_cdram_user_region_release(&g_ge_bss_region);
+  if (g_ge_edram_region.token != 0u)
+    vitamips_cdram_user_region_release(&g_ge_edram_region);
   if (g_ge_list_region.token != 0u)
     vitamips_cdram_user_region_release(&g_ge_list_region);
 }
