@@ -30,6 +30,8 @@ static SceGxmNotification *ge_vertex_arena_signal(VitaMipsVitaGxm *gxm)
   notification = &gxm->ge_vertex_notifications[arena];
   notification->value = fence;
   vitamips_gpu_arena_pool_retire(&gxm->ge_vertex_arena_pool, fence);
+  gxm->ge_last_fence = fence;
+  gxm->ge_last_fence_arena = arena;
   return notification;
 }
 
@@ -77,6 +79,31 @@ int vitamips_vita_gxm_ge_begin_list(VitaMipsVitaGxm *gxm)
   gxm->ge_list_active = 1;
   gxm->ge_scene_active = 0;
   return 0;
+}
+
+/* sceGeDrawSync completion: block until the GPU has retired the latest GE
+   scene. Only the GE service thread ends GE scenes, so the fence read under
+   the lock cannot be superseded while this waits outside it. */
+int vitamips_vita_gxm_ge_wait_idle(VitaMipsVitaGxm *gxm)
+{
+  SceGxmNotification wait_copy;
+  uint32_t fence;
+  if (!gxm || !gxm->ge_initialized ||
+      vitamips_vita_gxm_lock(gxm) < 0)
+    return -1;
+  fence = gxm->ge_last_fence;
+  wait_copy = gxm->ge_vertex_notifications[gxm->ge_last_fence_arena];
+  vitamips_vita_gxm_unlock(gxm);
+  if (fence == 0u || !wait_copy.address || *wait_copy.address == fence)
+    return 0;
+  gxm->ge_gpu_idle_waits++;
+  wait_copy.value = fence;
+  return sceGxmNotificationWait(&wait_copy);
+}
+
+uint32_t vitamips_vita_gxm_ge_gpu_idle_waits(const VitaMipsVitaGxm *gxm)
+{
+  return gxm ? gxm->ge_gpu_idle_waits : 0u;
 }
 
 uint32_t vitamips_vita_gxm_ge_vertex_arena_stalls(const VitaMipsVitaGxm *gxm)

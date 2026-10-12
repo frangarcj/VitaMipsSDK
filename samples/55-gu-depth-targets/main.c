@@ -38,7 +38,6 @@ int main(void)
   uint16_t a_right;
   uint16_t b_left;
   uint16_t b_right;
-  int wait;
   int finish_bytes;
   int sync_result;
   int pass;
@@ -88,13 +87,7 @@ int main(void)
                         PSP_DISPLAY_PIXEL_FORMAT_565,
                         PSP_DISPLAY_SETBUF_IMMEDIATE);
 
-  /* sceGuSync currently retires the decoded list before the asynchronous GXM
-     fragment notification. Read the PSP-visible depth bytes only after the
-     same conservative GPU-retirement delay used by sample 15's framebuffer
-     oracle; scheduler-level sync is tracked separately. */
-  for (wait = 0; wait < 30; wait++)
-    sceDisplayWaitVblankStart();
-
+  /* sceGuSync returns after GPU retirement, so the D16 bytes are final. */
   edram = (uintptr_t)sceGeEdramGetAddr();
   depth_a = (volatile uint16_t *)(0xA0000000u |
       (uint32_t)(edram + DEPTH_A_OFFSET));

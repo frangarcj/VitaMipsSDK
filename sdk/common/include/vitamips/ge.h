@@ -7,6 +7,11 @@
 #define VITAMIPS_GE_MODE             15u
 #define VITAMIPS_GE_CHANNEL          0u
 #define VITAMIPS_GE_SUBMIT           0xE010u
+/* SUBMIT args[2] flag (beside the queue id and the continuation bit 16):
+   a body-less request that returns once the GPU has retired every scene
+   already decoded. A decoded list is only queued GXM work; PSP sync also
+   means the GE finished writing memory. */
+#define VITAMIPS_GE_SUBMIT_GPU_WAIT  0x20000u
 #define VITAMIPS_GE_MAX_LIST_WORDS   0x20000u
 #define VITAMIPS_GE_LIST_ARENA_ADDR  0x08040000u
 #define VITAMIPS_GE_LIST_ARENA_SIZE  0x00080000u

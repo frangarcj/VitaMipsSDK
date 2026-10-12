@@ -35,6 +35,9 @@ typedef struct VitaMipsArmGeService {
      may be NULL; end_list/begin_list are used as fallback. */
   VitaMipsArmGeListBoundary suspend_list;
   VitaMipsArmGeListBoundary resume_list;
+  /* Blocks until the backend GPU has retired every ended scene; serves
+     VITAMIPS_GE_SUBMIT_GPU_WAIT. NULL means decoding is completion. */
+  VitaMipsArmGeListBoundary wait_idle;
   VitaMipsGeDrawCallback draw;
   void *backend_context;
   VitaMipsGeState state;

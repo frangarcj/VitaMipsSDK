@@ -93,6 +93,16 @@ int vitamips_arm_ge_handle(void *context,
   queue_word = (uint32_t)request->args[2];
   queue_id = queue_word & 0xffffu;
   continuation = (queue_word >> 16) & 1u;
+  if ((queue_word & VITAMIPS_GE_SUBMIT_GPU_WAIT) != 0u) {
+    if (word_count != 0u || continuation)
+      return 0;
+    if (service->wait_idle &&
+        service->wait_idle(service->backend_context) < 0)
+      *response = make_response(VITAMIPS_GE_DECODE_DRAW_FAILED, 0);
+    else
+      *response = make_response(VITAMIPS_GE_DECODE_OK, 0);
+    return 0;
+  }
   if ((offset & 3u) != 0u || word_count == 0u ||
       word_count > VITAMIPS_GE_MAX_LIST_WORDS)
     return 0;

@@ -12,6 +12,8 @@ typedef struct DrawCapture {
   uint32_t calls;
   uint32_t begins;
   uint32_t ends;
+  uint32_t idle_waits;
+  int idle_result;
   VitaMipsGePrimitive primitive;
   uint32_t *mapped;
   uint32_t mapped_offset;
@@ -35,6 +37,13 @@ static int capture_end(void *context)
   DrawCapture *capture = context;
   capture->ends++;
   return 0;
+}
+
+static int capture_wait_idle(void *context)
+{
+  DrawCapture *capture = context;
+  capture->idle_waits++;
+  return capture->idle_result;
 }
 
 static int capture_draw(void *context, const VitaMipsGeState *state,
@@ -899,6 +908,40 @@ int main(void)
   request.command = VITAMIPS_GE_SUBMIT + 1u;
   CHECK(vitamips_arm_ge_handle(&service, &request, &response) == 0 &&
         (int32_t)response == VITAMIPS_GE_DECODE_INVALID);
+
+  /* GPU-idle wait: body-less, never decodes, reports the backend wait. */
+  {
+    uint32_t begins = capture.begins;
+    uint32_t primitives = service.last_primitive_count;
+    request.command = VITAMIPS_GE_SUBMIT;
+    request.args[0] = vitamips_ge_submit_metadata(11u, 0u);
+    request.args[1] = 0u;
+    request.args[2] = VITAMIPS_GE_SUBMIT_GPU_WAIT;
+    CHECK(vitamips_arm_ge_handle(&service, &request, &response) == 0 &&
+          (int32_t)response == VITAMIPS_GE_DECODE_OK &&
+          (uint32_t)(response >> 32) == 0u);
+    service.wait_idle = capture_wait_idle;
+    CHECK(vitamips_arm_ge_handle(&service, &request, &response) == 0 &&
+          (int32_t)response == VITAMIPS_GE_DECODE_OK);
+    CHECK(capture.idle_waits == 1u);
+    capture.idle_result = -1;
+    CHECK(vitamips_arm_ge_handle(&service, &request, &response) == 0 &&
+          (int32_t)response == VITAMIPS_GE_DECODE_DRAW_FAILED);
+    CHECK(capture.idle_waits == 2u);
+    capture.idle_result = 0;
+    /* A wait never carries a list body or a continuation. */
+    request.args[1] = 1u;
+    CHECK(vitamips_arm_ge_handle(&service, &request, &response) == 0 &&
+          (int32_t)response == VITAMIPS_GE_DECODE_INVALID);
+    request.args[1] = 0u;
+    request.args[2] = VITAMIPS_GE_SUBMIT_GPU_WAIT | 0x10000u;
+    CHECK(vitamips_arm_ge_handle(&service, &request, &response) == 0 &&
+          (int32_t)response == VITAMIPS_GE_DECODE_INVALID);
+    CHECK(capture.idle_waits == 2u && capture.begins == begins &&
+          service.last_primitive_count == primitives);
+    service.wait_idle = 0;
+    request.args[2] = 0u;
+  }
 
   /* Service-level flow: signals before and inside a resolved CALL, plus the
      event block the MIPS queue consumes for its PSP callbacks. */

@@ -114,6 +114,13 @@ int vitamips_vita_ge_gxm_resume_list(void *context)
       vitamips_vita_gxm_ge_resume_list(backend->gxm) : -1;
 }
 
+int vitamips_vita_ge_gxm_wait_idle(void *context)
+{
+  VitaMipsVitaGeGxm *backend = context;
+  return backend && backend->gxm ?
+      vitamips_vita_gxm_ge_wait_idle(backend->gxm) : -1;
+}
+
 static int reject_draw(const VitaMipsGeState *state,
                        const VitaMipsGePrimitive *primitive, int line)
 {

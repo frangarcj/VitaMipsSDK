@@ -143,6 +143,7 @@ static int ge_start(void *context)
   service->end_list = vitamips_vita_ge_gxm_end_list;
   service->suspend_list = vitamips_vita_ge_gxm_suspend_list;
   service->resume_list = vitamips_vita_ge_gxm_resume_list;
+  service->wait_idle = vitamips_vita_ge_gxm_wait_idle;
   service->draw = vitamips_vita_ge_gxm_draw;
   service->backend_context = &ge_gxm;
   return 0;
@@ -419,7 +420,8 @@ int main(void)
             uint32_t fps_x10 = (uint32_t)((uint64_t)(presents -
                 last_presents) * 10000000ull / elapsed);
             sceClibPrintf("[VitaMips] hb scanout: %u.%u fps "
-                          "presents=%u skips=%u tex=%u/%u/%u stage=%s\n",
+                          "presents=%u skips=%u tex=%u/%u/%u gpuw=%u "
+                          "stage=%s\n",
                           fps_x10 / 10u, fps_x10 % 10u, presents, skips,
                           (unsigned)vitamips_vita_gxm_ge_texture_cache_hits(
                               host.gxm),
@@ -428,6 +430,8 @@ int main(void)
                               host.gxm),
                           (unsigned)
                           vitamips_vita_gxm_ge_texture_cache_resets(
+                              host.gxm),
+                          (unsigned)vitamips_vita_gxm_ge_gpu_idle_waits(
                               host.gxm),
                           vitamips_vita_gxm_last_stage(host.gxm));
             /* Unsupported-GE telemetry (roadmap: no silent opcode drops):

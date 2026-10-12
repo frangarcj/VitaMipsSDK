@@ -51,6 +51,8 @@ static uint32_t g_sequence;
 static uint32_t g_direct_lists;
 static uint32_t g_published_lists;
 static uint32_t g_span_count;
+/* A span reached the ARM decoder since the last GPU-idle wait. */
+static int g_gpu_pending;
 static uint32_t g_enqueue_order;
 static int g_last_queue = -1;
 static uint32_t g_enq_dup;
@@ -434,6 +436,7 @@ static int run_span(VitaMipsMipsGeQueue *queue, int wait)
     ge_diag("submit transport-fail", queue, transport);
     return -5;
   }
+  g_gpu_pending = 1;
   g_async.queue = queue;
   g_async.list_address = list_address;
   g_async.offset = offset;
@@ -618,6 +621,32 @@ int sceGeListUpdateStallAddr(int qid, void *stall)
   return result < 0 ? result : 0;
 }
 
+/* A drained span only means ARM decoded it into asynchronous GXM scenes.
+   PSP sync also means the GE finished writing memory (framebuffer, depth,
+   copies), so blocking syncs wait for the GPU to retire the last scene. */
+static int gpu_wait_idle(void)
+{
+  uint64_t response;
+  int transport;
+  span_drain();
+  if (!g_gpu_pending)
+    return 0;
+  clear_request();
+  g_request->args[0] = vitamips_ge_submit_metadata(++g_sequence, 0u);
+  g_request->args[2] = VITAMIPS_GE_SUBMIT_GPU_WAIT;
+  transport = vitamips_kermit_request(VITAMIPS_GE_MODE, VITAMIPS_GE_SUBMIT,
+                                      VITAMIPS_GE_CHANNEL, g_request,
+                                      &response);
+  if (transport != VITAMIPS_MIPS_OK ||
+      (int32_t)response != VITAMIPS_GE_DECODE_OK) {
+    ge_diag("gpu-wait fail", 0,
+            transport != VITAMIPS_MIPS_OK ? transport : (int32_t)response);
+    return -5;
+  }
+  g_gpu_pending = 0;
+  return 0;
+}
+
 int sceGeListSync(int qid, int sync_type)
 {
   VitaMipsMipsGeQueue *queue = find_queue(qid);
@@ -629,7 +658,11 @@ int sceGeListSync(int qid, int sync_type)
     return queue->state;
   }
   result = submit_queue(queue, 1);
-  return result < 0 ? result : queue->state;
+  if (result < 0)
+    return result;
+  if (queue->state == PSP_GE_LIST_DONE && (result = gpu_wait_idle()) < 0)
+    return result;
+  return queue->state;
 }
 
 int sceGeDrawSync(int sync_type)
@@ -650,6 +683,11 @@ int sceGeDrawSync(int sync_type)
     }
     if (queue->state != PSP_GE_LIST_DONE)
       state = queue->state;
+  }
+  if (sync_type == 0) {
+    int result = gpu_wait_idle();
+    if (result < 0)
+      return result;
   }
   return state;
 }

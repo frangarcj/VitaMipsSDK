@@ -239,6 +239,13 @@ struct VitaMipsVitaGxm {
   /* Count of begin_list calls that had to sceGxmNotificationWait() because
      the next arena in rotation was still GPU-owned. */
   uint32_t ge_vertex_arena_stalls;
+  /* Fence and arena of the latest GE scene handed to sceGxmEndScene(); a
+     zero fence means no GE scene has ended yet. Fragment notifications on
+     the single context retire in order, so it covers every earlier scene. */
+  uint32_t ge_last_fence;
+  uint32_t ge_last_fence_arena;
+  /* GPU-idle waits (sceGeDrawSync) that actually blocked on that fence. */
+  uint32_t ge_gpu_idle_waits;
   /* Highest vertex-arena cursor observed at a successful reservation: the
      most normalized vertices any single arena has held live at once, across
      its VITAMIPS_GXM_GE_VERTEX_CAPACITY budget. */
