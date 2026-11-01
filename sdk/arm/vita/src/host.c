@@ -609,8 +609,9 @@ void vitamips_host_shutdown(VitaMipsHost *host)
   if (unwind_result < 0)
     sceClibPrintf("[VitaMips] shutdown incomplete; retaining live "
                   "dependencies until process exit: %d\n", unwind_result);
-  if (vitamips_vita_platform_exit_requested(&host->platform))
-    vitamips_vita_platform_exit_to_liveboard(&host->platform);
+  /* ScePspemu always ends this way: route threads parked in Compat cannot be
+     woken, so nothing else releases the process and its eboot.bin. */
+  vitamips_vita_platform_exit_to_liveboard(&host->platform);
 }
 
 uint64_t vitamips_host_now(const VitaMipsHost *host)
