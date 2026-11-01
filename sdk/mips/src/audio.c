@@ -1,3 +1,4 @@
+#include <pspthreadman.h>
 #include <stdio.h>
 #include <stdint.h>
 
@@ -68,14 +69,16 @@ int vitamips_audio_output(const int16_t *pcm, uint32_t frames,
     static uint32_t rtt_count;
     uint64_t rtt_start = vitamips_time_monotonic_us();
     /* The ARM side blocks in sceAudioOut until the channel has room - that
-       wait IS the audio pacing (~12ms per block). Spin-waiting it starved
-       the whole cooperative CPU; yield so the emulator runs meanwhile. */
+       wait IS the audio pacing (~12ms per block). Sony's blocking output puts
+       the thread in a wait state, so lower-priority threads run meanwhile. A
+       yield would keep it ready: pspaudiolib's channels outrank the main
+       thread and would starve it. */
     transport = vitamips_kermit_request_begin(
         VITAMIPS_AUDIO_OUT_MODE, VITAMIPS_AUDIO_OUTPUT,
         VITAMIPS_AUDIO_OUT_CHANNEL, request, &response);
     if (transport == VITAMIPS_MIPS_OK) {
       while (!vitamips_kermit_request_poll(VITAMIPS_AUDIO_OUT_CHANNEL))
-        vitamips_thread_yield();
+        sceKernelDelayThread(500);
       transport = vitamips_kermit_request_finish(VITAMIPS_AUDIO_OUT_CHANNEL);
     }
     rtt_total_us += vitamips_time_monotonic_us() - rtt_start;
