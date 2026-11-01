@@ -1052,9 +1052,16 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         Validado en Vita 2026-10-12 con la probe `57-ge-gpu-sync`
         (antes `hits=0/3` en 6-8 ms; ahora `hits=3/3 PASS`, ~240 ms de GPU) y
         el sample 55 sin su espera de 30 vblanks (PASS + verificador).
-  - [ ] Entregar `finish_func` tras el retiro GPU, no tras el decoder, y
+  - [x] Entregar `finish_func` tras el retiro GPU, no tras el decoder, y
         responder `sceGeDrawSync(1)` con DRAWING mientras quede un fence
-        pendiente.
+        pendiente. ARM publica el último fence retirado en una palabra
+        compartida desde el tick del host y MIPS la lee uncached, sin viaje
+        Kermit. Validado en Vita 2026-11-01 con la probe
+        `58-ge-finish-retire`: antes `passed=0/3` (`polls=1`, el callback leía
+        el clear o el centinela); ahora `passed=3/3 blocking=1`, ~200 sondeos
+        en DRAWING durante ~240 ms y el píxel final dentro del callback. Límite
+        conocido: sin interrupciones, los callbacks sólo se entregan cuando el
+        guest llama al GE. Falta comprobar gpSP a 60 fps con este cambio.
   - [x] La captura PPM del harness retenía el lock GXM durante su escritura
         de ~3,5 s a ux0 y cualquier petición GE en esa ventana excedía el
         timeout Kermit. Ahora sólo el drain GPU y la copia del front buffer
@@ -1208,6 +1215,34 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
 - [ ] Sustituir el crecimiento monotónico de la caché/arena de texturas por
       almacenamiento reclamable protegido por fences, con fallback explícito
       en vez de degradarse definitivamente al agotarse.
+- [ ] Inventario GE (2026-11-01, cruzado con uofw: 179/233 comandos
+      decodificados; lista viva con `ge_audit.py` de la skill `vitamips-ge`).
+      Orden de ataque:
+  - [ ] Memoria: visibilidad de 64 MiB (arriba) y probe KU; hoy cualquier
+        textura o vértice en RAM de usuario se rechaza.
+  - [ ] Dibuja mal sin error: `SHADE`, `DTE`/`DITH1-4`, `CLE`, `MIN/MAX_DEPTH`
+        (se guardan y no se aplican), CLUT leída al dibujar y no en `CLOAD`,
+        texturas copiadas leídas al decodificar.
+  - [ ] Rechazos comunes: `min_filter` con mipmap en textura de un nivel,
+        points/lines/sprites 3D texturizados, iluminación fuera de 5650 y de
+        triángulos, clear con otro `vtype` o primitiva; confirmar contra PPSSPP
+        la iluminación en through-mode.
+  - [ ] `sceGuCopyImage` (`XSTART`, `XBP/XBW`, `XPOS`, `XSIZE`), funciones de
+        textura `DECAL`/`BLEND`+`TEC`/`ADD` y doblado de color, blend `GU_FIX`
+        arbitrario, factores 2x y `GU_ABS`.
+  - [ ] Taints: color test, logic op, `PMSK1/2`, `NREV` y `ORIGIN`, que bloquea
+        todos los draws siguientes para siempre.
+  - [ ] Flujo y API: `BBOX`/`BJUMP`; `SIGNAL` `PAUSE`/`SYNC`/`JUMP`/`CALL`/`RET`
+        (incluye `sceGuCallList` modo 1); `sceGeSaveContext`, `RestoreContext`,
+        `GetCmd`, `GetMtx`, `GetStack`; `PspGeListArgs`; traducción de eDRAM.
+  - [ ] Pesos, morph, `BONEN/BONED`, `WEIGHT0-7`, `BEZIER`/`SPLINE`, vértices
+        inmediatos 0xF0-0xF9.
+  - [ ] Límites: arena de texturas de 2 MiB, 8 colas, 16 señales por tramo,
+        targets sólo de 480, 960 y 1024 de ancho.
+- [ ] SuperMips a 960x544 sigue corrupto en Vita (2026-11-01): `ext_target` no
+      lo arregló. La corrupción cae en los límites x=480 e y=272 (macrotiles).
+      Hipótesis sin validar: varias escenas por frame en un target con
+      `scenesPerFrame=1`, porque cada stall de `libpspgu` termina una escena.
 - [ ] Ampliar el presupuesto de vértices GE cuando un título lo roce (hoy
       `VITAMIPS_GXM_GE_VERTEX_CAPACITY` = 4096 → 682 quads GU_SPRITES por
       escena; supermips mide ~310-410 vía su heartbeat). Dos palancas, en
@@ -1218,7 +1253,7 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
       con índices identidad (`ge.c`), así que emitir 4 vértices + patrón
       `0,1,2,2,1,3` daría 682 → 1024 quads sin memoria extra. Strips no
       sirven: los quads sueltos exigen degenerados que devuelven el coste.
-      No tocar antes de validar `ext_target` en hardware — camino caliente
+      No tocar antes de resolver la corrupción de SuperMips — camino caliente
       validado; el disparador es `quad_high_water`/`dropped` del heartbeat.
 - [x] Mantener 480x272 como semántica PSP y ofrecer 960x544 como extensión
       explícita, no como cambio silencioso de `sceDisplay` (`c5b0612`).
