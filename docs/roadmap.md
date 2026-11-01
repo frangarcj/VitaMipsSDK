@@ -1243,6 +1243,15 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
       escenas por frame (`scenesPerFrame=8` la deja igual). El ZBP por defecto de
       `libpspgu` asume altura PSP y cae dentro del framebuffer, y el backend
       escribía depth con el test apagado. Corregido y validado en Vita 2026-11-01.
+- [x] SuperMips iba a ~15 listas/s: la espera de audio bloqueante hacía `yield`
+      y los canales de `pspaudiolib`, de mayor prioridad, dejaban sin CPU al hilo
+      principal. Ahora es una espera real (35+ listas/s; gpSP sigue a 59-60/60).
+- [ ] SuperMips termina 3-4 escenas GXM por lista porque cada `sceGuDrawArray`
+      adelanta el stall y cada stall cierra la escena. Sin evidencia de que
+      corrompa (`scenesPerFrame=8` no cambia nada), pero medir su coste.
+- [ ] Leer eventos AppMgr durante el status 2 de Compat, para que `destroy` pare un
+      runner vivo, guardando ON_RESUME para el status 1. Hecho en local; falta
+      validar suspend/resume con el botón de encendido antes del commit.
 - [ ] Ampliar el presupuesto de vértices GE cuando un título lo roce (hoy
       `VITAMIPS_GXM_GE_VERTEX_CAPACITY` = 4096 → 682 quads GU_SPRITES por
       escena; supermips mide ~310-410 vía su heartbeat). Dos palancas, en
