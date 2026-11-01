@@ -78,6 +78,7 @@ int vitamips_vita_gxm_ge_begin_list(VitaMipsVitaGxm *gxm)
   }
   gxm->ge_list_active = 1;
   gxm->ge_scene_active = 0;
+  gxm->ge_list_count++;
   return 0;
 }
 
@@ -99,6 +100,16 @@ int vitamips_vita_gxm_ge_wait_idle(VitaMipsVitaGxm *gxm)
   gxm->ge_gpu_idle_waits++;
   wait_copy.value = fence;
   return sceGxmNotificationWait(&wait_copy);
+}
+
+uint32_t vitamips_vita_gxm_ge_scene_count(const VitaMipsVitaGxm *gxm)
+{
+  return gxm ? gxm->ge_scene_count : 0u;
+}
+
+uint32_t vitamips_vita_gxm_ge_list_count(const VitaMipsVitaGxm *gxm)
+{
+  return gxm ? gxm->ge_list_count : 0u;
 }
 
 uint32_t vitamips_vita_gxm_ge_last_fence(const VitaMipsVitaGxm *gxm)
@@ -398,6 +409,7 @@ int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
     }
   }
   if (result >= 0) {
+    gxm->ge_scene_count++;
     gxm->ge_scene_active = 1;
     gxm->ge_frame_pixels = frame_pixels;
     gxm->ge_frame_stride = frame_stride;

@@ -19,6 +19,8 @@ set(VITAMIPS_MSFS_TRUSTED "0" CACHE STRING
     "Allow trusted MIPS code to use absolute Vita filesystem paths")
 set(VITAMIPS_PAYLOAD_FROM_FILE "0" CACHE STRING
     "Load the MIPS payload from ux0:data/VitaMips/payload.bin when present")
+set(VITAMIPS_RUN_SECONDS "0" CACHE STRING
+    "With PAYLOAD_FROM_FILE: stay awake, then exit cleanly after this long")
 
 string(REPLACE " " ";" VITAMIPS_FEATURE_LIST "${VITAMIPS_FEATURES}")
 
@@ -137,6 +139,10 @@ endif()
 if(VITAMIPS_PAYLOAD_FROM_FILE STREQUAL "1")
   target_compile_definitions(VitaMipsRunner PRIVATE
     VITAMIPS_PAYLOAD_FROM_FILE=1)
+  if(NOT VITAMIPS_RUN_SECONDS STREQUAL "0")
+    target_compile_definitions(VitaMipsRunner PRIVATE
+      VITAMIPS_RUN_SECONDS=${VITAMIPS_RUN_SECONDS}u)
+  endif()
 endif()
 
 target_link_libraries(VitaMipsRunner

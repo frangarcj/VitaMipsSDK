@@ -1,5 +1,6 @@
 #include <psp2/compat.h>
 #include <psp2/io/stat.h>
+#include <psp2/kernel/processmgr.h>
 
 #include <stdint.h>
 #include <string.h>
@@ -313,6 +314,11 @@ int main(void)
   int result;
 
   sceClibPrintf("[VitaMips] runner starting\n");
+#ifdef VITAMIPS_RUN_SECONDS
+  /* Unattended run: nobody touches the console, which otherwise locks the
+     screen and suspends about 10 s in. */
+  sceKernelPowerLock(SCE_KERNEL_POWER_TICK_DEFAULT);
+#endif
   memset(&config, 0, sizeof(config));
   config.platform.payload = &_binary_res_payload_bin_start;
   config.platform.payload_size = (size_t)&_binary_res_payload_bin_size;
@@ -350,7 +356,13 @@ int main(void)
 #elif defined(VITAMIPS_PAYLOAD_FROM_FILE)
   /* Interactive development runner: the application owns its lifetime; the
      PS-button/lifecycle path remains the way out. */
+#ifdef VITAMIPS_RUN_SECONDS
+  /* Timed test run: exit cleanly, because this runner outlives destroy and
+     kill and would keep eboot.bin open. */
+  harness_config.stop_after_us = VITAMIPS_RUN_SECONDS * 1000000ull;
+#else
   harness_config.stop_after_us = 0;
+#endif
 #else
   harness_config.stop_after_us = 9000000ull;
 #endif
@@ -383,7 +395,14 @@ int main(void)
     /* One-shot screenshot well after boot, when the application is
        rendering; a single ux0 write does not starve the dispatcher the
        way the periodic recapture did. */
+#ifdef VITAMIPS_RUN_SECONDS
+    uint64_t capture_at = vitamips_host_now(&host) +
+        (VITAMIPS_RUN_SECONDS - 10u) * 1000000ull;
+#else
     uint64_t capture_at = vitamips_host_now(&host) + 45000000ull;
+#endif
+    uint32_t last_scenes = 0;
+    uint32_t last_lists = 0;
     while (vitamips_host_tick(&host)) {
       uint64_t now;
       if (vitamips_harness_should_stop(&harness, &host))
@@ -410,6 +429,19 @@ int main(void)
       }
       if (now >= next_heartbeat) {
         volatile VitaMipsShared *shared = host.platform.shared;
+#ifdef VITAMIPS_RUN_SECONDS
+        /* The power lock alone does not stop the idle timers. */
+        sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
+#endif
+        {
+          uint32_t scenes = vitamips_vita_gxm_ge_scene_count(host.gxm);
+          uint32_t lists = vitamips_vita_gxm_ge_list_count(host.gxm);
+          sceClibPrintf("[VitaMips] hb ge: scenes=%u lists=%u\n",
+                        (unsigned)(scenes - last_scenes),
+                        (unsigned)(lists - last_lists));
+          last_scenes = scenes;
+          last_lists = lists;
+        }
         if (shared)
           sceClibPrintf("[VitaMips] hb: stage=%d exc=%u cause=%08x "
                         "epc=%08x bad=%08x log=%u/%u dropped=%u\n",
@@ -481,5 +513,8 @@ int main(void)
   vitamips_vita_platform_unlock_ps_button();
   vitamips_harness_report(&harness, &host);
   vitamips_host_shutdown(&host);
+#ifdef VITAMIPS_RUN_SECONDS
+  sceKernelPowerUnlock(SCE_KERNEL_POWER_TICK_DEFAULT);
+#endif
   return 0;
 }

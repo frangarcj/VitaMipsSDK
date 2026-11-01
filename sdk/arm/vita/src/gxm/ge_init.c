@@ -907,6 +907,8 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
     gxm->ge_last_fence = 0u;
     gxm->ge_last_fence_arena = 0u;
     gxm->ge_gpu_idle_waits = 0u;
+    gxm->ge_scene_count = 0u;
+    gxm->ge_list_count = 0u;
     gxm->ge_vertex_high_water = 0u;
     for (arena = 0u; arena < VITAMIPS_GXM_GE_VERTEX_ARENAS; arena++) {
       gxm->ge_vertex_notifications[arena].address =

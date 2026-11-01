@@ -10,6 +10,7 @@ MSFS_TRUSTED=${VITAMIPS_MSFS_TRUSTED:-0}
 GE_ZERO_COPY=${VITAMIPS_GE_ZERO_COPY:-1}
 GE_FORMAT_PROBE=${VITAMIPS_GE_FORMAT_PROBE:-0}
 PAYLOAD_FROM_FILE=${VITAMIPS_PAYLOAD_FROM_FILE:-0}
+RUN_SECONDS=${VITAMIPS_RUN_SECONDS:-0}
 PAYLOAD_ONLY=${VITAMIPS_PAYLOAD_ONLY:-0}
 # Each sample directory carries a sample.mk manifest; its presence is the
 # allowlist and its keys drive the rest of this script.
@@ -88,7 +89,8 @@ cmake -S "$ROOT/runner/vita" -B "$ROOT/build/vita" \
   -DVITAMIPS_MSFS_TRUSTED="$MSFS_TRUSTED" \
   -DVITAMIPS_GE_ZERO_COPY="$GE_ZERO_COPY" \
   -DVITAMIPS_GE_FORMAT_PROBE="$GE_FORMAT_PROBE" \
-  -DVITAMIPS_PAYLOAD_FROM_FILE="$PAYLOAD_FROM_FILE"
+  -DVITAMIPS_PAYLOAD_FROM_FILE="$PAYLOAD_FROM_FILE" \
+  -DVITAMIPS_RUN_SECONDS="$RUN_SECONDS"
 cmake --build "$ROOT/build/vita" --parallel
 mkdir -p "$ROOT/dist"
 cp "$ROOT/build/vita/VitaMips.vpk" "$ROOT/dist/$NAME.vpk"

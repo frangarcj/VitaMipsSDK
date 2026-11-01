@@ -250,6 +250,8 @@ struct VitaMipsVitaGxm {
   uint32_t ge_last_fence_arena;
   /* GPU-idle waits (sceGeDrawSync) that actually blocked on that fence. */
   uint32_t ge_gpu_idle_waits;
+  uint32_t ge_scene_count;
+  uint32_t ge_list_count;
   /* Highest vertex-arena cursor observed at a successful reservation: the
      most normalized vertices any single arena has held live at once, across
      its VITAMIPS_GXM_GE_VERTEX_CAPACITY budget. */
