@@ -229,12 +229,11 @@ static uint32_t hue(float h, float sat, float val)
 #define QUAD_BUDGET 682
 #define MAX_QUADS QUAD_BUDGET
 static VitaMipsGeVertexBasic2D quads[MAX_QUADS * 2] __attribute__((aligned(16)));
-/* GU_DIRECT builds a list that the GE only executes at sceGuFinish, so every
-   sceGuDrawArray in a frame must point at vertex memory that is still intact
-   then. The write cursor therefore advances for the whole frame and is only
-   rewound in begin_frame_quads; a flush just closes the current range. A
-   single shared buffer rewound per flush would make every batch in the frame
-   render the last batch's contents. */
+/* sceGuDrawArray hands the batch to the GE at once, not at sceGuFinish, so its
+   vertices must reach memory before that call (see flush_quads). The write
+   cursor still advances for the whole frame: the batches are separate ranges
+   of one buffer and it is only rewound in begin_frame_quads. */
+static uint32_t build_us, sync_us, vblank_us;
 static int quad_write;
 static int quad_batch_start;
 /* Measured, not estimated: the heartbeat prints these so a frame that would
@@ -287,20 +286,15 @@ static void flush_quads(void)
     int count = quad_write - quad_batch_start;
     if (count <= 0)
         return;
+    /* The GE reads these vertices as soon as the draw is submitted, so the
+       CPU's dirty lines have to be written back first. Doing it any later
+       draws stale vertices from an earlier frame. */
+    sceKernelDcacheWritebackRange(&quads[quad_batch_start * 2],
+                                  (unsigned int)count * 2u * sizeof(quads[0]));
     sceGuDrawArray(GU_SPRITES,
                    GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D,
                    count * 2, NULL, &quads[quad_batch_start * 2]);
     quad_batch_start = quad_write;
-}
-
-/* The GE reads these vertices from memory after the list is submitted, so the
-   CPU's dirty lines have to be written back first - standard practice for
-   PSP code that rebuilds vertex arrays every frame. */
-static void writeback_quads(void)
-{
-    if (quad_write > 0)
-        sceKernelDcacheWritebackRange(
-            quads, (unsigned int)quad_write * 2u * sizeof(quads[0]));
 }
 
 /* ================================================================== */
@@ -1694,6 +1688,8 @@ int main(void)
     state = ST_PLAY;
 #endif
 
+    unsigned int frame_start, frame_built, frame_synced;
+
     for (;;)
     {
         sceCtrlReadBufferPositive(&pad, 1);
@@ -1732,6 +1728,7 @@ int main(void)
         prev_buttons = pad.Buttons;
 
         /* ---- render ---- */
+        frame_start = sceKernelGetSystemTimeLow();
         begin_frame_quads();
         sceGuStart(GU_DIRECT, list);
         sceGuClear(GU_COLOR_BUFFER_BIT);
@@ -1773,14 +1770,25 @@ int main(void)
            high_water at the cap, or any drop, means content was silently lost
            and the budget needs trimming - not something to leave to chance. */
         if ((frame_count % 180u) == 0u)
+        {
             printf("[supermips] quads: frame=%d high=%d budget=%d dropped=%lu\n",
                    quad_write, quad_high_water, QUAD_BUDGET,
                    (unsigned long)quad_dropped);
+            printf("[supermips] us/frame: build=%lu sync=%lu vblank=%lu\n",
+                   (unsigned long)(build_us / 180u),
+                   (unsigned long)(sync_us / 180u),
+                   (unsigned long)(vblank_us / 180u));
+            build_us = sync_us = vblank_us = 0u;
+        }
 
-        writeback_quads();
+        frame_built = sceKernelGetSystemTimeLow();
+        build_us += frame_built - frame_start;
         sceGuFinish();
         sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
+        frame_synced = sceKernelGetSystemTimeLow();
+        sync_us += frame_synced - frame_built;
         sceDisplayWaitVblankStart();
+        vblank_us += sceKernelGetSystemTimeLow() - frame_synced;
     }
 
     return 0;
