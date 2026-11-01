@@ -330,6 +330,19 @@ int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
        and FBW 1024 off-screen passes rarely set their own) cannot back
        the scene, so it keeps the private depth/stencil. */
     int psp_depth = !private_stencil && depth_pixels && depth_stride >= width;
+    /* libpspgu's default ZBP assumes a PSP-height colour buffer, so at 960x544
+       it falls inside the framebuffer. A bound D16 surface loads and stores
+       its whole range each scene, which would overwrite those pixels even
+       with no depth draw, so such a target keeps the private surface. */
+    if (psp_depth) {
+      uintptr_t color = (uintptr_t)frame_pixels;
+      uintptr_t depth = (uintptr_t)depth_pixels;
+      uint32_t color_bytes =
+          frame_stride * height * (frame_format == 3u ? 4u : 2u);
+      uint32_t depth_bytes = depth_stride * height * 2u;
+      if (depth < color + color_bytes && color < depth + depth_bytes)
+        psp_depth = 0;
+    }
     if (wide && (result = ge_wide_target_create(gxm)) < 0)
       return result;
     gxm->last_stage = "GE frame surface";

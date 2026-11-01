@@ -123,7 +123,7 @@ void ge_apply_raster(VitaMipsVitaGxm *gxm,
                                    SCE_GXM_DEPTH_FUNC_ALWAYS);
   SceGxmDepthWriteMode depth_write =
       (clear ? (raster->clear_flags & VITAMIPS_GE_CLEAR_DEPTH) != 0u :
-               raster->depth_write_enabled != 0u) ?
+               vitamips_ge_depth_write_enabled(raster)) ?
           SCE_GXM_DEPTH_WRITE_ENABLED : SCE_GXM_DEPTH_WRITE_DISABLED;
 
   {

@@ -191,6 +191,17 @@ static void invalidate(void *context, void *address, uint32_t size)
 
 int main(void)
 {
+  {
+    VitaMipsGeRasterState depth_raster;
+    memset(&depth_raster, 0, sizeof(depth_raster));
+    depth_raster.depth_write_enabled = 1u;
+    CHECK(!vitamips_ge_depth_write_enabled(&depth_raster));
+    depth_raster.depth_test_enabled = 1u;
+    CHECK(vitamips_ge_depth_write_enabled(&depth_raster));
+    depth_raster.depth_write_enabled = 0u;
+    CHECK(!vitamips_ge_depth_write_enabled(&depth_raster));
+  }
+
   float alpha_weights[8];
   static const uint32_t list[] = {
     0x10080000u, /* BASE -> 0x08000000 */

@@ -533,6 +533,14 @@ static inline uint32_t vitamips_ge_signal_behavior(uint32_t event)
   return (event >> 16) & 0xffu;
 }
 
+/* The GE only updates depth for pixels that went through the depth test:
+   ZMSK alone writes nothing while the test is off. */
+static inline int vitamips_ge_depth_write_enabled(
+    const VitaMipsGeRasterState *raster)
+{
+  return raster->depth_test_enabled && raster->depth_write_enabled;
+}
+
 static inline uint32_t vitamips_ge_signal_id(uint32_t event)
 {
   return event & 0xffffu;
