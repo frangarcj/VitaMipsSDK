@@ -11,6 +11,7 @@
 
 #include <vitamips/arm/services/clock.h>
 #include <vitamips/arm/vita/platform.h>
+#include <vitamips/ge.h>
 #include <vitamips/rpc_contract.h>
 
 #define VITAMIPS_PAYLOAD_OFFSET 0x600000u
@@ -51,6 +52,12 @@ int vitamips_vita_platform_start(VitaMipsVitaPlatform *platform,
   if (result < 0)
     return result;
   platform->compat_initialized = 1;
+  /* CDRAM keeps the previous process's bytes, and the display scans out eDRAM
+     from power-on: left alone, the first frames show them as a garbled image
+     until the guest publishes its own framebuffer. */
+  memset((uint8_t *)platform->cdram.uncached_cdram +
+             (VITAMIPS_GE_EDRAM_PSP_ADDR - VITAMIPS_CDRAM_PSP_BASE),
+         0, VITAMIPS_GE_EDRAM_SIZE);
   platform->last_stage = "payload-copy";
   memcpy((uint8_t *)platform->cdram.uncached_cdram + VITAMIPS_PAYLOAD_OFFSET,
          config->payload, config->payload_size);
