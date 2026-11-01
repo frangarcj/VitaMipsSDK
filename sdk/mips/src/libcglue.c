@@ -111,7 +111,8 @@ void *_sbrk(ptrdiff_t increment)
 {
   void *previous;
   if (g_heap.end == 0 && !vitamips_bump_heap_init(
-          &g_heap, (uintptr_t)__heap_start, (uintptr_t)__heap_end)) {
+          &g_heap, vitamips_malloc_heap_start((uintptr_t)__heap_start),
+          (uintptr_t)__heap_end)) {
     errno = ENOMEM;
     return (void *)-1;
   }

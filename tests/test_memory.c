@@ -24,6 +24,9 @@ int main(void)
   CHECK(heap.current == 0x1000u);
   CHECK(!vitamips_bump_sbrk(&heap, -1, &previous));
   CHECK(!vitamips_bump_heap_init(&heap, 2, 1));
+  CHECK(vitamips_malloc_heap_start(0x7e0u) == 0x7e8u);
+  CHECK(vitamips_malloc_heap_start(0x7e8u) == 0x7e8u);
+  CHECK(vitamips_malloc_heap_start(0x7e9u) == 0x7f8u);
 
   CHECK(vitamips_cdram_allocator_init(&arena, 0x1003u, 0x100u));
   CHECK(vitamips_cdram_alloc(&arena, 16, 16, &offset));

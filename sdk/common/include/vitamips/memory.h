@@ -21,6 +21,17 @@ static inline int vitamips_bump_heap_init(VitaMipsBumpHeap *heap,
   return 1;
 }
 
+/* First address >= start that newlib's malloc can use without aligning.
+   Its chunks sit 8 bytes before their 16-aligned payload, and its first
+   extension asks sbrk for exactly nb + MINSIZE, topped up to a page. A
+   misaligned start loses 8 bytes to alignment; when that request also ends
+   on a page boundary nothing tops it up, the chunk no longer fits and malloc
+   returns NULL however much heap is free. */
+static inline uintptr_t vitamips_malloc_heap_start(uintptr_t start)
+{
+  return ((start + 7u) & ~(uintptr_t)15u) + 8u;
+}
+
 static inline int vitamips_bump_sbrk(VitaMipsBumpHeap *heap,
                                      ptrdiff_t increment, void **previous)
 {
