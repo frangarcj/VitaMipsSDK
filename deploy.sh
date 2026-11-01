@@ -99,12 +99,12 @@ fi
 
 if [ "$LAUNCH" = 1 ] && [ "$STOP_FIRST" = 1 ]; then
   echo "Stopping only $TITLE_ID..."
-  printf 'kill %s\n' "$TITLE_ID" | \
+  printf 'quit %s\n' "$TITLE_ID" | \
     nc -w 5 "$VITA_IP" "$COMPANION_PORT" >/dev/null &
   CMD_PID=$!
   if ! wait "$CMD_PID"; then
     CMD_PID=
-    echo "VitaCompanion kill command failed; upload cancelled." >&2
+    echo "VitaCompanion quit command failed; upload cancelled." >&2
     exit 1
   fi
   CMD_PID=
