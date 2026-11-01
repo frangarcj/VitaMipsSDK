@@ -166,6 +166,11 @@ static int cdram_pointer(const void *address, uint32_t size, uint32_t *offset)
   return vitamips_mips_cdram_offset(physical_address(address), size, offset);
 }
 
+static int list_pointer(const void *address, uint32_t size, uint32_t *offset)
+{
+  return vitamips_guest_ram_offset(physical_address(address), size, offset);
+}
+
 static void clear_request(void)
 {
   volatile uint32_t *word = (volatile uint32_t *)g_request;
@@ -438,9 +443,9 @@ static int run_span(VitaMipsMipsGeQueue *queue, int wait)
     const uint32_t *scan;
     uint32_t list_offset;
     uint32_t limit;
-    if (!cdram_pointer(queue->list, 4u, &list_offset))
+    if (!list_pointer(queue->list, 4u, &list_offset))
       return VITAMIPS_GE_ERROR_ARGUMENT;
-    limit = (VITAMIPS_CDRAM_SIZE - list_offset) / 4u;
+    limit = vitamips_guest_ram_span(list_offset) / 4u;
     if (limit > VITAMIPS_GE_MAX_LIST_WORDS)
       limit = VITAMIPS_GE_MAX_LIST_WORDS;
     scan = producer_list(queue->list);
@@ -469,10 +474,11 @@ static int run_span(VitaMipsMipsGeQueue *queue, int wait)
   if (queue->started && words <= queue->sent_words)
     return queue->state;
 
-  if (!cdram_pointer(queue->list, words * 4u, &offset))
+  if (!list_pointer(queue->list, words * 4u, &offset))
     return VITAMIPS_GE_ERROR_ARGUMENT;
 
-  if (vitamips_ge_direct_list_range(list_address, words * 4u)) {
+  if (vitamips_ge_direct_list_range(list_address, words * 4u) ||
+      vitamips_ge_user_ram_list((uint32_t)(uintptr_t)queue->list)) {
     __asm__ volatile("sync" ::: "memory");
     if (!queue->started)
       g_direct_lists++;

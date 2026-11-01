@@ -401,6 +401,11 @@ int main(void)
   CHECK(vitamips_ge_mips_producer_alias(0x08640000u) == 0x88640000u);
   CHECK(vitamips_ge_mips_producer_alias(0x88040000u) == 0x88040000u);
   CHECK(vitamips_ge_mips_producer_alias(0xc8040000u) == 0xc8040000u);
+  CHECK(vitamips_ge_mips_producer_alias(0x08900000u) == 0x48900000u);
+  CHECK(vitamips_ge_user_ram_list(0x08900000u));
+  CHECK(vitamips_ge_user_ram_list(0x48900000u));
+  CHECK(!vitamips_ge_user_ram_list(0x88900000u));
+  CHECK(!vitamips_ge_user_ram_list(0x08640000u));
   CHECK(vitamips_ge_direct_list_range(0x08040000u, 4u));
   CHECK(vitamips_ge_direct_list_range(0x080bfffcu, 4u));
   CHECK(!vitamips_ge_direct_list_range(0x080c0000u, 4u));
@@ -917,8 +922,9 @@ int main(void)
   CHECK(capture.raster.cull_enabled && capture.raster.depth_func == 7u);
   CHECK(capture.begins == 3u && capture.ends == 3u);
 
-  request.args[0] = vitamips_ge_submit_metadata(10u,
-                                                VITAMIPS_CDRAM_SIZE - 4u);
+  /* A list may run in any guest RAM, but not into the ARM's hole. */
+  request.args[0] = vitamips_ge_submit_metadata(
+      10u, VITAMIPS_GUEST_HOLE_OFFSET - 4u);
   request.args[1] = 2u;
   CHECK(vitamips_arm_ge_handle(&service, &request, &response) == 0 &&
         (int32_t)response == VITAMIPS_GE_DECODE_INVALID);

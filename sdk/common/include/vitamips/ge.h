@@ -15,6 +15,8 @@
 #define VITAMIPS_GE_MAX_LIST_WORDS   0x20000u
 #define VITAMIPS_GE_LIST_ARENA_ADDR  0x08040000u
 #define VITAMIPS_GE_LIST_ARENA_SIZE  0x00080000u
+/* PSP user RAM, past the 8 MiB shared window. */
+#define VITAMIPS_GE_USER_RAM_ADDR    0x08800000u
 /* Emulated PSP eDRAM (2 MiB): CPU-drawable CDRAM between the debug
    framebuffer (0x08200000+0x88000) and the payload window (0x08600000). */
 #define VITAMIPS_GE_EDRAM_PSP_ADDR   0x08300000u
@@ -573,8 +575,9 @@ static inline uint64_t vitamips_ge_submit_metadata(uint32_t sequence,
 }
 
 /* GU_DIRECT applies bit 30 to a KU0 list. The GE module opens its CDRAM arena
-   with Sony protection F, so the producer view is the real uncached KU1
-   alias. Already-segmented producer addresses survive unchanged. */
+   with Sony protection F, and user RAM needs no opening, so the producer view
+   of both is the real uncached KU1 alias. Already-segmented producer addresses
+   survive unchanged. */
 static inline uint32_t vitamips_ge_mips_producer_alias(uint32_t address)
 {
   uint32_t physical = address & 0x1fffffffu;
@@ -583,9 +586,20 @@ static inline uint32_t vitamips_ge_mips_producer_alias(uint32_t address)
         physical < VITAMIPS_GE_LIST_ARENA_ADDR +
                    VITAMIPS_GE_LIST_ARENA_SIZE)
       return physical | 0x40000000u;
+    if (physical >= VITAMIPS_GE_USER_RAM_ADDR)
+      return physical | 0x40000000u;
     return physical | 0x80000000u;
   }
   return address;
+}
+
+/* A list at a KU address in user RAM runs in place: the GE reads memory, and the
+   producer owns any cache flush, as on a PSP. K0 lists keep their publication. */
+static inline int vitamips_ge_user_ram_list(uint32_t address)
+{
+  uint32_t segment = address & 0xe0000000u;
+  return (segment == 0u || segment == 0x40000000u) &&
+      (address & 0x1fffffffu) >= VITAMIPS_GE_USER_RAM_ADDR;
 }
 
 static inline int vitamips_ge_direct_list_range(uint32_t physical,

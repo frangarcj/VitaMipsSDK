@@ -118,7 +118,9 @@ static VitaMipsServiceOps echo_ops = {
 static void *ge_map_offset(void *context, uint32_t offset, uint32_t size)
 {
   (void)context;
-  return vitamips_vita_map_offset(&host.platform, offset, size);
+  /* Lists can live in any guest RAM, not only the 8 MiB RPC window. */
+  return vitamips_vita_map_mips(&host.platform,
+                                VITAMIPS_CDRAM_PSP_BASE + offset, size);
 }
 
 static void ge_cache_invalidate(void *context, void *address, uint32_t size)

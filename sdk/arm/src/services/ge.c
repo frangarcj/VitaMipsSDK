@@ -21,12 +21,10 @@ static const uint32_t *service_resolve(void *context, uint32_t address,
   uint32_t offset;
   uint32_t words;
   uint32_t *mapped;
-  if (!service || !word_limit || physical < VITAMIPS_CDRAM_PSP_BASE)
+  if (!service || !word_limit || (physical & 3u) != 0u ||
+      !vitamips_guest_ram_offset(physical, 4u, &offset))
     return 0;
-  offset = physical - VITAMIPS_CDRAM_PSP_BASE;
-  if ((offset & 3u) != 0u || !vitamips_cdram_range_valid(offset, 4u))
-    return 0;
-  words = (VITAMIPS_CDRAM_SIZE - offset) / 4u;
+  words = vitamips_guest_ram_span(offset) / 4u;
   if (words > VITAMIPS_GE_RESOLVE_WINDOW_WORDS)
     words = VITAMIPS_GE_RESOLVE_WINDOW_WORDS;
   mapped = service->map_offset(service->backend_context, offset,
@@ -108,8 +106,13 @@ int vitamips_arm_ge_handle(void *context,
       word_count > VITAMIPS_GE_MAX_LIST_WORDS)
     return 0;
   size = word_count * (uint32_t)sizeof(*words);
-  if (!vitamips_cdram_range_valid(offset, size))
-    return 0;
+  {
+    uint32_t checked;
+    if (offset > VITAMIPS_GUEST_RAM_SIZE ||
+        !vitamips_guest_ram_offset(VITAMIPS_CDRAM_PSP_BASE + offset, size,
+                                   &checked))
+      return 0;
+  }
   list_context =
       queue_id >= 1u && queue_id <= VITAMIPS_ARM_GE_MAX_CONTEXTS ?
       &service->contexts[queue_id - 1u] : 0;

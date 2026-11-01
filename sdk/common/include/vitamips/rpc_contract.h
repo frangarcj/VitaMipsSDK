@@ -114,6 +114,13 @@ vitamips_guest_ram_offset(uint32_t address, uint32_t size, uint32_t *offset)
   return 1;
 }
 
+/* Bytes readable from a guest RAM offset before its ARM block ends. */
+static inline uint32_t vitamips_guest_ram_span(uint32_t offset)
+{
+  return (offset < VITAMIPS_GUEST_HOLE_OFFSET ?
+              VITAMIPS_GUEST_HOLE_OFFSET : VITAMIPS_GUEST_RAM_SIZE) - offset;
+}
+
 static inline enum VitaMipsExtraValidation
 vitamips_validate_extra(const VitaMipsExtraDraw *draw, uint32_t offset,
                         uint32_t wire_size, uint32_t request_sequence)

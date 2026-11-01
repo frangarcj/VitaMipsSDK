@@ -228,6 +228,8 @@ static void test_address_helpers(void)
   CHECK(!vitamips_guest_ram_offset(0x0bfffffcu, 5u, &offset));
   CHECK(!vitamips_guest_ram_offset(0x0c000000u, 1u, &offset));
   CHECK(!vitamips_guest_ram_offset(0x04000000u, 4u, &offset));
+  CHECK(vitamips_guest_ram_span(0x01fffff0u) == 16u);
+  CHECK(vitamips_guest_ram_span(0x03ffffffu) == 1u);
   CHECK(vitamips_cdram_range_valid(0u, VITAMIPS_CDRAM_SIZE));
   CHECK(vitamips_cdram_range_valid(VITAMIPS_CDRAM_SIZE, 0u));
   CHECK(!vitamips_cdram_range_valid(1u, VITAMIPS_CDRAM_SIZE));

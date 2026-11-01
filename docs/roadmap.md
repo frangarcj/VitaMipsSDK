@@ -1145,19 +1145,11 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
           no publica una excepción fatal.
     - [x] Validar en Vita `27-memory-alias-probe`: KU0=KU1=seed y registro
           `0xCCCCCCCC -> 0xCCCCCCFC -> 0xCCCCCCCC`.
-    - [ ] Probe KU sobre la ventana bigmem (0x08800000+): lectura/escritura
-          restaurada por KU0 `0x08800000` y KU1 `0x48800000` con la
-          recuperación guardada existente. Motivo: el "KU imposible más allá
-          de 8 MiB" actual es una inferencia — los nibbles miden la región
-          BAJA, cuyo propósito en PSP real es proteger el kernel de user; la
-          RAM de usuario pudo no estar gated nunca, y bajo Adrenaline el
-          kernel PSP real hace un init de memoria que nosotros no
-          replicamos. Si el probe pasa: relink de `linker-bigmem.x` a base
-          KUSEG y desaparece el caso especial de listas GU (alias
-          `|0x40000000` válido en toda la app, semántica homebrew
-          completa). Si da DBE: revertir el init de memoria de `sysmem`
-          más allá de `0xABE0` (¿más bancos?, ¿granularidad por
-          `0xBC100040`=0xF0000003?) y replicarlo como la transición C→F→C.
+    - [x] Probe KU sobre la RAM de usuario: el "KU imposible más allá de 8 MiB"
+          era una inferencia falsa. `60-ku-user-ram` (Vita 2026-11-01) lee y
+          escribe por KU0 y KU1 en `0x08800000..0x0c000000` sin abrir nada y sin
+          fallos: KU1 uncached, KU0 cached. El hueco ARM `0x0a000000..0x0b000000`
+          también responde al Allegrex, pero tiene datos que no son nuestros.
   - [x] Revertir la inicialización Sony de protección antes de modificar bits:
         `sysmem.elf:0xABE0` implementa el nibble por bloque; Power Lock/TryLock
         usa `F`, Unlock usa `0` y loadexec restaura `C`. La prueba usa sólo la
@@ -1205,7 +1197,11 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
       firmware cae a 8 MiB. El sample `59-ge-user-ram` pasa de `passed=0` a 8/8:
       texturas directas, swizzled, T8+CLUT y vértices en ambos bloques, y el hueco
       rechazado sin perder la lista siguiente. gpSP sigue a 59-60/60.
-- [ ] Listas GE en RAM de usuario: `cdram_pointer` y el servicio siguen en 8 MiB.
+- [x] Listas GE en RAM de usuario. `61-gu-list-user-ram` pasa de `passed=0` a 3/3
+      en Vita 2026-11-01: lista GU real en `0x08900000` con `sceGuCallList` a
+      `0x0b100000`, más allá de la primera ventana del resolver.
+- [ ] Enlazar `linker-bigmem.x` en KU0, para que las listas estáticas de `.bss`
+      funcionen con `libpspgu` y sobre `VITAMIPS_GE_VISIBLE`.
 - [ ] Un draw rechazado aborta el resto de su lista (`DRAW_FAILED`): debería
       saltarse ese draw y seguir, contándolo en la telemetría.
 - [ ] Sustituir el crecimiento monotónico de la caché/arena de texturas por
@@ -1214,7 +1210,7 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
 - [ ] Inventario GE (2026-11-01, cruzado con uofw: 179/233 comandos
       decodificados; lista viva con `ge_audit.py` de la skill `vitamips-ge`).
       Orden de ataque:
-  - [ ] Memoria: probe KU y listas en RAM de usuario (48 MiB visibles, arriba).
+  - [ ] Memoria: `.bss` de bigmem en KU0 (48 MiB visibles y listas ya resueltos).
   - [ ] Dibuja mal sin error: `SHADE`, `DTE`/`DITH1-4`, `CLE`, `MIN/MAX_DEPTH`
         (se guardan y no se aplican), CLUT leída al dibujar y no en `CLOAD`,
         texturas copiadas leídas al decodificar.
