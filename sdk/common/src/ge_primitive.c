@@ -81,6 +81,84 @@ static void emit_line(const VitaMipsGeVertex *first,
   output[5] = *top_left;
 }
 
+static void emit_flat(const VitaMipsGeVertex *input, uint32_t first,
+                      uint32_t second, uint32_t last, uint32_t count,
+                      VitaMipsGeVertex *output)
+{
+  const uint32_t order[3] = {first, second, last};
+  uint32_t index;
+  for (index = 0u; index < count; index++) {
+    output[index] = input[order[index + 3u - count]];
+    output[index].color = input[last].color;
+    output[index].nx = input[last].nx;
+    output[index].ny = input[last].ny;
+    output[index].nz = input[last].nz;
+  }
+}
+
+int vitamips_ge_primitive_flatten(
+    uint32_t primitive_type, const VitaMipsGeVertex *input,
+    uint32_t input_count, VitaMipsGeVertex *output, uint32_t output_capacity,
+    uint32_t *output_type, uint32_t *output_count)
+{
+  uint32_t primitives;
+  uint32_t size;
+  uint32_t index;
+
+  if (!input || !output || !output_type || !output_count)
+    return -1;
+  *output_count = 0u;
+  switch (primitive_type) {
+  case VITAMIPS_GE_PRIMITIVE_LINES:
+    primitives = input_count / 2u;
+    size = 2u;
+    break;
+  case VITAMIPS_GE_PRIMITIVE_LINE_STRIP:
+    primitives = input_count < 2u ? 0u : input_count - 1u;
+    size = 2u;
+    break;
+  case VITAMIPS_GE_PRIMITIVE_TRIANGLES:
+    primitives = input_count / 3u;
+    size = 3u;
+    break;
+  case VITAMIPS_GE_PRIMITIVE_TRIANGLE_STRIP:
+  case VITAMIPS_GE_PRIMITIVE_TRIANGLE_FAN:
+    primitives = input_count < 3u ? 0u : input_count - 2u;
+    size = 3u;
+    break;
+  default:
+    return 0;
+  }
+  if (primitives > output_capacity / size)
+    return -1;
+  for (index = 0u; index < primitives; index++) {
+    VitaMipsGeVertex *out = output + index * size;
+    switch (primitive_type) {
+    case VITAMIPS_GE_PRIMITIVE_LINES:
+      emit_flat(input, 0u, index * 2u, index * 2u + 1u, 2u, out);
+      break;
+    case VITAMIPS_GE_PRIMITIVE_LINE_STRIP:
+      emit_flat(input, 0u, index, index + 1u, 2u, out);
+      break;
+    case VITAMIPS_GE_PRIMITIVE_TRIANGLES:
+      emit_flat(input, index * 3u, index * 3u + 1u, index * 3u + 2u, 3u, out);
+      break;
+    case VITAMIPS_GE_PRIMITIVE_TRIANGLE_STRIP:
+      /* Odd strip triangles run backwards; swapping keeps their facing. */
+      emit_flat(input, (index & 1u) ? index + 1u : index,
+                (index & 1u) ? index : index + 1u, index + 2u, 3u, out);
+      break;
+    default:
+      emit_flat(input, 0u, index + 1u, index + 2u, 3u, out);
+      break;
+    }
+  }
+  *output_type = size == 2u ? VITAMIPS_GE_PRIMITIVE_LINES :
+                              VITAMIPS_GE_PRIMITIVE_TRIANGLES;
+  *output_count = primitives * size;
+  return 0;
+}
+
 int vitamips_ge_primitive_lower(
     uint32_t primitive_type, int transformed_2d,
     const VitaMipsGeVertex *input, uint32_t input_count,

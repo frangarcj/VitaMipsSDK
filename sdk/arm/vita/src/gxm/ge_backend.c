@@ -138,6 +138,10 @@ void vitamips_vita_ge_gxm_publish_retired(VitaMipsVitaGeGxm *backend)
       vitamips_vita_gxm_ge_completed_fence(backend->gxm);
 }
 
+/* Flat shading output, too big for the stack; only the GE thread draws. */
+static VitaMipsGeVertex g_flat_lines[VITAMIPS_GE_MAX_PROJECTED_VERTICES];
+static VitaMipsGeVertex g_flat_triangles[VITAMIPS_GE_MAX_LOWERED_VERTICES];
+
 static int reject_draw(const VitaMipsGeState *state,
                        const VitaMipsGePrimitive *primitive, int line)
 {
@@ -464,6 +468,7 @@ int vitamips_vita_ge_gxm_draw(void *context,
       uint32_t local_count = 0u;
       uint32_t local_primitive_type = primitive->type;
       uint32_t local;
+      const VitaMipsGeVertex *render_vertices;
 
       backend->chunk_count++;
       if (chunk.has_hub) {
@@ -497,6 +502,23 @@ int vitamips_vita_ge_gxm_draw(void *context,
         lower_input = projected;
         local_count = projected_count;
       }
+      /* Lines are expanded to quads below, so they flatten before that;
+         triangles flatten after, where the output fits. */
+      if (!state->raster.shade_smooth &&
+          local_primitive_type <= VITAMIPS_GE_PRIMITIVE_LINE_STRIP) {
+        uint32_t flat_count;
+        uint32_t flat_type;
+        if (vitamips_ge_primitive_flatten(
+                local_primitive_type, lower_input, local_count, g_flat_lines,
+                VITAMIPS_GE_MAX_PROJECTED_VERTICES, &flat_type,
+                &flat_count) < 0)
+          return reject_draw(state, primitive, __LINE__);
+        if (flat_count != 0u) {
+          lower_input = g_flat_lines;
+          local_count = flat_count;
+          local_primitive_type = flat_type;
+        }
+      }
       if (vitamips_ge_primitive_lower(
               local_primitive_type,
               screen_primitive ? 1 : layout.transformed_2d,
@@ -504,9 +526,26 @@ int vitamips_vita_ge_gxm_draw(void *context,
               VITAMIPS_GE_MAX_LOWERED_VERTICES, &lowered_type,
               &lowered_count) < 0)
         return reject_draw(state, primitive, __LINE__);
+      render_vertices = lowered;
+      if (!state->raster.shade_smooth &&
+          primitive->type >= VITAMIPS_GE_PRIMITIVE_TRIANGLES &&
+          primitive->type != VITAMIPS_GE_PRIMITIVE_SPRITES) {
+        uint32_t flat_count;
+        uint32_t flat_type;
+        if (vitamips_ge_primitive_flatten(
+                lowered_type, lowered, lowered_count, g_flat_triangles,
+                VITAMIPS_GE_MAX_LOWERED_VERTICES, &flat_type,
+                &flat_count) < 0)
+          return reject_draw(state, primitive, __LINE__);
+        if (flat_count != 0u) {
+          render_vertices = g_flat_triangles;
+          lowered_count = flat_count;
+          lowered_type = flat_type;
+        }
+      }
       {
         int draw_result = vitamips_vita_gxm_ge_draw(
-            backend->gxm, lowered, lowered_count, render_vertex_type,
+            backend->gxm, render_vertices, lowered_count, render_vertex_type,
             lowered_type, render_state, texture_pixels, clut_pixels,
             frame_pixels, depth_pixels);
         if (draw_result < 0) {

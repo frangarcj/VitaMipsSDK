@@ -72,6 +72,8 @@ int main(void)
   }
 
   sceGuStart(GU_DIRECT, list);
+
+  sceGuShadeModel(GU_SMOOTH);
   sceGuDrawBuffer(GU_PSM_5650, (void *)0, 512);
   sceGuDepthBuffer((void *)0x44000, 512);
   sceGuDisable(GU_TEXTURE_2D);

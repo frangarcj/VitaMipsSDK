@@ -27,6 +27,15 @@ enum VitaMipsGePrimitiveType {
  * coordinates: the real GE expands them after projection, not in object
  * space. Triangle lists/strips/fans retain either 2D or 3D coordinates.
  */
+/* GU_FLAT: give every primitive the colour and normal of its last vertex, by
+   rewriting lines and triangles as independent primitives that keep their
+   winding. Other types have no per-primitive colour and are left alone: returns
+   0 and sets output_count to 0. */
+int vitamips_ge_primitive_flatten(
+    uint32_t primitive_type, const VitaMipsGeVertex *input,
+    uint32_t input_count, VitaMipsGeVertex *output, uint32_t output_capacity,
+    uint32_t *output_type, uint32_t *output_count);
+
 int vitamips_ge_primitive_lower(
     uint32_t primitive_type, int transformed_2d,
     const VitaMipsGeVertex *input, uint32_t input_count,

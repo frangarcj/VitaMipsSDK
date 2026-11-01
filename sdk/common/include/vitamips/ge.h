@@ -110,6 +110,7 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_TEXTURE_V_OFFSET = 0x4B,
   VITAMIPS_GE_CMD_OFFSET_X = 0x4C,
   VITAMIPS_GE_CMD_OFFSET_Y = 0x4D,
+  VITAMIPS_GE_CMD_SHADE_MODE = 0x50,
   VITAMIPS_GE_CMD_REVERSE_NORMAL = 0x51,
   VITAMIPS_GE_CMD_COLOR_MATERIAL = 0x53,
   VITAMIPS_GE_CMD_MATERIAL_EMISSIVE = 0x54,
@@ -311,7 +312,9 @@ typedef struct VitaMipsGeRasterState {
   uint8_t fog_enabled;
   uint8_t clear_enabled;
   uint8_t clear_flags;
-  uint8_t reserved[2];
+  /* SHADE: zero is flat, which is what libpspgu's sceGuInit leaves. */
+  uint8_t shade_smooth;
+  uint8_t reserved[1];
   /* Draw target published by FBP/FBW/PSM: full PSP address (eDRAM offsets
      already rebased onto the emulated eDRAM window), stride in pixels and
      PSP framebuffer pixel format. The backend renders into this memory. */

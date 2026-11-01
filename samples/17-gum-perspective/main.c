@@ -58,6 +58,8 @@ int main(void)
   }
 
   sceGuStart(GU_DIRECT, list);
+
+  sceGuShadeModel(GU_SMOOTH);
   /* A real PSP program must claim an explicit, legal draw target before
      drawing - relying on whatever the loader left latched is undefined
      behavior on real hardware. */

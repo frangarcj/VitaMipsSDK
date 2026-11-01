@@ -952,8 +952,8 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
   - [x] Validar en Vita `38-gu-blend-fix`: `bytes=244`, `sync=0`, cuatro
         primitivas, present completo y PASS visual (cian aditivo, franja azul
         intacta y replace rojo).
-  - [ ] Archivar la comprobación por píxel de `38-gu-blend-fix` con
-        `verify-blend-fix-frame.sh`.
+  - [x] Comprobación por píxel de `38-gu-blend-fix` con
+        `verify-blend-fix-frame.sh`: PASS en Vita 2026-11-01.
   - [x] Revertir el contrato de fog: `sceGuFog` emite `0xCF` color, `0xCD`
         far float24 y `0xCE` slope `1/(far-near)`; `GU_FOG` habilita `0x1F`.
         Persistido en el decoder con regresión host.
@@ -1093,8 +1093,8 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         eventos a nivel de servicio.
   - [x] Validar en Vita `35-gu-call-list`: señales `0x51/0x52`, finish
         `0x77`, `sync=0`, PASS y present visible.
-  - [ ] Archivar su comprobación por píxel con
-        `verify-call-list-frame.sh`.
+  - [x] Comprobación por píxel con `verify-call-list-frame.sh`: PASS en Vita
+        2026-11-01.
   - [x] Ejecución incremental del stall sin re-decodificar: el decoder
         registra `stall_pc` y reanuda ahí (`resume_pc`) conservando banco de
         registros, pila CALL y `OFFSET`; ARM mantiene un contexto por cola y
@@ -1108,8 +1108,8 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
   - [x] Validar en Vita `36-gu-signal-stream`: el handler recolorea vértices
         entre spans (cian = streaming fiel, magenta = batch), `sync=0`,
         señal `0x66`, finish `0x88`, ≥3 spans, PASS y present visible.
-  - [ ] Archivar su comprobación por píxel con
-        `verify-signal-stream-frame.sh`.
+  - [x] Comprobación por píxel con `verify-signal-stream-frame.sh`: PASS en Vita
+        2026-11-01.
   - [x] Timing exacto de SUSPEND con `break_on_suspend`: el segmento se
         corta justo tras la pareja SIGNAL/END aunque el grant continúe, el
         handler corre y el mismo grant se reanuda; CONTINUE sigue dentro del
@@ -1205,8 +1205,8 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
       llegan desde código en K0 a código en KU0. Las listas usan direcciones KU0
       explícitas (sample 61) o `VITAMIPS_GE_VISIBLE`. El heap de bigmem termina
       ahora en `0x8a000000`, antes del hueco que el GE no puede leer.
-- [ ] Un draw rechazado aborta el resto de su lista (`DRAW_FAILED`): debería
-      saltarse ese draw y seguir, contándolo en la telemetría.
+- [x] Un draw rechazado ya no aborta su lista: se salta y se cuenta
+      (`hb ge: rejected=`).
 - [ ] Sustituir el crecimiento monotónico de la caché/arena de texturas por
       almacenamiento reclamable protegido por fences, con fallback explícito
       en vez de degradarse definitivamente al agotarse.
@@ -1214,9 +1214,14 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
       decodificados; lista viva con `ge_audit.py` de la skill `vitamips-ge`).
       Orden de ataque:
   - [x] Memoria: 48 MiB visibles, listas en RAM de usuario y heap fuera del hueco.
-  - [ ] Dibuja mal sin error: `SHADE`, `DTE`/`DITH1-4`, `CLE`, `MIN/MAX_DEPTH`
-        (se guardan y no se aplican), CLUT leída al dibujar y no en `CLOAD`,
-        texturas copiadas leídas al decodificar.
+  - [x] `SHADE`: `GU_FLAT` colorea cada primitiva con su último vértice.
+        `62-gu-flat-shade` pasa de `passed=0` a 7/7 en Vita 2026-11-01. `sceGuInit`
+        deja el modo en flat, así que los samples con degradados piden
+        `GU_SMOOTH` y conservan sus capturas. Límite: con luces que dependen de la
+        posición, la iluminación sigue variando dentro del triángulo.
+  - [ ] Dibuja mal sin error: `DTE`/`DITH1-4`, `CLE`, `MIN/MAX_DEPTH` (se guardan y
+        no se aplican), CLUT leída al dibujar y no en `CLOAD`, texturas copiadas
+        leídas al decodificar.
   - [ ] Rechazos comunes: `min_filter` con mipmap en textura de un nivel,
         points/lines/sprites 3D texturizados, iluminación fuera de 5650 y de
         triángulos, clear con otro `vtype` o primitiva; confirmar contra PPSSPP

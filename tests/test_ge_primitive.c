@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 static VitaMipsGeVertex vertex(uint32_t value)
 {
@@ -511,6 +512,41 @@ static void test_rejections(void)
 
 int main(void)
 {
+  {
+    VitaMipsGeVertex in[4];
+    VitaMipsGeVertex out[6];
+    uint32_t type = 0u;
+    uint32_t count = 0u;
+    uint32_t index;
+    for (index = 0u; index < 4u; index++) {
+      memset(&in[index], 0, sizeof(in[index]));
+      in[index].color = index + 1u;
+      in[index].x = (float)index;
+      in[index].nz = (float)index;
+    }
+    assert(vitamips_ge_primitive_flatten(VITAMIPS_GE_PRIMITIVE_TRIANGLE_STRIP,
+                                         in, 4u, out, 6u, &type, &count) == 0);
+    assert(type == VITAMIPS_GE_PRIMITIVE_TRIANGLES && count == 6u);
+    assert(out[0].color == 3u && out[2].color == 3u && out[2].nz == 2.0f);
+    /* The odd triangle swaps its first two vertices to keep its facing. */
+    assert(out[3].x == 2.0f && out[4].x == 1.0f && out[5].x == 3.0f);
+    assert(out[3].color == 4u);
+    assert(vitamips_ge_primitive_flatten(VITAMIPS_GE_PRIMITIVE_TRIANGLE_FAN,
+                                         in, 4u, out, 6u, &type, &count) == 0);
+    assert(out[3].x == 0.0f && out[4].x == 2.0f && out[5].x == 3.0f);
+    assert(out[3].color == 4u && out[0].color == 3u);
+    assert(vitamips_ge_primitive_flatten(VITAMIPS_GE_PRIMITIVE_LINE_STRIP,
+                                         in, 3u, out, 6u, &type, &count) == 0);
+    assert(type == VITAMIPS_GE_PRIMITIVE_LINES && count == 4u);
+    assert(out[0].x == 0.0f && out[0].color == 2u && out[1].x == 1.0f);
+    assert(out[2].x == 1.0f && out[2].color == 3u);
+    assert(vitamips_ge_primitive_flatten(VITAMIPS_GE_PRIMITIVE_SPRITES,
+                                         in, 2u, out, 6u, &type, &count) == 0);
+    assert(count == 0u);
+    assert(vitamips_ge_primitive_flatten(VITAMIPS_GE_PRIMITIVE_TRIANGLE_STRIP,
+                                         in, 4u, out, 3u, &type, &count) < 0);
+  }
+
   test_native_topologies();
   test_line_strip();
   test_clipped_line_strip_capacity();

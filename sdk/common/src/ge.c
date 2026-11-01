@@ -510,6 +510,9 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
     case VITAMIPS_GE_CMD_OFFSET_Y:
       state->raster.offset_y = (uint16_t)argument;
       break;
+    case VITAMIPS_GE_CMD_SHADE_MODE:
+      state->raster.shade_smooth = (uint8_t)(argument & 1u);
+      break;
     case VITAMIPS_GE_CMD_COLOR_MATERIAL:
       state->lighting.color_material = (uint8_t)(argument & 7u);
       break;
