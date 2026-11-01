@@ -436,6 +436,8 @@ typedef struct VitaMipsGeState {
   uint32_t unsupported_mask[8];
   uint32_t unsupported_words;
   uint32_t unsupported_draws;
+  /* Draws the backend refused: the list carries on without them. */
+  uint32_t rejected_draws;
   VitaMipsGeRasterState raster;
   VitaMipsGeTextureState texture;
   VitaMipsGeLightingState lighting;

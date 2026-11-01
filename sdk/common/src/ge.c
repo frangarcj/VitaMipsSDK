@@ -898,9 +898,11 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
       primitive.vertex_address = state->vertex_address;
       primitive.index_address = state->index_address;
       primitive.vertex_type = state->vertex_type;
+      /* One draw the backend cannot honour costs that draw, not the rest of
+         the list; the backend logs it and the heartbeat counts it. */
       if (primitive.count != 0u && draw &&
           draw(draw_context, state, &primitive) < 0)
-        return VITAMIPS_GE_DECODE_DRAW_FAILED;
+        state->rejected_draws++;
       state->primitive_count++;
       break;
     case VITAMIPS_GE_CMD_FINISH:

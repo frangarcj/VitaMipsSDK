@@ -874,7 +874,8 @@ int main(void)
   vitamips_ge_state_init(&state);
   CHECK(vitamips_ge_decode(&state, list,
                            (uint32_t)(sizeof(list) / sizeof(list[0])),
-                           reject_draw, 0) == VITAMIPS_GE_DECODE_DRAW_FAILED);
+                           reject_draw, 0) == VITAMIPS_GE_DECODE_OK);
+  CHECK(state.rejected_draws == 1u && state.saw_end);
   CHECK(vitamips_ge_decode(0, list, 1u, 0, 0) ==
         VITAMIPS_GE_DECODE_INVALID);
   CHECK(vitamips_ge_decode(&state, list, 0u, 0, 0) ==

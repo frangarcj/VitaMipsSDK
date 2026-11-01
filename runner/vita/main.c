@@ -438,10 +438,11 @@ int main(void)
         {
           uint32_t scenes = vitamips_vita_gxm_ge_scene_count(host.gxm);
           uint32_t lists = vitamips_vita_gxm_ge_list_count(host.gxm);
-          sceClibPrintf("[VitaMips] hb ge: scenes=%u lists=%u stalls=%u "
-                        "vhigh=%u\n",
+          sceClibPrintf("[VitaMips] hb ge: scenes=%u lists=%u rejected=%u "
+                        "stalls=%u vhigh=%u\n",
                         (unsigned)(scenes - last_scenes),
                         (unsigned)(lists - last_lists),
+                        (unsigned)ge.state.rejected_draws,
                         (unsigned)vitamips_vita_gxm_ge_vertex_arena_stalls(
                             host.gxm),
                         (unsigned)vitamips_vita_gxm_ge_vertex_high_water(
