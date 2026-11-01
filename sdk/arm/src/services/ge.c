@@ -59,7 +59,8 @@ static void publish_events(VitaMipsArmGeService *service,
   block->signal_count = count;
   block->finish_id = service->state.finish_id;
   block->saw_finish = service->state.saw_finish;
-  block->reserved = 0;
+  block->gpu_fence = service->last_fence ?
+      service->last_fence(service->backend_context) : 0u;
   for (index = 0; index < VITAMIPS_GE_MAX_SIGNALS; index++)
     block->signals[index] =
         index < count ? service->state.signal_events[index] : 0u;

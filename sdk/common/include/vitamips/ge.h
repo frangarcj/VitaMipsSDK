@@ -516,12 +516,15 @@ typedef struct VitaMipsGeExec {
 
 /* Execution report shared MIPS<->ARM: one 32-bit word per SIGNAL argument
    (behavior in bits 16..23, callback payload in bits 0..15) plus the FINISH
-   state, so the MIPS queue can run PSP callbacks without rescanning lists. */
+   state, so the MIPS queue can run PSP callbacks without rescanning lists.
+   gpu_fence is the fence the span's last scene retires with: the list is only
+   complete once VITAMIPS_GE_RETIRED_ADDR reaches it. Zero means decoding is
+   completion (a backend without fences). */
 typedef struct VitaMipsGeEventBlock {
   uint32_t signal_count;
   uint32_t finish_id;
   uint32_t saw_finish;
-  uint32_t reserved;
+  uint32_t gpu_fence;
   uint32_t signals[VITAMIPS_GE_MAX_SIGNALS];
 } VitaMipsGeEventBlock;
 

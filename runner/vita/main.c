@@ -144,9 +144,17 @@ static int ge_start(void *context)
   service->suspend_list = vitamips_vita_ge_gxm_suspend_list;
   service->resume_list = vitamips_vita_ge_gxm_resume_list;
   service->wait_idle = vitamips_vita_ge_gxm_wait_idle;
+  service->last_fence = vitamips_vita_ge_gxm_last_fence;
   service->draw = vitamips_vita_ge_gxm_draw;
   service->backend_context = &ge_gxm;
   return 0;
+}
+
+static void ge_tick(void *context, uint64_t now_us)
+{
+  (void)context;
+  (void)now_us;
+  vitamips_vita_ge_gxm_publish_retired(&ge_gxm);
 }
 
 static const uint32_t ge_commands[1] = { VITAMIPS_GE_SUBMIT };
@@ -159,6 +167,7 @@ static VitaMipsServiceOps ge_ops = {
   .handle = vitamips_arm_ge_handle,
   .context = &ge,
   .start = ge_start,
+  .tick = ge_tick,
 };
 
 static int audio_start(void *context)

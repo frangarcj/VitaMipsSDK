@@ -38,6 +38,9 @@ typedef struct VitaMipsArmGeService {
   /* Blocks until the backend GPU has retired every ended scene; serves
      VITAMIPS_GE_SUBMIT_GPU_WAIT. NULL means decoding is completion. */
   VitaMipsArmGeListBoundary wait_idle;
+  /* Fence of the latest ended backend scene, published with each span's
+     events. NULL means decoding is completion. */
+  uint32_t (*last_fence)(void *backend_context);
   VitaMipsGeDrawCallback draw;
   void *backend_context;
   VitaMipsGeState state;

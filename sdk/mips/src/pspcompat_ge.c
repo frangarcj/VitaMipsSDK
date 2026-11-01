@@ -32,6 +32,13 @@ typedef struct VitaMipsMipsGeQueue {
   /* sceGeBreak(0) pauses the active list; head-enqueued lists start paused
      until sceGeContinue, exactly like Sony's driver. */
   int paused;
+  /* Fully decoded, but the GPU has not retired its last scene yet: the list
+     reads as DRAWING and its finish callback waits, like Sony's interrupt. */
+  int retire_pending;
+  int has_finish;
+  uint32_t finish_id;
+  uint32_t gpu_fence;
+  uint32_t retire_sequence;
   uint32_t sent_words;
   uint32_t order;
 } VitaMipsMipsGeQueue;
@@ -53,6 +60,7 @@ static uint32_t g_published_lists;
 static uint32_t g_span_count;
 /* A span reached the ARM decoder since the last GPU-idle wait. */
 static int g_gpu_pending;
+static uint32_t g_retire_sequence;
 static uint32_t g_enqueue_order;
 static int g_last_queue = -1;
 static uint32_t g_enq_dup;
@@ -187,6 +195,34 @@ static void signal_finish(const VitaMipsMipsGeQueue *queue,
     callback->finish_func((int)finish_id, callback->finish_arg);
 }
 
+/* Complete decoded lists whose fence the GPU has retired, oldest first, or
+   all of them after a GPU wait. The flag clears before the callback runs, so
+   a handler that re-enters the GE cannot deliver the same list twice. */
+static void retire_lists(int all)
+{
+  uint32_t retired = *(volatile uint32_t *)VITAMIPS_GE_RETIRED_ADDR;
+  for (;;) {
+    VitaMipsMipsGeQueue *oldest = 0;
+    int index;
+    for (index = 0; index < VITAMIPS_GE_MAX_QUEUES; index++) {
+      VitaMipsMipsGeQueue *candidate = &g_queues[index];
+      if (candidate->retire_pending &&
+          (!oldest ||
+           (int32_t)(candidate->retire_sequence -
+                     oldest->retire_sequence) < 0))
+        oldest = candidate;
+    }
+    if (!oldest ||
+        (!all && oldest->gpu_fence != 0u &&
+         (int32_t)(retired - oldest->gpu_fence) < 0))
+      return;
+    oldest->retire_pending = 0;
+    oldest->state = PSP_GE_LIST_DONE;
+    if (oldest->has_finish)
+      signal_finish(oldest, oldest->finish_id);
+  }
+}
+
 static uint32_t find_finish_id(const uint32_t *words, uint32_t word_count)
 {
   uint32_t index;
@@ -274,8 +310,13 @@ static void span_finish_state(VitaMipsMipsGeQueue *queue, int result,
   if (result == VITAMIPS_GE_DECODE_OK) {
     queue->submitted = 1;
     if (events) {
-      if (events->saw_finish)
-        signal_finish(queue, events->finish_id & 0xffffu);
+      queue->state = PSP_GE_LIST_DRAWING_DONE;
+      queue->retire_pending = 1;
+      queue->has_finish = events->saw_finish != 0u;
+      queue->finish_id = events->finish_id & 0xffffu;
+      queue->gpu_fence = events->gpu_fence;
+      queue->retire_sequence = ++g_retire_sequence;
+      retire_lists(0);
     } else {
       const uint32_t *wire =
           (const uint32_t *)(uintptr_t)(list_address | 0xa0000000u);
@@ -315,8 +356,10 @@ static int span_drain(void)
   int transport;
   int result;
 
-  if (!g_async.active)
+  if (!g_async.active) {
+    retire_lists(0);
     return 0;
+  }
   g_async.active = 0;
   queue = g_async.queue;
   events = g_async.events;
@@ -527,9 +570,29 @@ static VitaMipsMipsGeQueue *active_queue(void)
   return earliest;
 }
 
+static int gpu_wait_idle(void);
+
+/* Any consumed list frees its slot: completed, cancelled, or drained after an
+   error - otherwise eight failures exhaust the queue forever ("no-slot" wedge)
+   even though nothing is pending. A list still waiting for the GPU keeps its
+   slot, since its finish callback has not run. */
+static VitaMipsMipsGeQueue *free_queue(void)
+{
+  int index;
+  for (index = 0; index < VITAMIPS_GE_MAX_QUEUES; index++) {
+    VitaMipsMipsGeQueue *queue = &g_queues[index];
+    if (!queue->retire_pending &&
+        (queue->id == 0 || queue->submitted ||
+         queue->state == PSP_GE_LIST_CANCEL_DONE))
+      return queue;
+  }
+  return 0;
+}
+
 static int enqueue(const void *list, void *stall, int callback_id, int head)
 {
   VitaMipsMipsGeQueue *active = 0;
+  VitaMipsMipsGeQueue *queue;
   int index;
   if (!list)
     return VITAMIPS_GE_ERROR_ARGUMENT;
@@ -555,50 +618,54 @@ static int enqueue(const void *list, void *stall, int callback_id, int head)
     active = active_queue();
     if (active && !active->paused)
       return VITAMIPS_GE_ERROR_INVALID_VALUE;
+    /* A list still drawing on the GPU is the running head as well. */
+    for (index = 0; !active && index < VITAMIPS_GE_MAX_QUEUES; index++)
+      if (g_queues[index].retire_pending)
+        return VITAMIPS_GE_ERROR_INVALID_VALUE;
   }
-  for (index = 0; index < VITAMIPS_GE_MAX_QUEUES; index++) {
-    VitaMipsMipsGeQueue *queue = &g_queues[index];
-    /* Any consumed list frees its slot: completed, cancelled, or drained
-       after an error - otherwise eight failures exhaust the queue forever
-       ("no-slot" wedge) even though nothing is pending. */
-    if (queue->id == 0 || queue->submitted ||
-        queue->state == PSP_GE_LIST_CANCEL_DONE) {
-      memset(queue, 0, sizeof(*queue));
-      queue->list = list;
-      queue->stall = stall;
-      queue->callback_id = callback_id;
-      queue->id = index + 1;
-      queue->state = PSP_GE_LIST_QUEUED;
-      if (head) {
-        queue->order = active ? active->order - 1u : ++g_enqueue_order;
-        queue->paused = 1;
-        if (active) {
-          /* The previously paused head is requeued behind the new one. */
-          active->paused = 0;
-        }
-      } else {
-        queue->order = ++g_enqueue_order;
+  /* Every slot waiting on the GPU is only a matter of time: wait it out. */
+  queue = free_queue();
+  if (!queue) {
+    gpu_wait_idle();
+    queue = free_queue();
+  }
+  if (queue) {
+    index = (int)(queue - g_queues);
+    memset(queue, 0, sizeof(*queue));
+    queue->list = list;
+    queue->stall = stall;
+    queue->callback_id = callback_id;
+    queue->id = index + 1;
+    queue->state = PSP_GE_LIST_QUEUED;
+    if (head) {
+      queue->order = active ? active->order - 1u : ++g_enqueue_order;
+      queue->paused = 1;
+      if (active) {
+        /* The previously paused head is requeued behind the new one. */
+        active->paused = 0;
       }
-      g_last_queue = queue->id;
-      {
-        static uint32_t enq_ok;
-        if (++enq_ok == 300u) {
-          printf("[ge] enq ok=300 dup=%u noslot=%u\n",
-                 (unsigned)g_enq_dup, (unsigned)g_enq_noslot);
-          enq_ok = 0;
-          g_enq_dup = 0;
-          g_enq_noslot = 0;
-        }
-      }
-      /* Sony's GE starts executing at enqueue; clients that never sync
-         (gpSP flips fire-and-forget) depend on it. A fresh GU_DIRECT list
-         (stall == list) has no granted words yet and submits nothing. The
-         submit is asynchronous: the response is drained before the next
-         GE operation. */
-      if (!head)
-        submit_queue(queue, 0);
-      return queue->id;
+    } else {
+      queue->order = ++g_enqueue_order;
     }
+    g_last_queue = queue->id;
+    {
+      static uint32_t enq_ok;
+      if (++enq_ok == 300u) {
+        printf("[ge] enq ok=300 dup=%u noslot=%u\n",
+               (unsigned)g_enq_dup, (unsigned)g_enq_noslot);
+        enq_ok = 0;
+        g_enq_dup = 0;
+        g_enq_noslot = 0;
+      }
+    }
+    /* Sony's GE starts executing at enqueue; clients that never sync
+       (gpSP flips fire-and-forget) depend on it. A fresh GU_DIRECT list
+       (stall == list) has no granted words yet and submits nothing. The
+       submit is asynchronous: the response is drained before the next
+       GE operation. */
+    if (!head)
+      submit_queue(queue, 0);
+    return queue->id;
   }
   g_enq_noslot++;
   ge_diag("enqueue no-slot", 0, 0);
@@ -655,8 +722,10 @@ static int gpu_wait_idle(void)
   uint64_t response;
   int transport;
   span_drain();
-  if (!g_gpu_pending)
+  if (!g_gpu_pending) {
+    retire_lists(1);
     return 0;
+  }
   clear_request();
   g_request->args[0] = vitamips_ge_submit_metadata(++g_sequence, 0u);
   g_request->args[2] = VITAMIPS_GE_SUBMIT_GPU_WAIT;
@@ -667,9 +736,12 @@ static int gpu_wait_idle(void)
       (int32_t)response != VITAMIPS_GE_DECODE_OK) {
     ge_diag("gpu-wait fail", 0,
             transport != VITAMIPS_MIPS_OK ? transport : (int32_t)response);
+    /* Nothing will retire these later; consume them instead of wedging. */
+    retire_lists(1);
     return -5;
   }
   g_gpu_pending = 0;
+  retire_lists(1);
   return 0;
 }
 
@@ -686,7 +758,8 @@ int sceGeListSync(int qid, int sync_type)
   result = submit_queue(queue, 1);
   if (result < 0)
     return result;
-  if (queue->state == PSP_GE_LIST_DONE && (result = gpu_wait_idle()) < 0)
+  if ((queue->retire_pending || queue->state == PSP_GE_LIST_DONE) &&
+      (result = gpu_wait_idle()) < 0)
     return result;
   return queue->state;
 }
@@ -698,22 +771,30 @@ int sceGeDrawSync(int sync_type)
   if (sync_type != 0 && sync_type != 1)
     return VITAMIPS_GE_ERROR_ARGUMENT;
   span_drain();
-  for (index = 0; index < VITAMIPS_GE_MAX_QUEUES; index++) {
-    VitaMipsMipsGeQueue *queue = &g_queues[index];
-    if (!queue->id || queue->state == PSP_GE_LIST_CANCEL_DONE)
-      continue;
-    if (sync_type == 0 && !queue->submitted) {
-      int result = submit_queue(queue, 1);
+  if (sync_type == 0) {
+    int result;
+    for (index = 0; index < VITAMIPS_GE_MAX_QUEUES; index++) {
+      VitaMipsMipsGeQueue *queue = &g_queues[index];
+      if (!queue->id || queue->state == PSP_GE_LIST_CANCEL_DONE ||
+          queue->submitted)
+        continue;
+      result = submit_queue(queue, 1);
       if (result < 0)
         return result;
     }
-    if (queue->state != PSP_GE_LIST_DONE)
-      state = queue->state;
-  }
-  if (sync_type == 0) {
-    int result = gpu_wait_idle();
+    result = gpu_wait_idle();
     if (result < 0)
       return result;
+  }
+  for (index = 0; index < VITAMIPS_GE_MAX_QUEUES; index++) {
+    const VitaMipsMipsGeQueue *queue = &g_queues[index];
+    if (!queue->id || queue->state == PSP_GE_LIST_CANCEL_DONE ||
+        queue->state == PSP_GE_LIST_DONE)
+      continue;
+    /* Sony reports DRAWING while the GE owes work; a stalled list wins since
+       it will not finish until the application grants more words. */
+    if (state != PSP_GE_LIST_STALL_REACHED)
+      state = queue->state;
   }
   return state;
 }
@@ -726,6 +807,7 @@ int sceGeListDeQueue(int qid)
   span_drain();
   queue->state = PSP_GE_LIST_CANCEL_DONE;
   queue->submitted = 1;
+  queue->retire_pending = 0;
   return 0;
 }
 

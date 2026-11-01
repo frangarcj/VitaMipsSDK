@@ -26,6 +26,9 @@ int vitamips_vita_ge_gxm_end_list(void *context);
 int vitamips_vita_ge_gxm_suspend_list(void *context);
 int vitamips_vita_ge_gxm_resume_list(void *context);
 int vitamips_vita_ge_gxm_wait_idle(void *context);
+uint32_t vitamips_vita_ge_gxm_last_fence(void *context);
+/* Host tick: publish the latest retired GE fence to the MIPS. */
+void vitamips_vita_ge_gxm_publish_retired(VitaMipsVitaGeGxm *backend);
 int vitamips_vita_ge_gxm_draw(void *context,
                               const VitaMipsGeState *state,
                               const VitaMipsGePrimitive *primitive);

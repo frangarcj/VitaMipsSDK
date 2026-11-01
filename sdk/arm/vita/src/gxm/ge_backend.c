@@ -4,6 +4,7 @@
 #include <vitamips/ge_texture_codec.h>
 #include <vitamips/ge_transform.h>
 #include <vitamips/ge_vertex.h>
+#include <vitamips/rpc.h>
 
 #include <stdint.h>
 #include <string.h>
@@ -118,6 +119,23 @@ int vitamips_vita_ge_gxm_wait_idle(void *context)
   VitaMipsVitaGeGxm *backend = context;
   return backend && backend->gxm ?
       vitamips_vita_gxm_ge_wait_idle(backend->gxm) : -1;
+}
+
+uint32_t vitamips_vita_ge_gxm_last_fence(void *context)
+{
+  VitaMipsVitaGeGxm *backend = context;
+  return backend && backend->gxm ?
+      vitamips_vita_gxm_ge_last_fence(backend->gxm) : 0u;
+}
+
+void vitamips_vita_ge_gxm_publish_retired(VitaMipsVitaGeGxm *backend)
+{
+  if (!backend || !backend->gxm || !backend->platform ||
+      !backend->platform->shared)
+    return;
+  *(volatile uint32_t *)((volatile uint8_t *)backend->platform->shared +
+                         VITAMIPS_GE_RETIRED_OFFSET) =
+      vitamips_vita_gxm_ge_completed_fence(backend->gxm);
 }
 
 static int reject_draw(const VitaMipsGeState *state,

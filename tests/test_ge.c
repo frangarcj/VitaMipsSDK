@@ -39,6 +39,12 @@ static int capture_end(void *context)
   return 0;
 }
 
+static uint32_t fake_last_fence(void *context)
+{
+  (void)context;
+  return 0x1234u;
+}
+
 static int capture_wait_idle(void *context)
 {
   DrawCapture *capture = context;
@@ -977,6 +983,7 @@ int main(void)
     flow_service.invalidate = fake_invalidate;
     flow_service.writeback = fake_writeback;
     flow_service.draw = fake_draw;
+    flow_service.last_fence = fake_last_fence;
     flow_service.backend_context = &cdram;
     memset(&flow_request, 0, sizeof(flow_request));
     flow_request.command = VITAMIPS_GE_SUBMIT;
@@ -993,6 +1000,7 @@ int main(void)
     CHECK(events->signals[0] == 0x010011u &&
           events->signals[1] == 0x020022u);
     CHECK(events->saw_finish == 1u && events->finish_id == 0x77u);
+    CHECK(events->gpu_fence == 0x1234u);
     CHECK(cdram.writebacks == 1u);
     CHECK(cdram.invalidates >= 2u);
   }

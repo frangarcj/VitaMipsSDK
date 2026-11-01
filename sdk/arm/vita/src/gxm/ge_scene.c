@@ -101,6 +101,35 @@ int vitamips_vita_gxm_ge_wait_idle(VitaMipsVitaGxm *gxm)
   return sceGxmNotificationWait(&wait_copy);
 }
 
+uint32_t vitamips_vita_gxm_ge_last_fence(const VitaMipsVitaGxm *gxm)
+{
+  return gxm ? gxm->ge_last_fence : 0u;
+}
+
+/* Highest fence value observed complete across every vertex arena
+   notification. GE runs a single GXM context, so fragment notifications for
+   scenes it submits complete in submission order regardless of which
+   rotating vertex arena rendered them: if a later-numbered fence has been
+   observed complete on any one notification address, every earlier-numbered
+   fence -- including ones tagged against a different arena's address -- is
+   also complete. That makes a plain max over the small, fixed arena count a
+   correct (not merely approximate) stand-in for "is fence F done" without
+   texture cache entries needing to remember which arena's notification
+   protects them. */
+uint32_t vitamips_vita_gxm_ge_completed_fence(const VitaMipsVitaGxm *gxm)
+{
+  uint32_t completed = 0u;
+  uint32_t index;
+  for (index = 0u; index < VITAMIPS_GXM_GE_VERTEX_ARENAS; index++) {
+    const volatile unsigned int *address =
+        gxm->ge_vertex_notifications[index].address;
+    uint32_t value = address ? (uint32_t)*address : 0u;
+    if (value > completed)
+      completed = value;
+  }
+  return completed;
+}
+
 uint32_t vitamips_vita_gxm_ge_gpu_idle_waits(const VitaMipsVitaGxm *gxm)
 {
   return gxm ? gxm->ge_gpu_idle_waits : 0u;

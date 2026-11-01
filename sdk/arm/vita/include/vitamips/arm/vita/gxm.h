@@ -88,6 +88,8 @@ uint32_t vitamips_vita_gxm_ge_vertex_arena_stalls(const VitaMipsVitaGxm *gxm);
 uint32_t vitamips_vita_gxm_ge_target_height(uint32_t frame_stride);
 /* Blocks until the GPU has retired the latest ended GE scene. */
 int vitamips_vita_gxm_ge_wait_idle(VitaMipsVitaGxm *gxm);
+uint32_t vitamips_vita_gxm_ge_last_fence(const VitaMipsVitaGxm *gxm);
+uint32_t vitamips_vita_gxm_ge_completed_fence(const VitaMipsVitaGxm *gxm);
 /* Count of wait_idle calls that actually blocked on the GPU. */
 uint32_t vitamips_vita_gxm_ge_gpu_idle_waits(const VitaMipsVitaGxm *gxm);
 /* Highest vertex-arena cursor observed at a successful reservation: the

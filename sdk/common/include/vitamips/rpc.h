@@ -116,6 +116,13 @@ typedef struct VitaMipsCrashRecord {
   volatile uint32_t valid;
 } VitaMipsCrashRecord;
 
+/* Latest GE fence the GPU has retired, past the crash record. ARM republishes
+   it from the host tick and MIPS reads it uncached, so checking for finished
+   lists costs one load instead of a Kermit round trip. */
+#define VITAMIPS_GE_RETIRED_OFFSET 0x6c0u
+#define VITAMIPS_GE_RETIRED_ADDR \
+  (VITAMIPS_SHARED_ADDR + VITAMIPS_GE_RETIRED_OFFSET)
+
 #define VITAMIPS_LIFECYCLE_OFFSET 0x500u
 #define VITAMIPS_LIFECYCLE_ADDR   (VITAMIPS_SHARED_ADDR + VITAMIPS_LIFECYCLE_OFFSET)
 
@@ -169,6 +176,9 @@ _Static_assert(sizeof(VitaMipsExtraDraw) == 0x40,
                "EXTRA draw packet must be 0x40 bytes");
 _Static_assert(sizeof(VitaMipsKermitTrace) == 0x40,
                "Kermit trace must be 0x40 bytes");
+_Static_assert(VITAMIPS_CRASH_OFFSET + sizeof(VitaMipsCrashRecord) <=
+                   VITAMIPS_GE_RETIRED_OFFSET,
+               "GE retired-fence slot overlaps the crash record");
 _Static_assert(sizeof(VitaMipsShared) <= 0x100,
                "shared ABI must not overlap channel 0 request");
 

@@ -263,30 +263,6 @@ static uint32_t align_texture_offset(uint32_t offset)
   return (offset + 63u) & ~63u;
 }
 
-/* Highest fence value observed complete across every vertex arena
-   notification. GE runs a single GXM context, so fragment notifications for
-   scenes it submits complete in submission order regardless of which
-   rotating vertex arena rendered them: if a later-numbered fence has been
-   observed complete on any one notification address, every earlier-numbered
-   fence -- including ones tagged against a different arena's address -- is
-   also complete. That makes a plain max over the small, fixed arena count a
-   correct (not merely approximate) stand-in for "is fence F done" without
-   texture cache entries needing to remember which arena's notification
-   protects them. */
-static uint32_t texture_cache_completed_fence(const VitaMipsVitaGxm *gxm)
-{
-  uint32_t completed = 0u;
-  uint32_t index;
-  for (index = 0u; index < VITAMIPS_GXM_GE_VERTEX_ARENAS; index++) {
-    const volatile unsigned int *address =
-        gxm->ge_vertex_notifications[index].address;
-    uint32_t value = address ? (uint32_t)*address : 0u;
-    if (value > completed)
-      completed = value;
-  }
-  return completed;
-}
-
 static int texture_cache_all_evictable(const VitaMipsVitaGxm *gxm,
                                        uint32_t completed_fence)
 {
@@ -556,7 +532,7 @@ int vitamips_vita_gxm_ge_stage_texture(
    * unrelated scanout scene and never waits for GE scenes to finish. */
   if (cacheable &&
       gxm->ge_texture_cache_count >= VITAMIPS_GXM_GE_TEXTURE_CACHE_ENTRIES &&
-      texture_cache_all_evictable(gxm, texture_cache_completed_fence(gxm)))
+      texture_cache_all_evictable(gxm, vitamips_vita_gxm_ge_completed_fence(gxm)))
     texture_cache_reset(gxm);
   next_cursor = gxm->ge_texture_cursor;
   offset = 0u;
@@ -578,7 +554,7 @@ int vitamips_vita_gxm_ge_stage_texture(
       next_cursor = palette_offset + palette_bytes;
   }
   if (next_cursor == UINT32_MAX &&
-      texture_cache_all_evictable(gxm, texture_cache_completed_fence(gxm))) {
+      texture_cache_all_evictable(gxm, vitamips_vita_gxm_ge_completed_fence(gxm))) {
     texture_cache_reset(gxm);
     next_cursor = 0u;
     if (!direct) {
