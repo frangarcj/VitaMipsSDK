@@ -1239,10 +1239,10 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         inmediatos 0xF0-0xF9.
   - [ ] Límites: arena de texturas de 2 MiB, 8 colas, 16 señales por tramo,
         targets sólo de 480, 960 y 1024 de ancho.
-- [ ] SuperMips a 960x544 sigue corrupto en Vita (2026-11-01): `ext_target` no
-      lo arregló. La corrupción cae en los límites x=480 e y=272 (macrotiles).
-      Hipótesis sin validar: varias escenas por frame en un target con
-      `scenesPerFrame=1`, porque cada stall de `libpspgu` termina una escena.
+- [x] SuperMips a 960x544: la corrupción no venía de `ext_target` ni de las
+      escenas por frame (`scenesPerFrame=8` la deja igual). El ZBP por defecto de
+      `libpspgu` asume altura PSP y cae dentro del framebuffer, y el backend
+      escribía depth con el test apagado. Corregido y validado en Vita 2026-11-01.
 - [ ] Ampliar el presupuesto de vértices GE cuando un título lo roce (hoy
       `VITAMIPS_GXM_GE_VERTEX_CAPACITY` = 4096 → 682 quads GU_SPRITES por
       escena; supermips mide ~310-410 vía su heartbeat). Dos palancas, en
@@ -1295,10 +1295,8 @@ redefinen como etapas del port:
         lista. `413c4af` muestrea ventanas con TBW > ancho directamente
         por la GPU (lineal con stride); pendiente de validar en hardware
         con captura del shell.
-  - [ ] Pruebas desatendidas: la consola bloquea pantalla y suspende a los
-        ~10 s sin actividad; el PowerLock no basta, hace falta
-        `sceKernelPowerTick` periódico en el runner de pruebas (hoy código
-        TEMP local). Decidir si se convierte en opción del runner.
+  - [x] Pruebas desatendidas: `VITAMIPS_RUN_SECONDS` mantiene la consola
+        despierta con PowerLock y `sceKernelPowerTick`, y sale limpia al acabar.
 - [ ] Etapa 3: SPU por el servicio de audio (bloques 512, pacing upstream
       por audio; caer a vcount si repite el síntoma 42 Hz de gpSP).
 - [ ] Etapa 4: ISO/CUE + memcards por MSFS; `superpsx.ini` desde ux0;
