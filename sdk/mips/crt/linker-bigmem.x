@@ -95,9 +95,12 @@ SECTIONS
     . = ALIGN(16);
     __bss2_end = .;
   }
-  ASSERT(. <= 0x8bf00000, "user RAM overflow: .bss too large")
+  /* Stop at the ARM's hole (rpc_contract.h): the GE cannot read memory handed
+     out past it. .bss stays at K0 because JIT code buffers live in .bss and the
+     heap, and j/jal cannot reach them from K0 code through a KU0 link. */
+  ASSERT(. <= 0x8a000000, "user RAM overflow: .bss too large")
   __heap_start = __bss2_end;
-  __heap_end = 0x8bf00000;
+  __heap_end = 0x8a000000;
   __stack_top = 0x88800000;
 
   /* PSPSDK metadata refers to these symbols. The sections are discarded by

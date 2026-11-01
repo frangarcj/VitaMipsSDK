@@ -1200,8 +1200,11 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
 - [x] Listas GE en RAM de usuario. `61-gu-list-user-ram` pasa de `passed=0` a 3/3
       en Vita 2026-11-01: lista GU real en `0x08900000` con `sceGuCallList` a
       `0x0b100000`, más allá de la primera ventana del resolver.
-- [ ] Enlazar `linker-bigmem.x` en KU0, para que las listas estáticas de `.bss`
-      funcionen con `libpspgu` y sobre `VITAMIPS_GE_VISIBLE`.
+- [x] Decidido no enlazar `linker-bigmem.x` en KU0: gpSP tiene las cachés de
+      traducción en `.bss` y SuperPSX el buffer del JIT en el heap, y `j`/`jal` no
+      llegan desde código en K0 a código en KU0. Las listas usan direcciones KU0
+      explícitas (sample 61) o `VITAMIPS_GE_VISIBLE`. El heap de bigmem termina
+      ahora en `0x8a000000`, antes del hueco que el GE no puede leer.
 - [ ] Un draw rechazado aborta el resto de su lista (`DRAW_FAILED`): debería
       saltarse ese draw y seguir, contándolo en la telemetría.
 - [ ] Sustituir el crecimiento monotónico de la caché/arena de texturas por
@@ -1210,7 +1213,7 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
 - [ ] Inventario GE (2026-11-01, cruzado con uofw: 179/233 comandos
       decodificados; lista viva con `ge_audit.py` de la skill `vitamips-ge`).
       Orden de ataque:
-  - [ ] Memoria: `.bss` de bigmem en KU0 (48 MiB visibles y listas ya resueltos).
+  - [x] Memoria: 48 MiB visibles, listas en RAM de usuario y heap fuera del hueco.
   - [ ] Dibuja mal sin error: `SHADE`, `DTE`/`DITH1-4`, `CLE`, `MIN/MAX_DEPTH`
         (se guardan y no se aplican), CLUT leída al dibujar y no en `CLOAD`,
         texturas copiadas leídas al decodificar.
