@@ -1249,9 +1249,11 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
 - [ ] SuperMips termina 3-4 escenas GXM por lista porque cada `sceGuDrawArray`
       adelanta el stall y cada stall cierra la escena. Sin evidencia de que
       corrompa (`scenesPerFrame=8` no cambia nada), pero medir su coste.
-- [ ] Leer eventos AppMgr durante el status 2 de Compat, para que `destroy` pare un
-      runner vivo, guardando ON_RESUME para el status 1. Hecho en local; falta
-      validar suspend/resume con el botón de encendido antes del commit.
+- [x] Leer eventos AppMgr durante el status 2 de Compat, para que `destroy` pare un
+      runner vivo, guardando ON_RESUME para el status 1. Validado el cierre en
+      Vita 2026-11-01.
+- [ ] Revalidar suspend/resume (sample 40, botón de encendido) tras ese cambio: se
+      hizo commit sin esta prueba, por decisión explícita.
 - [ ] Ampliar el presupuesto de vértices GE cuando un título lo roce (hoy
       `VITAMIPS_GXM_GE_VERTEX_CAPACITY` = 4096 → 682 quads GU_SPRITES por
       escena; supermips mide ~310-410 vía su heartbeat). Dos palancas, en

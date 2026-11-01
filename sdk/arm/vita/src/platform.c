@@ -254,7 +254,6 @@ int vitamips_vita_platform_poll_power(VitaMipsVitaPlatform *platform)
   int event_result;
   int status;
   int compat_result;
-  int saw_resume_event;
   VitaMipsLifecycle *lifecycle;
   if (!platform || !platform->shared)
     return -1;
@@ -266,24 +265,20 @@ int vitamips_vita_platform_poll_power(VitaMipsVitaPlatform *platform)
     platform->last_compat_status = status;
   }
 
-  /* ScePspemu checks GetStatus before touching the generic AppMgr queue.
-     Status 2 branches from 0x81005c3c to its separate special-request path
-     at 0x81005f3e; ReceiveEventNum at 0x81005c62 is unreachable on that
-     iteration.  ON_RESUME can already be queued while status is still 2.
-     Consuming it here loses the only event, then leaves a later status 1
-     with nothing that can authorize SuspendResume(1), breaking cycle two. */
-  if (status == 2)
-    return 0;
-
+  /* The runner stays at status 2 while running, so the AppMgr queue has to be
+     read here or an exit request is never seen and destroy cannot stop it.
+     ScePspemu reads it only outside status 2 because its status 2 path is
+     separate (0x81005c3c -> 0x81005f3e). ON_RESUME can already be queued
+     during status 2 and is the only event that authorizes SuspendResume(1),
+     so it is latched for the later status 1 instead of being lost. */
   /* Do not turn a status edge into a synthetic resume event. Only events
      0x10000001 and 0x10000003 enter ScePspemu's GetStatus/SuspendResume path;
      status 1 is necessary but not sufficient by itself. */
   event_count = 0;
   event_result = sceAppMgrReceiveEventNum(&event_count);
-  if (event_result < 0 || event_count <= 0)
-    return 0;
+  if (event_result < 0)
+    event_count = 0;
 
-  saw_resume_event = 0;
   while (event_count-- > 0) {
     memset(&event, 0, sizeof(event));
     event_result = sceAppMgrReceiveEvent(&event);
@@ -295,12 +290,13 @@ int vitamips_vita_platform_poll_power(VitaMipsVitaPlatform *platform)
                   (unsigned)event.systemEvent, sceCompatGetStatus());
     if (event.systemEvent == VITAMIPS_APPMGR_EVENT_RESUME_PREPARE ||
         event.systemEvent == SCE_APPMGR_SYSTEMEVENT_ON_RESUME)
-      saw_resume_event = 1;
+      platform->resume_event_pending = 1;
     else if (event.systemEvent == VITAMIPS_APPMGR_EVENT_EXIT_REQUEST)
       platform->exit_requested = 1;
   }
-  if (!saw_resume_event || sceCompatGetStatus() != 1)
+  if (!platform->resume_event_pending || sceCompatGetStatus() != 1)
     return 0;
+  platform->resume_event_pending = 0;
 
   /* This is the real ScePspemu ordering: AppMgr lifecycle event, then status
      1, then pass 1. The MIPS PCFF descriptor/cold callback services the

@@ -29,6 +29,7 @@ typedef struct VitaMipsVitaPlatform {
   int last_compat_status;
   const char *last_stage;
   int exit_requested;
+  int resume_event_pending;
   /* Suspend-ack worker state (see vitamips_vita_platform_start_suspend_ack
      and _stop_suspend_ack below). -1 in a SceUID field means "no live
      kernel object"; these replace what used to be a process-global
