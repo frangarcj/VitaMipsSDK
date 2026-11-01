@@ -2,6 +2,7 @@
 #include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
 #include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/rtc.h>
 #include <psp2/shellutil.h>
@@ -29,6 +30,25 @@ static int write_file(const char *path, const void *data, size_t size)
   return written;
 }
 
+/* The hole's layout is a firmware fact, not an API guarantee: a mismatch keeps
+   the 8 MiB contract instead of letting a mapped pointer fault the ARM. */
+static int guest_ram_block_mapped(void *address, uint32_t size)
+{
+  SceKernelMemBlockInfo info;
+  memset(&info, 0, sizeof(info));
+  info.size = sizeof(info);
+  return sceKernelGetMemBlockInfoByAddr(address, &info) >= 0 &&
+      info.mappedBase == address && info.mappedSize >= size;
+}
+
+static int guest_ram_view_mapped(void *base)
+{
+  uint32_t high = VITAMIPS_GUEST_HOLE_OFFSET + VITAMIPS_GUEST_HOLE_SIZE;
+  return guest_ram_block_mapped(base, VITAMIPS_GUEST_HOLE_OFFSET) &&
+      guest_ram_block_mapped((uint8_t *)base + high,
+                             VITAMIPS_GUEST_RAM_SIZE - high);
+}
+
 int vitamips_vita_platform_start(VitaMipsVitaPlatform *platform,
                                  const VitaMipsVitaPlatformConfig *config)
 {
@@ -47,6 +67,10 @@ int vitamips_vita_platform_start(VitaMipsVitaPlatform *platform,
   result = sceCompatAllocCdramWithHole(&platform->cdram);
   if (result < 0)
     return result;
+  platform->guest_ram_mapped = guest_ram_view_mapped(platform->cdram.cached_cdram) &&
+      guest_ram_view_mapped(platform->cdram.uncached_cdram);
+  sceClibPrintf("[VitaMips] guest RAM visible to ARM: %s\n",
+                platform->guest_ram_mapped ? "48 MiB" : "8 MiB");
   platform->last_stage = "compat-init";
   result = sceCompatInitEx(1);
   if (result < 0)
@@ -472,11 +496,19 @@ void *vitamips_vita_map_token(VitaMipsVitaPlatform *platform, int token)
   return (uint8_t *)platform->cdram.cached_cdram + offset;
 }
 
+static int guest_offset(const VitaMipsVitaPlatform *platform, uint32_t address,
+                        uint32_t size, uint32_t *offset)
+{
+  return platform->guest_ram_mapped ?
+      vitamips_guest_ram_offset(address, size, offset) :
+      vitamips_mips_cdram_offset(address, size, offset);
+}
+
 void *vitamips_vita_map_mips(VitaMipsVitaPlatform *platform,
                              uint32_t address, uint32_t size)
 {
   uint32_t offset;
-  if (!platform || !vitamips_mips_cdram_offset(address, size, &offset))
+  if (!platform || !guest_offset(platform, address, size, &offset))
     return 0;
   return (uint8_t *)platform->cdram.cached_cdram + offset;
 }
@@ -485,7 +517,7 @@ void *vitamips_vita_map_mips_uncached(VitaMipsVitaPlatform *platform,
                                       uint32_t address, uint32_t size)
 {
   uint32_t offset;
-  if (!platform || !vitamips_mips_cdram_offset(address, size, &offset))
+  if (!platform || !guest_offset(platform, address, size, &offset))
     return 0;
   return (uint8_t *)platform->cdram.uncached_cdram + offset;
 }

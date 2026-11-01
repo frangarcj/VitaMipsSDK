@@ -237,8 +237,6 @@ static int shared_texture_usable(const VitaMipsVitaGxm *gxm,
                                  const VitaMipsGeTextureState *state,
                                  const void *pixels, uint32_t bytes)
 {
-  uintptr_t base;
-  uintptr_t address;
   if (!gxm->shared_cdram_mapped || state->pixel_format > 5u ||
       state->swizzled ||
       (state->width[0] & 7u) != 0u || ((uintptr_t)pixels & 3u) != 0u)
@@ -252,10 +250,7 @@ static int shared_texture_usable(const VitaMipsVitaGxm *gxm,
     bytes = state->buffer_width[0] * texel * (state->height[0] - 1u) +
         state->width[0] * texel;
   }
-  base = (uintptr_t)gxm->shared_cdram;
-  address = (uintptr_t)pixels;
-  return address >= base && bytes <= gxm->shared_cdram_size &&
-      address - base <= gxm->shared_cdram_size - bytes;
+  return vitamips_vita_gxm_shared_contains(gxm, pixels, bytes);
 }
 
 static uint32_t align_texture_offset(uint32_t offset)

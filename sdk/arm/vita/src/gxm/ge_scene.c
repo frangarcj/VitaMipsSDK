@@ -354,6 +354,14 @@ int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
       if (depth < color + color_bytes && color < depth + depth_bytes)
         psp_depth = 0;
     }
+    /* A GPU write outside its mapped memory freezes the console. */
+    if (!vitamips_vita_gxm_shared_contains(
+            gxm, frame_pixels,
+            frame_stride * height * (frame_format == 3u ? 4u : 2u)))
+      return -1;
+    if (psp_depth && !vitamips_vita_gxm_shared_contains(
+            gxm, depth_pixels, depth_stride * height * 2u))
+      psp_depth = 0;
     if (wide && (result = ge_wide_target_create(gxm)) < 0)
       return result;
     gxm->last_stage = "GE frame surface";

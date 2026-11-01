@@ -215,6 +215,19 @@ static void test_address_helpers(void)
   CHECK(offset == VITAMIPS_CDRAM_SIZE);
   CHECK(!vitamips_mips_cdram_offset(0x08800001u, 0u, &offset));
 
+  CHECK(vitamips_guest_ram_offset(0x88800000u, 16u, &offset));
+  CHECK(offset == 0x00800000u);
+  CHECK(vitamips_guest_ram_offset(0x09fffff0u, 16u, &offset));
+  CHECK(!vitamips_guest_ram_offset(0x09fffff0u, 17u, &offset));
+  CHECK(!vitamips_guest_ram_offset(0x0a000000u, 4u, &offset));
+  CHECK(!vitamips_guest_ram_offset(0x0affffffu, 1u, &offset));
+  CHECK(vitamips_guest_ram_offset(0x0b000000u, 4u, &offset));
+  CHECK(offset == 0x03000000u);
+  CHECK(!vitamips_guest_ram_offset(0x09000000u, 0x02000000u, &offset));
+  CHECK(vitamips_guest_ram_offset(0x0bfffffcu, 4u, &offset));
+  CHECK(!vitamips_guest_ram_offset(0x0bfffffcu, 5u, &offset));
+  CHECK(!vitamips_guest_ram_offset(0x0c000000u, 1u, &offset));
+  CHECK(!vitamips_guest_ram_offset(0x04000000u, 4u, &offset));
   CHECK(vitamips_cdram_range_valid(0u, VITAMIPS_CDRAM_SIZE));
   CHECK(vitamips_cdram_range_valid(VITAMIPS_CDRAM_SIZE, 0u));
   CHECK(!vitamips_cdram_range_valid(1u, VITAMIPS_CDRAM_SIZE));

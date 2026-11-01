@@ -11,6 +11,12 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out);
 void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm);
 int vitamips_vita_gxm_map_shared_cdram(VitaMipsVitaGxm *gxm, void *base,
                                        uint32_t size);
+/* Second block of guest RAM above the hole (see rpc_contract.h). */
+int vitamips_vita_gxm_map_shared_high(VitaMipsVitaGxm *gxm, void *base,
+                                      uint32_t size);
+/* Nonzero when the GPU can reach this whole range of shared memory. */
+int vitamips_vita_gxm_shared_contains(const VitaMipsVitaGxm *gxm,
+                                      const void *pixels, uint32_t bytes);
 #ifdef VITAMIPS_GE_FORMAT_PROBE
 void vitamips_vita_gxm_probe_palette_formats(void *data, void *palette);
 #endif

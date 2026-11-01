@@ -1195,31 +1195,26 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
 - [x] Persistir en disco los GXP fijos producidos por vitaShaRK con formato
       versionado y validación de fuente, ABI y checksum; el warm start omite
       el compilador. Extender la clave al añadir fog/iluminación dinámica.
-- [ ] Ampliar la visibilidad ARM/GXM de la RAM del guest de 8 a 64 MiB. El
-      corte actual es `VITAMIPS_CDRAM_SIZE` (contrato de bring-up, calcado
-      de los registros de protección) — no el mapeo: SceCompat entrega la
-      base del bloque completo y el probe 43 midió los 64 MiB respaldados.
-      Diseño en dos niveles: el contrato RPC/tokens/payload se queda en
-      8 MiB (su dominio real) y un `VITAMIPS_GUEST_RAM_SIZE = 0x04000000`
-      amplía solo los bounds de `vitamips_mips_cdram_offset`/`map_mips` y
-      el tamaño del `sceGxmMapMemory`, con tope duro exacto en 0x0c000000
-      (cruzarlo cuelga el bus Allegrex). Exige probe de hardware previo:
-      contigüidad de la VA ARM más allá de +0x800000, GXM map del rango
-      completo y una textura GE muestreada desde user RAM. Premio: el GE
-      lee cualquier RAM del guest (semántica PSP real) y desaparece la
-      clase "coloca tus buffers en la ventana" — salvo listas GU, que
-      siguen abajo por el alias KU1 de libpspgu (fix: sección de linker,
-      ver docs/superpsx-port.md). Contra: el bounds check es también la
-      valla de contención frente a punteros basura del guest; ampliarla es
-      una decisión consciente.
+- [x] Ampliar la visibilidad ARM/GXM de la RAM del guest más allá de 8 MiB. El
+      plan de 64 MiB contiguos era falso: `sceCompatAllocCdramWithHole` respalda
+      64 MiB para el Allegrex pero en ARM son dos bloques con los mismos offsets,
+      `0x08000000..0x0a000000` y `0x0b000000..0x0c000000`, y un hueco sin mapear
+      de 16 MiB (`sceKernelGetMemBlockInfoByAddr` en Vita 2026-11-01). El contrato
+      RPC sigue en 8 MiB; `vitamips_guest_ram_offset` acota los datos por puntero
+      y rechaza el hueco, GXM mapea los dos bloques y un layout distinto en otro
+      firmware cae a 8 MiB. El sample `59-ge-user-ram` pasa de `passed=0` a 8/8:
+      texturas directas, swizzled, T8+CLUT y vértices en ambos bloques, y el hueco
+      rechazado sin perder la lista siguiente. gpSP sigue a 59-60/60.
+- [ ] Listas GE en RAM de usuario: `cdram_pointer` y el servicio siguen en 8 MiB.
+- [ ] Un draw rechazado aborta el resto de su lista (`DRAW_FAILED`): debería
+      saltarse ese draw y seguir, contándolo en la telemetría.
 - [ ] Sustituir el crecimiento monotónico de la caché/arena de texturas por
       almacenamiento reclamable protegido por fences, con fallback explícito
       en vez de degradarse definitivamente al agotarse.
 - [ ] Inventario GE (2026-11-01, cruzado con uofw: 179/233 comandos
       decodificados; lista viva con `ge_audit.py` de la skill `vitamips-ge`).
       Orden de ataque:
-  - [ ] Memoria: visibilidad de 64 MiB (arriba) y probe KU; hoy cualquier
-        textura o vértice en RAM de usuario se rechaza.
+  - [ ] Memoria: probe KU y listas en RAM de usuario (48 MiB visibles, arriba).
   - [ ] Dibuja mal sin error: `SHADE`, `DTE`/`DITH1-4`, `CLE`, `MIN/MAX_DEPTH`
         (se guardan y no se aplican), CLUT leída al dibujar y no en `CLOAD`,
         texturas copiadas leídas al decodificar.

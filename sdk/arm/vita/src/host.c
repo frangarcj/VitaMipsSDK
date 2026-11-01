@@ -332,9 +332,19 @@ int vitamips_host_start(VitaMipsHost *host)
   host->gxm_created = 1;
 #ifdef VITAMIPS_GE_ZERO_COPY
   result = vitamips_vita_gxm_map_shared_cdram(
-      host->gxm, host->platform.cdram.cached_cdram, VITAMIPS_CDRAM_SIZE);
+      host->gxm, host->platform.cdram.cached_cdram,
+      host->platform.guest_ram_mapped ? VITAMIPS_GUEST_HOLE_OFFSET :
+                                        VITAMIPS_CDRAM_SIZE);
   sceClibPrintf("[VitaMips] GXM shared CDRAM map: result=%d base=%p\n",
                 result, host->platform.cdram.cached_cdram);
+  if (result >= 0 && host->platform.guest_ram_mapped) {
+    uint32_t high = VITAMIPS_GUEST_HOLE_OFFSET + VITAMIPS_GUEST_HOLE_SIZE;
+    int high_result = vitamips_vita_gxm_map_shared_high(
+        host->gxm, (uint8_t *)host->platform.cdram.cached_cdram + high,
+        VITAMIPS_GUEST_RAM_SIZE - high);
+    sceClibPrintf("[VitaMips] GXM high guest RAM map: result=%d\n",
+                  high_result);
+  }
 #ifdef VITAMIPS_GE_FORMAT_PROBE
   if (result >= 0)
     vitamips_vita_gxm_probe_palette_formats(

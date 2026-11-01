@@ -7,6 +7,13 @@
 
 #define VITAMIPS_CDRAM_PSP_BASE 0x08000000u
 #define VITAMIPS_CDRAM_SIZE     0x00800000u
+/* Guest RAM the ARM and GPU can reach, beyond the 8 MiB shared contract above.
+   sceCompatAllocCdramWithHole backs all 64 MiB for the Allegrex, but maps it on
+   the ARM as two blocks at the same offsets, with these 16 MiB left out (read on
+   hardware 2026-11-01). Crossing 0x0c000000 hangs the Allegrex bus. */
+#define VITAMIPS_GUEST_RAM_SIZE    0x04000000u
+#define VITAMIPS_GUEST_HOLE_OFFSET 0x02000000u
+#define VITAMIPS_GUEST_HOLE_SIZE   0x01000000u
 
 enum VitaMipsExtraValidation {
   VITAMIPS_EXTRA_VALID = 0,
@@ -84,6 +91,26 @@ vitamips_mips_cdram_offset(uint32_t address, uint32_t size, uint32_t *offset)
       physical > VITAMIPS_CDRAM_PSP_BASE + VITAMIPS_CDRAM_SIZE - size)
     return 0;
   *offset = physical - VITAMIPS_CDRAM_PSP_BASE;
+  return 1;
+}
+
+/* A guest address the ARM can read, for data the GE consumes by pointer. The
+   8 MiB contract above keeps bounding RPC buffers and tokens. */
+static inline int
+vitamips_guest_ram_offset(uint32_t address, uint32_t size, uint32_t *offset)
+{
+  uint32_t physical = address & 0x1fffffffu;
+  uint32_t start;
+  if (physical < VITAMIPS_CDRAM_PSP_BASE ||
+      physical - VITAMIPS_CDRAM_PSP_BASE > VITAMIPS_GUEST_RAM_SIZE ||
+      size > VITAMIPS_GUEST_RAM_SIZE ||
+      physical - VITAMIPS_CDRAM_PSP_BASE > VITAMIPS_GUEST_RAM_SIZE - size)
+    return 0;
+  start = physical - VITAMIPS_CDRAM_PSP_BASE;
+  if (start + size > VITAMIPS_GUEST_HOLE_OFFSET &&
+      start < VITAMIPS_GUEST_HOLE_OFFSET + VITAMIPS_GUEST_HOLE_SIZE)
+    return 0;
+  *offset = start;
   return 1;
 }
 

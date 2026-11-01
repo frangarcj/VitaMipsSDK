@@ -231,6 +231,8 @@ struct VitaMipsVitaGxm {
   uint8_t *shared_cdram;
   uint32_t shared_cdram_size;
   int shared_cdram_mapped;
+  uint8_t *shared_high;
+  uint32_t shared_high_size;
   /* Rotating fenced vertex staging arenas: ge_vertices holds
      VITAMIPS_GXM_GE_VERTEX_ARENAS * VITAMIPS_GXM_GE_VERTEX_CAPACITY
      vertices back to back, and this pool tracks, per arena, the bump

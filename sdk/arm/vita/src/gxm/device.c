@@ -558,6 +558,8 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
   free(gxm->scanout_fragment_gxp);
   if (gxm->shark_initialized)
     shark_end();
+  if (gxm->shared_high)
+    sceGxmUnmapMemory(gxm->shared_high);
   if (gxm->shared_cdram_mapped)
     sceGxmUnmapMemory(gxm->shared_cdram);
   /* Balances sceGxmVshInitialize() only if it actually ran, so a create()
@@ -592,6 +594,42 @@ int vitamips_vita_gxm_map_shared_cdram(VitaMipsVitaGxm *gxm, void *base,
   gxm->shared_cdram_size = size;
   gxm->shared_cdram_mapped = 1;
   return 0;
+}
+
+int vitamips_vita_gxm_map_shared_high(VitaMipsVitaGxm *gxm, void *base,
+                                      uint32_t size)
+{
+  int result;
+  if (!gxm || !gxm->initialized || !base || size == 0u ||
+      ((uintptr_t)base & 0xfffu) != 0u || (size & 0xfffu) != 0u ||
+      gxm->shared_high)
+    return -1;
+  result = sceGxmMapMemory(base, size, SCE_GXM_MEMORY_ATTRIB_READ |
+                                           SCE_GXM_MEMORY_ATTRIB_WRITE);
+  if (result < 0)
+    return result;
+  gxm->shared_high = base;
+  gxm->shared_high_size = size;
+  return 0;
+}
+
+static int range_inside(uintptr_t address, uint32_t bytes, const uint8_t *base,
+                        uint32_t size)
+{
+  uintptr_t start = (uintptr_t)base;
+  return base && bytes <= size && address >= start &&
+      address - start <= size - bytes;
+}
+
+int vitamips_vita_gxm_shared_contains(const VitaMipsVitaGxm *gxm,
+                                      const void *pixels, uint32_t bytes)
+{
+  uintptr_t address = (uintptr_t)pixels;
+  return gxm && gxm->shared_cdram_mapped &&
+      (range_inside(address, bytes, gxm->shared_cdram,
+                    gxm->shared_cdram_size) ||
+       range_inside(address, bytes, gxm->shared_high,
+                    gxm->shared_high_size));
 }
 
 #ifdef VITAMIPS_GE_FORMAT_PROBE
