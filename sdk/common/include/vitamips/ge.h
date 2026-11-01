@@ -90,6 +90,9 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_STENCIL_TEST_ENABLE = 0x24,
   VITAMIPS_GE_CMD_COLOR_TEST_ENABLE = 0x27,
   VITAMIPS_GE_CMD_LOGIC_OP_ENABLE = 0x28,
+  VITAMIPS_GE_CMD_BONE_MATRIX_NUMBER = 0x2A,
+  VITAMIPS_GE_CMD_BONE_MATRIX_DATA = 0x2B,
+  VITAMIPS_GE_CMD_MORPH_WEIGHT_0 = 0x2C,
   VITAMIPS_GE_CMD_MODEL_MATRIX_NUMBER = 0x3A,
   VITAMIPS_GE_CMD_MODEL_MATRIX_DATA = 0x3B,
   VITAMIPS_GE_CMD_VIEW_MATRIX_NUMBER = 0x3C,
@@ -409,7 +412,6 @@ typedef struct VitaMipsGeLightingState {
 #define VITAMIPS_GE_UNSUPPORTED_LOGIC_OP (1u << 2)
 #define VITAMIPS_GE_UNSUPPORTED_MASK_RGB (1u << 3)
 #define VITAMIPS_GE_UNSUPPORTED_MASK_ALPHA (1u << 4)
-#define VITAMIPS_GE_UNSUPPORTED_REVERSE_NORMAL (1u << 5)
 
 typedef struct VitaMipsGeState {
   uint32_t command[256];
@@ -418,6 +420,9 @@ typedef struct VitaMipsGeState {
   float view_matrix[12];
   float projection_matrix[16];
   float texture_matrix[12];
+  /* Eight affine bones, written through one running cursor. */
+  float bone_matrix[96];
+  float morph_weight[8];
   uint32_t base;
   uint32_t offset;
   uint32_t vertex_address;
@@ -452,6 +457,8 @@ typedef struct VitaMipsGeState {
   uint32_t signal_count;
   uint8_t call_depth;
   uint8_t matrix_cursor[4];
+  uint8_t bone_cursor;
+  uint8_t reverse_normal;
   uint8_t saw_finish;
   uint8_t saw_end;
   /* VITAMIPS_GE_UNSUPPORTED_* bits; nonzero means draws must be rejected. */

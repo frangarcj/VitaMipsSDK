@@ -408,7 +408,7 @@ int vitamips_vita_gxm_ge_stage_texture(
   if (!pixels || !pixels[0] || !texture || width == 0u || height == 0u ||
       width > 512u || height > 512u || source_width == 0u ||
       state->pixel_format > 10u ||
-      (state->max_mip_level == 0u ? state->min_filter > 1u :
+      (state->max_mip_level != 0u &&
        (state->pixel_format > 3u || state->swizzled ||
         state->level_mode != 0u || state->level_bias_16 != 0 ||
         state->min_filter < 4u || state->min_filter > 7u)) ||

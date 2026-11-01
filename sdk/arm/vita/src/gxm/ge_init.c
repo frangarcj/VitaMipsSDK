@@ -443,8 +443,6 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
       gxm->ge_vertex_3d_gxp, "uView");
   gxm->ge_projection_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_vertex_3d_gxp, "uProjection");
-  gxm->ge_normal_matrix_parameter = sceGxmProgramFindParameterByName(
-      gxm->ge_vertex_3d_gxp, "uNormalMatrix");
   gxm->ge_fog_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_vertex_3d_gxp, "uFogParams");
   gxm->ge_fog_color_parameter = sceGxmProgramFindParameterByName(
@@ -523,8 +521,6 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
       gxm->ge_texture_vertex_3d_gxp, "uView");
   gxm->ge_texture_projection_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_texture_vertex_3d_gxp, "uProjection");
-  gxm->ge_texture_normal_matrix_parameter = sceGxmProgramFindParameterByName(
-      gxm->ge_texture_vertex_3d_gxp, "uNormalMatrix");
   gxm->ge_texture_fog_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_texture_vertex_3d_gxp, "uFogParams");
   gxm->ge_texture_fog_color_parameter = sceGxmProgramFindParameterByName(
@@ -651,7 +647,6 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
       !gxm->ge_texture_alpha_component_parameter ||
       !gxm->ge_model_parameter ||
       !gxm->ge_view_parameter || !gxm->ge_projection_parameter ||
-      !gxm->ge_normal_matrix_parameter ||
       !gxm->ge_fog_parameter || !gxm->ge_fog_color_parameter ||
       !gxm->ge_light_direction_parameter[0] ||
       !gxm->ge_light_direction_parameter[1] ||
@@ -690,7 +685,6 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
       !gxm->ge_texture_model_parameter ||
       !gxm->ge_texture_view_parameter ||
       !gxm->ge_texture_projection_parameter ||
-      !gxm->ge_texture_normal_matrix_parameter ||
       !gxm->ge_texture_fog_parameter ||
       !gxm->ge_texture_fog_color_parameter ||
       !gxm->ge_texture_light_direction_parameter[0] ||

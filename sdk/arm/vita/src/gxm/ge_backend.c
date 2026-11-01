@@ -164,81 +164,16 @@ static int reject_draw(const VitaMipsGeState *state,
   return -1;
 }
 
-static int invertible_matrix(const float matrix[12])
-{
-  float normalized[9];
-  float maximum = 0.0f;
-  float determinant;
-  uint32_t index;
-  for (index = 0u; index < 9u; index++) {
-    float magnitude = matrix[index] < 0.0f ? -matrix[index] : matrix[index];
-    if (magnitude > maximum)
-      maximum = magnitude;
-  }
-  if (!(maximum > 1.0e-20f && maximum < 1.0e20f))
-    return 0;
-  for (index = 0u; index < 9u; index++)
-    normalized[index] = matrix[index] / maximum;
-  determinant =
-      normalized[0] * (normalized[4] * normalized[8] -
-                       normalized[7] * normalized[5]) -
-      normalized[3] * (normalized[1] * normalized[8] -
-                       normalized[7] * normalized[2]) +
-      normalized[6] * (normalized[1] * normalized[5] -
-                       normalized[4] * normalized[2]);
-  return determinant > 1.0e-8f || determinant < -1.0e-8f;
-}
-
-static int valid_light_attenuation(const float attenuation[3])
-{
-  return attenuation[0] >= 0.0f && attenuation[0] < 1.0e20f &&
-      attenuation[1] >= 0.0f && attenuation[1] < 1.0e20f &&
-      attenuation[2] >= 0.0f && attenuation[2] < 1.0e20f &&
-      attenuation[0] + attenuation[1] + attenuation[2] > 0.0f;
-}
-
-static int valid_spot_light(const VitaMipsGeLightState *light)
-{
-  float length = light->spot_direction[0] * light->spot_direction[0] +
-      light->spot_direction[1] * light->spot_direction[1] +
-      light->spot_direction[2] * light->spot_direction[2];
-  return length > 1.0e-8f && length < 1.0e20f &&
-      light->spot_exponent >= 0.0f && light->spot_exponent < 1.0e20f &&
-      light->spot_cutoff >= 0.0f && light->spot_cutoff <= 1.0f;
-}
-
 static int lighting_supported(const VitaMipsGeState *state,
                               const VitaMipsGeVertexLayout *layout,
                               const VitaMipsGePrimitive *primitive)
 {
-  const VitaMipsGeLightingState *lighting = &state->lighting;
-  uint32_t light;
-  if (!state->raster.lighting_enabled)
+  /* Through mode ignores lighting. The vertex shader lights triangles; the
+     CPU-expanded screen primitives have no lighting path yet. */
+  if (!state->raster.lighting_enabled || layout->transformed_2d)
     return 1;
-  /* Hardware-backed subset: transformed geometry with up to four directional,
-     point or spot ambient/diffuse/specular lights. Unsupported fixed-function
-     lighting keeps failing loudly rather than being approximated. */
-  if (layout->transformed_2d || layout->normal_size == 0u ||
-      state->raster.frame_format != 0u ||
-      primitive->type < VITAMIPS_GE_PRIMITIVE_TRIANGLES ||
-      primitive->type == VITAMIPS_GE_PRIMITIVE_SPRITES ||
-      !invertible_matrix(state->model_matrix) ||
-      !invertible_matrix(state->view_matrix) ||
-      !(lighting->material_specular_power >= 0.0f &&
-        lighting->material_specular_power < 1.0e20f))
-    return 0;
-  for (light = 0u; light < 4u; light++) {
-    if (lighting->light[light].enabled &&
-        (lighting->light[light].type > 2u ||
-         lighting->light[light].kind > 2u ||
-         (lighting->light[light].type != 0u &&
-          !valid_light_attenuation(
-              lighting->light[light].attenuation)) ||
-         (lighting->light[light].type == 2u &&
-          !valid_spot_light(&lighting->light[light]))))
-      return 0;
-  }
-  return 1;
+  return primitive->type >= VITAMIPS_GE_PRIMITIVE_TRIANGLES &&
+      primitive->type != VITAMIPS_GE_PRIMITIVE_SPRITES;
 }
 
 int vitamips_vita_ge_gxm_draw(void *context,
@@ -337,8 +272,7 @@ int vitamips_vita_ge_gxm_draw(void *context,
        state->texture.width[0] == 0u || state->texture.width[0] > 512u ||
        state->texture.height[0] == 0u || state->texture.height[0] > 512u ||
        state->texture.pixel_format > 10u ||
-       (state->texture.max_mip_level == 0u ?
-            state->texture.min_filter > 1u :
+       (state->texture.max_mip_level != 0u &&
             (state->texture.pixel_format > 3u ||
              state->texture.swizzled || state->texture.level_mode != 0u ||
              state->texture.level_bias_16 != 0 ||
@@ -475,8 +409,8 @@ int vitamips_vita_ge_gxm_draw(void *context,
         uint32_t value = indices ?
             read_index(indices, index_format, chunk.hub_source_index) :
             chunk.hub_source_index;
-        if (vitamips_ge_vertex_decode(
-                &layout, vertices + value * layout.stride,
+        if (vitamips_ge_vertex_decode_state(
+                &layout, state, vertices + value * layout.stride,
                 &expanded[local_count++]) < 0)
           return reject_draw(state, primitive, __LINE__);
       }
@@ -484,8 +418,8 @@ int vitamips_vita_ge_gxm_draw(void *context,
         uint32_t source = chunk.source_start + local;
         uint32_t value =
             indices ? read_index(indices, index_format, source) : source;
-        if (vitamips_ge_vertex_decode(
-                &layout, vertices + value * layout.stride,
+        if (vitamips_ge_vertex_decode_state(
+                &layout, state, vertices + value * layout.stride,
                 &expanded[local_count++]) < 0)
           return reject_draw(state, primitive, __LINE__);
       }

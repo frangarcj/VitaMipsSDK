@@ -36,10 +36,10 @@ int main(void)
             VITAMIPS_GE_VTYPE_COLOR_5650 |
             VITAMIPS_GE_VTYPE_VERTEX_S8, &layout) == 0);
   CHECK(layout.color_offset == 0u && layout.position_offset == 2u &&
-        layout.stride == 8u);
+        layout.stride == 6u);
   CHECK(vitamips_ge_vertex_decode(&layout, packed565_s8, &vertex) == 0);
   CHECK(vertex.color == 0xffff00ffu && vertex.x == -1.0f &&
-        vertex.y == 0.0f && vertex.z == 1.0f);
+        vertex.y == 0.0f && vertex.z == 127.0f / 128.0f);
 
   CHECK(vitamips_ge_vertex_layout(
             VITAMIPS_GE_VTYPE_COLOR_4444 |
@@ -95,11 +95,54 @@ int main(void)
         layout.stride == 20u);
   CHECK(vitamips_ge_vertex_decode(&layout, composite, &vertex) == 0);
   CHECK(vertex.color == color && vertex.x == -1.0f && vertex.y == 0.0f &&
-        vertex.z == 1.0f && vertex.u == 64.0f && vertex.v == 128.0f &&
-        vertex.nx == 1.0f && vertex.ny == 0.0f && vertex.nz == -1.0f);
-  CHECK(vitamips_ge_vertex_layout(
-            VITAMIPS_GE_VTYPE_COLOR_8888 |
-            VITAMIPS_GE_VTYPE_VERTEX_F32 | (1u << 9), &layout) < 0);
+        vertex.z == 32767.0f / 32768.0f &&
+        vertex.u == 64.0f / 32768.0f && vertex.v == 128.0f / 32768.0f &&
+        vertex.nx == 127.0f / 128.0f && vertex.ny == 0.0f &&
+        vertex.nz == -1.0f);
+
+  /* Stride aligns to the largest component: S16 alone is 6 bytes. */
+  CHECK(vitamips_ge_vertex_layout(VITAMIPS_GE_VTYPE_VERTEX_S16, &layout) == 0);
+  CHECK(layout.stride == 6u);
+
+  /* Two morph frames blended by MORPHWEIGHT. */
+  {
+    VitaMipsGeState state;
+    float frames[6] = {0.0f, 2.0f, 4.0f, 2.0f, 4.0f, 8.0f};
+    vitamips_ge_state_init(&state);
+    state.morph_weight[0] = 0.5f;
+    state.morph_weight[1] = 0.5f;
+    CHECK(vitamips_ge_vertex_layout(VITAMIPS_GE_VTYPE_VERTEX_F32 | (1u << 18),
+                                    &layout) == 0);
+    CHECK(layout.morph_count == 2u && layout.stride == 24u);
+    CHECK(vitamips_ge_vertex_decode_state(&layout, &state, frames,
+                                          &vertex) == 0);
+    CHECK(vertex.x == 1.0f && vertex.y == 3.0f && vertex.z == 6.0f);
+    state.lighting.material_ambient = 0x00112233u;
+    state.lighting.material_alpha = 0x44u;
+    CHECK(vitamips_ge_vertex_decode_state(&layout, &state, frames,
+                                          &vertex) == 0);
+    CHECK(vertex.color == 0x44112233u);
+    state.reverse_normal = 1u;
+    CHECK(vitamips_ge_vertex_decode_state(&layout, &state, frames,
+                                          &vertex) == 0);
+    CHECK(vertex.nz == -1.0f);
+  }
+
+  /* Two bones weighted half each: the second translates x by 4. */
+  {
+    VitaMipsGeState state;
+    float skinned[5] = {0.5f, 0.5f, 1.0f, 2.0f, 3.0f};
+    vitamips_ge_state_init(&state);
+    state.bone_matrix[12u + 9u] = 4.0f;
+    CHECK(vitamips_ge_vertex_layout(
+              VITAMIPS_GE_VTYPE_VERTEX_F32 | (3u << 9) | (1u << 14),
+              &layout) == 0);
+    CHECK(layout.weight_size == 4u && layout.weight_count == 2u &&
+          layout.position_offset == 8u && layout.stride == 20u);
+    CHECK(vitamips_ge_vertex_decode_state(&layout, &state, skinned,
+                                          &vertex) == 0);
+    CHECK(vertex.x == 3.0f && vertex.y == 2.0f && vertex.z == 3.0f);
+  }
 
   puts("ok: PSP GE compact vertex layout and canonical decode");
   return 0;

@@ -185,7 +185,7 @@ $(GE_VERTEX_TARGET): test_ge_vertex.c ../sdk/common/src/ge_vertex.c \
                     ../sdk/common/include/vitamips/ge.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) \
-		test_ge_vertex.c ../sdk/common/src/ge_vertex.c -o $@
+		test_ge_vertex.c ../sdk/common/src/ge_vertex.c ../sdk/common/src/ge.c -o $@
 
 $(GE_PRIMITIVE_TARGET): test_ge_primitive.c \
                        ../sdk/common/src/ge_primitive.c \

@@ -12,6 +12,11 @@ typedef struct VitaMipsGeVertexLayout {
   uint16_t color_offset;
   uint16_t normal_offset;
   uint16_t position_offset;
+  /* Bytes per morph frame; stride covers all frames. */
+  uint16_t frame_stride;
+  uint8_t weight_size;
+  uint8_t weight_count;
+  uint8_t morph_count;
   uint8_t texture_size;
   uint8_t color_size;
   uint8_t normal_size;
@@ -25,5 +30,11 @@ int vitamips_ge_vertex_layout(uint32_t vertex_type,
 int vitamips_ge_vertex_decode(const VitaMipsGeVertexLayout *layout,
                               const void *source,
                               VitaMipsGeVertex *vertex);
+/* Decode with the GE state applied: morph frames blended by MORPHWEIGHT, bones
+   by the vertex weights, and normals reversed by NREV. Through mode has none. */
+int vitamips_ge_vertex_decode_state(const VitaMipsGeVertexLayout *layout,
+                                    const VitaMipsGeState *state,
+                                    const void *source,
+                                    VitaMipsGeVertex *vertex);
 
 #endif

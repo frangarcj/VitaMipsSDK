@@ -211,74 +211,6 @@ static void ge_expand_affine(float output[16], const float input[12])
   }
 }
 
-static int ge_make_normal_matrix(float output[16], const float model[12],
-                                 const float view[12])
-{
-  float matrix[9];
-  float maximum = 0.0f;
-  float a, b, c, d, e, f, g, h, i;
-  float c00, c01, c02, c10, c11, c12, c20, c21, c22;
-  float determinant;
-  float sign;
-  uint32_t column;
-  uint32_t row;
-  uint32_t inner;
-
-  for (column = 0u; column < 3u; column++) {
-    for (row = 0u; row < 3u; row++) {
-      float value = 0.0f;
-      float magnitude;
-      for (inner = 0u; inner < 3u; inner++)
-        value += model[inner * 3u + row] *
-                 view[column * 3u + inner];
-      matrix[column * 3u + row] = value;
-      magnitude = value < 0.0f ? -value : value;
-      if (magnitude > maximum)
-        maximum = magnitude;
-    }
-  }
-  if (!(maximum > 1.0e-20f && maximum < 1.0e20f))
-    return -1;
-  for (inner = 0u; inner < 9u; inner++)
-    matrix[inner] /= maximum;
-
-  a = matrix[0];
-  d = matrix[1];
-  g = matrix[2];
-  b = matrix[3];
-  e = matrix[4];
-  h = matrix[5];
-  c = matrix[6];
-  f = matrix[7];
-  i = matrix[8];
-  c00 = e * i - f * h;
-  c01 = f * g - d * i;
-  c02 = d * h - e * g;
-  c10 = c * h - b * i;
-  c11 = a * i - c * g;
-  c12 = b * g - a * h;
-  c20 = b * f - c * e;
-  c21 = c * d - a * f;
-  c22 = a * e - b * d;
-  determinant = a * c00 + b * c01 + c * c02;
-  if (!(determinant > 1.0e-8f || determinant < -1.0e-8f))
-    return -1;
-  sign = determinant < 0.0f ? -1.0f : 1.0f;
-
-  memset(output, 0, sizeof(float) * 16u);
-  output[0] = c00 * sign;
-  output[1] = c10 * sign;
-  output[2] = c20 * sign;
-  output[4] = c01 * sign;
-  output[5] = c11 * sign;
-  output[6] = c21 * sign;
-  output[8] = c02 * sign;
-  output[9] = c12 * sign;
-  output[10] = c22 * sign;
-  output[15] = 1.0f;
-  return 0;
-}
-
 /* Per-draw vertex uniform for the 2D paths: through-mode coordinates
    normalize by the current scene's PSP-visible size (480x272 classic,
    960x544 extended; a future trick-scaling mode keeps PSP values over a
@@ -318,14 +250,12 @@ int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
   float material_emissive[4];
   float material_specular[4];
   float model[16];
-  float normal_matrix[16];
   float view[16];
   float texture[16];
   float texture_scale_offset[4];
   float texture_matrix_mode;
   float texture_uv_projection;
   const SceGxmProgramParameter *model_parameter;
-  const SceGxmProgramParameter *normal_matrix_parameter;
   const SceGxmProgramParameter *view_parameter;
   const SceGxmProgramParameter *projection_parameter;
   const SceGxmProgramParameter *fog_parameter;
@@ -349,13 +279,8 @@ int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
 
   ge_expand_affine(model, state->model_matrix);
   ge_expand_affine(view, state->view_matrix);
-  if (ge_make_normal_matrix(normal_matrix, state->model_matrix,
-                            state->view_matrix) < 0)
-    return -1;
   model_parameter = state->raster.texture_enabled ?
       gxm->ge_texture_model_parameter : gxm->ge_model_parameter;
-  normal_matrix_parameter = state->raster.texture_enabled ?
-      gxm->ge_texture_normal_matrix_parameter : gxm->ge_normal_matrix_parameter;
   view_parameter = state->raster.texture_enabled ?
       gxm->ge_texture_view_parameter : gxm->ge_view_parameter;
   projection_parameter = state->raster.texture_enabled ?
@@ -420,9 +345,6 @@ int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
       (result = sceGxmSetUniformDataF(
            uniforms, projection_parameter, 0, 16,
            state->projection_matrix)) < 0 ||
-      (result = sceGxmSetUniformDataF(
-           uniforms, normal_matrix_parameter, 0, 16,
-           normal_matrix)) < 0 ||
       (result = sceGxmSetUniformDataF(
            uniforms, fog_parameter, 0, 3, fog)) < 0 ||
       (result = sceGxmSetUniformDataF(

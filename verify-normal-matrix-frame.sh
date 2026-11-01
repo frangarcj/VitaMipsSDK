@@ -32,8 +32,8 @@ expect_pixel()
 
 expect_pixel background 10 10 081018
 expect_pixel baseline-sqrt-half 310 272 b50000
-expect_pixel nonuniform-two-over-sqrt-five 480 272 e70000
-expect_pixel textured-nonuniform 650 272 180000
+expect_pixel nonuniform-one-over-sqrt-five 480 272 730000
+expect_pixel textured-nonuniform 650 272 080000
 expect_pixel left-gap 375 272 081018
 expect_pixel right-gap 565 272 081018
-echo "GUM inverse-transpose normal matrix framebuffer PASS"
+echo "GUM world-matrix normal framebuffer PASS"

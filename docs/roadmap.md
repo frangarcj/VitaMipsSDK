@@ -826,7 +826,10 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         GUM (`380` bytes, `95/89` words, `2` primitives, `sync=0`).
   - [x] Decodificar strides compuestos con UV y normales cuando textura e
         iluminación están desactivadas, sin perder offsets/alineación.
-  - [ ] Implementar consumo de normales, pesos/morph y sus matrices/estado.
+  - [x] Canalización de vértices completa (`63-gu-vertex-pipeline`, 10/10 en Vita
+        2026-11-01): S8/S16 y UV en 3D escalan por 128/32768, el stride se alinea al
+        mayor componente, morph, bones con pesos, `NREV`, vértices sin color con el
+        color de material, y through mode ignora la iluminación.
   - [x] Añadir points, lines, line strip, triangle strip/fan y sprites para
         `GU_TRANSFORM_2D`, con galería y validación por framebuffer.
   - [x] Expandir points, lines y sprites 3D después de model/view/projection y
@@ -1031,15 +1034,10 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
         `sync=0` y SHA-256
         `6b3a8381a72fda5c262563f113660a0e186383d80f1f49a809639397321831f5`.
         Sample 52 conserva su captura exacta.
-  - [x] Añadir la normal matrix inversa-transpuesta de model-view para escala
-        no uniforme y shear, compartida por los shaders 3D con y sin textura;
-        matrices singulares o no finitas siguen rechazándose. El sample 54
-        separa el baseline `sqrt(1/2)` (`b50000`) de la normal corregida bajo
-        escala X por dos, `2/sqrt(5)` (`e70000`), y verifica su modulación
-        texturizada (`180000`): `640` bytes, cuatro primitivas, `sync=0` y
-        SHA-256
-        `d112b955f6f42c6baf3e874a61a8551549416fb4fb4421b0e04588a3e0f9e582`.
-        Samples 52 y 53 conservan bit a bit sus capturas anteriores.
+  - [x] Iluminar en espacio de mundo: las normales pasan por la matriz de mundo
+        tal cual y las luces no usan la de vista, según las medidas de PSP real que
+        recoge el PPSSPP local. Sustituye la inversa-transpuesta de model-view que
+        se usó hasta 2026-11-01. El sample 54 ahora espera `1/sqrt(5)` (`730000`).
   - [x] Cerrar la proyección con `w` negativo: un vértice detrás del ojo
         dividía por `|w|` y proyectaba geometría espejada. El rechazo inicial
         de todo el draw queda sustituido por el clipping por elemento del

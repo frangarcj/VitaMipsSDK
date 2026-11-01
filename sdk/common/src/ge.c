@@ -149,13 +149,6 @@ static void record_unsupported(VitaMipsGeState *state, uint32_t command,
       state->unsupported_flags &=
           (uint8_t)~VITAMIPS_GE_UNSUPPORTED_LOGIC_OP;
     break;
-  case VITAMIPS_GE_CMD_REVERSE_NORMAL:
-    if (argument & 1u)
-      state->unsupported_flags |= VITAMIPS_GE_UNSUPPORTED_REVERSE_NORMAL;
-    else
-      state->unsupported_flags &=
-          (uint8_t)~VITAMIPS_GE_UNSUPPORTED_REVERSE_NORMAL;
-    break;
   case VITAMIPS_GE_CMD_MASK_RGB:
     if (argument != 0u)
       state->unsupported_flags |= VITAMIPS_GE_UNSUPPORTED_MASK_RGB;
@@ -177,6 +170,7 @@ static void record_unsupported(VitaMipsGeState *state, uint32_t command,
 
 void vitamips_ge_state_init(VitaMipsGeState *state)
 {
+  uint32_t bone;
   if (state) {
     memset(state, 0, sizeof(*state));
     affine_identity(state->model_matrix);
@@ -211,6 +205,9 @@ void vitamips_ge_state_init(VitaMipsGeState *state)
     state->lighting.light[1].attenuation[0] = 1.0f;
     state->lighting.light[2].attenuation[0] = 1.0f;
     state->lighting.light[3].attenuation[0] = 1.0f;
+    state->morph_weight[0] = 1.0f;
+    for (bone = 0u; bone < 8u; bone++)
+      affine_identity(&state->bone_matrix[bone * 12u]);
   }
 }
 
@@ -415,6 +412,13 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
       pc++;
       continue;
     }
+    if (command >= VITAMIPS_GE_CMD_MORPH_WEIGHT_0 &&
+        command < VITAMIPS_GE_CMD_MORPH_WEIGHT_0 + 8u) {
+      state->morph_weight[command - VITAMIPS_GE_CMD_MORPH_WEIGHT_0] =
+          decode_float24(argument);
+      pc++;
+      continue;
+    }
     switch (command) {
     case VITAMIPS_GE_CMD_BASE:
       state->base = argument;
@@ -509,6 +513,16 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
       break;
     case VITAMIPS_GE_CMD_OFFSET_Y:
       state->raster.offset_y = (uint16_t)argument;
+      break;
+    case VITAMIPS_GE_CMD_BONE_MATRIX_NUMBER:
+      state->bone_cursor = (uint8_t)(argument & 0x7fu);
+      break;
+    case VITAMIPS_GE_CMD_BONE_MATRIX_DATA:
+      if (state->bone_cursor < 96u)
+        state->bone_matrix[state->bone_cursor++] = decode_float24(argument);
+      break;
+    case VITAMIPS_GE_CMD_REVERSE_NORMAL:
+      state->reverse_normal = (uint8_t)(argument & 1u);
       break;
     case VITAMIPS_GE_CMD_SHADE_MODE:
       state->raster.shade_smooth = (uint8_t)(argument & 1u);
