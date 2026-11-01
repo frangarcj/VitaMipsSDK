@@ -48,6 +48,7 @@ int main(void)
   contexts[1].fail = 1;
   assert(vitamips_module_registry_init(&registry, modules, 3) == 0);
   assert(vitamips_module_registry_start(&registry) == -2);
+  assert(registry.failed && registry.failed_result == -2);
   assert(count == 3);
   assert(events[0] == 1 && events[1] == 2 && events[2] == -1);
   assert(registry.started == 0);

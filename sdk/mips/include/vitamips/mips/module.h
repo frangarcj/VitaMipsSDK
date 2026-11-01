@@ -25,6 +25,9 @@ typedef struct VitaMipsModuleRegistry {
   const VitaMipsModuleDescriptor *ordered[VITAMIPS_MAX_LINKED_MODULES];
   uint32_t count;
   uint32_t started;
+  /* The module whose start failed and its result; start unwinds the rest. */
+  const VitaMipsModuleDescriptor *failed;
+  int failed_result;
 } VitaMipsModuleRegistry;
 
 #define VITAMIPS_DEFINE_MODULE(symbol, module_name, module_priority,          \
