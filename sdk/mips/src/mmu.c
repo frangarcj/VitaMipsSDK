@@ -1,4 +1,5 @@
 #include <vitamips/mips/mmu.h>
+#include <vitamips/mips/runtime.h>
 
 typedef struct VitaMipsMemoryProbeGuard {
   volatile uint32_t active;
@@ -187,6 +188,56 @@ static int guard_store(volatile uint32_t *address, uint32_t value)
       (uint32_t)(uintptr_t)&vitamips_guarded_store_fault;
   __asm__ volatile ("sync" ::: "memory");
   return vitamips_guarded_store_u32(address, value);
+}
+
+static void probe_ku_alias(volatile uint32_t *alias, volatile uint32_t *k1,
+                           uint32_t seed, VitaMipsKuAliasAccess *access)
+{
+  VitaMipsUserRamProbe fault;
+  uint32_t original = *k1;
+  g_probe_guard.rollback = 0u;
+  g_probe_guard.active = 1u;
+  if (guard_load(alias, &access->read_value) == 0) {
+    access->read_ok = 1u;
+    if (guard_store(alias, seed) == 0) {
+      __asm__ volatile ("sync" ::: "memory");
+      access->write_ok = 1u;
+      access->write_seen = *k1;
+      /* KU0 is cached: push the line out before reading and restoring. */
+      if (access->write_seen != seed) {
+        vitamips_cache_writeback_invalidate_range((const void *)alias, 4u);
+        access->write_seen = *k1;
+      }
+      *k1 = original;
+    }
+  }
+  if (!access->write_ok) {
+    take_probe_fault(&fault);
+    access->fault_cause = fault.fault_cause;
+    access->fault_epc = fault.fault_epc;
+  }
+  g_probe_guard.active = 0u;
+}
+
+int vitamips_memory_probe_ku_ram(uint32_t physical_address,
+                                 VitaMipsKuAliasAccess *ku0,
+                                 VitaMipsKuAliasAccess *ku1)
+{
+  uint32_t physical = physical_address & 0x1fffffffu;
+  volatile uint32_t *k1 = (volatile uint32_t *)(uintptr_t)
+      (physical | 0xa0000000u);
+  unsigned int i;
+  if (!ku0 || !ku1 || (physical & 3u) != 0u)
+    return -1;
+  for (i = 0; i < sizeof(*ku0) / sizeof(uint32_t); i++) {
+    ((uint32_t *)ku0)[i] = 0u;
+    ((uint32_t *)ku1)[i] = 0u;
+  }
+  probe_ku_alias((volatile uint32_t *)(uintptr_t)physical, k1,
+                 0x4b553021u ^ physical, ku0);
+  probe_ku_alias((volatile uint32_t *)(uintptr_t)(physical | 0x40000000u), k1,
+                 0x4b553121u ^ physical, ku1);
+  return 0;
 }
 
 int vitamips_memory_probe_user_ram(uint32_t physical_address, int exec_test,

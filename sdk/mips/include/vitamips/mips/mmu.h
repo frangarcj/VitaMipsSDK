@@ -77,6 +77,24 @@ typedef struct VitaMipsUserRamProbe {
 int vitamips_memory_probe_user_ram(uint32_t physical_address, int exec_test,
                                    VitaMipsUserRamProbe *probe);
 
+typedef struct VitaMipsKuAliasAccess {
+  uint32_t read_ok;
+  uint32_t read_value;
+  uint32_t write_ok;
+  uint32_t write_seen;
+  uint32_t fault_cause;
+  uint32_t fault_epc;
+} VitaMipsKuAliasAccess;
+
+/*
+ * Do KU0 and KU1 reach RAM beyond the protection registers, with no opening
+ * first? Reads and writes each alias under guard and checks them against the
+ * uncached kernel alias, which also restores the word.
+ */
+int vitamips_memory_probe_ku_ram(uint32_t physical_address,
+                                 VitaMipsKuAliasAccess *ku0,
+                                 VitaMipsKuAliasAccess *ku1);
+
 #ifdef __cplusplus
 }
 #endif
