@@ -159,6 +159,78 @@ int vitamips_ge_primitive_flatten(
   return 0;
 }
 
+static uint8_t lerp_channel(uint32_t a, uint32_t b, uint32_t shift, float t)
+{
+  float from = (float)((a >> shift) & 0xffu);
+  float to = (float)((b >> shift) & 0xffu);
+  return (uint8_t)(from + (to - from) * t + 0.5f);
+}
+
+static int32_t to_subpixel(float value)
+{
+  return (int32_t)(value * 16.0f + (value < 0.0f ? -0.5f : 0.5f));
+}
+
+static int32_t floor_pixel(int32_t subpixel)
+{
+  return subpixel >= 0 ? subpixel / 16 : -((15 - subpixel) / 16);
+}
+
+uint32_t vitamips_ge_antialias_line(const VitaMipsGeVertex *start,
+                                    const VitaMipsGeVertex *end,
+                                    VitaMipsGeVertex *output,
+                                    uint32_t output_capacity)
+{
+  int32_t x0 = to_subpixel(start->x);
+  int32_t y0 = to_subpixel(start->y);
+  int32_t x1 = to_subpixel(end->x);
+  int32_t y1 = to_subpixel(end->y);
+  /* A diagonal counts as y-major. */
+  int x_major = (x1 > x0 ? x1 - x0 : x0 - x1) > (y1 > y0 ? y1 - y0 : y0 - y1);
+  int32_t major0 = x_major ? x0 : y0;
+  int32_t major1 = x_major ? x1 : y1;
+  int32_t minor0 = x_major ? y0 : x0;
+  int32_t minor1 = x_major ? y1 : x1;
+  int32_t den = major1 - major0;
+  int32_t pixel = floor_pixel(major0);
+  int32_t stop = floor_pixel(major1);
+  int32_t step = den > 0 ? 1 : -1;
+  uint32_t count = 0u;
+  if (den == 0)
+    return 0u;
+  for (; pixel != stop && count < output_capacity; pixel += step) {
+    int32_t center = pixel * 16 + 8;
+    /* The line's minor position under this pixel centre, in 1/256 pixels. */
+    int64_t along = (int64_t)(center - major0) * (minor1 - minor0) * 16;
+    int32_t line = (int32_t)(along / den) + minor0 * 16;
+    int32_t minor_pixel = floor_pixel(line / 16);
+    int32_t offset = line - (minor_pixel * 16 + 8) * 16;
+    int32_t coverage = 128 - (offset < 0 ? -offset : offset);
+    float t = (float)(center - major0) / (float)den;
+    VitaMipsGeVertex *v = &output[count++];
+    if (t < 0.0f)
+      t = 0.0f;
+    else if (t > 1.0f)
+      t = 1.0f;
+    *v = *start;
+    v->x = (float)(x_major ? pixel : minor_pixel);
+    v->y = (float)(x_major ? minor_pixel : pixel);
+    v->z = start->z + (end->z - start->z) * t;
+    v->u = start->u + (end->u - start->u) * t;
+    v->v = start->v + (end->v - start->v) * t;
+    v->fog = start->fog + (end->fog - start->fog) * t;
+    /* Coverage replaces the vertex alpha, from 0 to 128. */
+    v->color = (uint32_t)lerp_channel(start->color, end->color, 0u, t) |
+        ((uint32_t)lerp_channel(start->color, end->color, 8u, t) << 8) |
+        ((uint32_t)lerp_channel(start->color, end->color, 16u, t) << 16) |
+        ((uint32_t)(coverage < 0 ? 0 : coverage) << 24);
+    v->specular = (uint32_t)lerp_channel(start->specular, end->specular, 0u, t) |
+        ((uint32_t)lerp_channel(start->specular, end->specular, 8u, t) << 8) |
+        ((uint32_t)lerp_channel(start->specular, end->specular, 16u, t) << 16);
+  }
+  return count;
+}
+
 int vitamips_ge_primitive_lower(
     uint32_t primitive_type, int transformed_2d,
     const VitaMipsGeVertex *input, uint32_t input_count,

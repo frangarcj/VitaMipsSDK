@@ -93,8 +93,11 @@ static void ge_apply_stencil(VitaMipsVitaGxm *gxm,
     depth_pass = ge_stencil_op(raster->stencil_zpass);
     reference = raster->stencil_ref;
     compare_mask = raster->stencil_mask;
-    write_mask = 0xffu;
+    write_mask = (uint8_t)~raster->mask_alpha;
   }
+  /* 5650 has no alpha bits: the test still runs, against a stencil of zero. */
+  if (raster->frame_format == 0u)
+    write_mask = 0u;
   sceGxmSetFrontStencilRef(gxm->context, reference);
   sceGxmSetBackStencilRef(gxm->context, reference);
   sceGxmSetFrontStencilFunc(gxm->context, function,
@@ -216,10 +219,13 @@ static void ge_expand_affine(float output[16], const float input[12])
    960x544 extended; a future trick-scaling mode keeps PSP values over a
    larger target). */
 int ge_set_inv_half(VitaMipsVitaGxm *gxm,
-                    const SceGxmProgramParameter *parameter)
+                    const SceGxmProgramParameter *parameter,
+                    const SceGxmProgramParameter *fog_parameter,
+                    uint32_t fog_color)
 {
   void *vertex_uniforms;
   float inv_half[2];
+  float fog[3];
   int result;
   if (!parameter)
     return 0;
@@ -227,6 +233,13 @@ int ge_set_inv_half(VitaMipsVitaGxm *gxm,
   inv_half[1] = 2.0f / (float)gxm->ge_scene_height;
   if ((result = sceGxmReserveVertexDefaultUniformBuffer(
            gxm->context, &vertex_uniforms)) < 0)
+    return result;
+  fog[0] = (float)(fog_color & 0xffu) / 255.0f;
+  fog[1] = (float)((fog_color >> 8) & 0xffu) / 255.0f;
+  fog[2] = (float)((fog_color >> 16) & 0xffu) / 255.0f;
+  if (fog_parameter &&
+      (result = sceGxmSetUniformDataF(vertex_uniforms, fog_parameter, 0, 3,
+                                      fog)) < 0)
     return result;
   return sceGxmSetUniformDataF(vertex_uniforms, parameter, 0, 2, inv_half);
 }
@@ -237,6 +250,7 @@ int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
   float ambient_light[4];
   float fog[3];
   float fog_color[3];
+  float depth_clamp;
   float light_attenuation[4][4];
   float light_ambient[4][3];
   float light_cutoff[4];
@@ -337,6 +351,12 @@ int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
       (float)((state->raster.fog_color >> 16) & 0xffu) / 255.0f;
   result = sceGxmReserveVertexDefaultUniformBuffer(gxm->context, &uniforms);
   if (result < 0)
+    return result;
+  depth_clamp = state->raster.depth_clamp_enabled ? 1.0f : 0.0f;
+  if ((result = sceGxmSetUniformDataF(
+           uniforms, state->raster.texture_enabled ?
+               gxm->ge_texture_depth_clamp_parameter :
+               gxm->ge_depth_clamp_parameter, 0, 1, &depth_clamp)) < 0)
     return result;
   if ((result = sceGxmSetUniformDataF(
            uniforms, model_parameter, 0, 16, model)) < 0 ||
@@ -495,6 +515,24 @@ int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
            uniforms, gxm->ge_texture_uv_projection_parameter, 0, 1,
            &texture_uv_projection)) < 0)
     return result;
+  {
+    uint32_t pick;
+    for (pick = 0u; pick < 2u; pick++) {
+      const VitaMipsGeLightState *env_light = &state->lighting.light[
+          (pick == 0u ? state->texture.shade_u_light :
+                        state->texture.shade_v_light) & 3u];
+      float env[4];
+      env[0] = env_light->position[0];
+      env[1] = env_light->position[1];
+      env[2] = env_light->position[2];
+      env[3] = env_light->type != 0u ? 1.0f : 0.0f;
+      if ((result = sceGxmSetUniformDataF(
+               uniforms, pick == 0u ? gxm->ge_texture_env_u_parameter :
+                                      gxm->ge_texture_env_v_parameter,
+               0, 4, env)) < 0)
+        return result;
+    }
+  }
   return 0;
 }
 

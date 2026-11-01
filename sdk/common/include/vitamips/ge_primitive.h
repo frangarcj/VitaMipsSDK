@@ -31,6 +31,13 @@ enum VitaMipsGePrimitiveType {
    rewriting lines and triangles as independent primitives that keep their
    winding. Other types have no per-primitive colour and are left alone: returns
    0 and sets output_count to 0. */
+/* One antialiased line as the points the GE fills, each with its coverage as
+   alpha. Returns how many were written; the end pixel is not drawn. */
+uint32_t vitamips_ge_antialias_line(const VitaMipsGeVertex *start,
+                                    const VitaMipsGeVertex *end,
+                                    VitaMipsGeVertex *output,
+                                    uint32_t output_capacity);
+
 int vitamips_ge_primitive_flatten(
     uint32_t primitive_type, const VitaMipsGeVertex *input,
     uint32_t input_count, VitaMipsGeVertex *output, uint32_t output_capacity,

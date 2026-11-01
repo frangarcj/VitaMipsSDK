@@ -21,6 +21,11 @@ int vitamips_ge_unswizzle_texture(const void *source, uint32_t source_stride,
 int vitamips_ge_linear_mip_layout(const VitaMipsGeTextureState *state,
                                   uint32_t offsets[8], uint32_t strides[8],
                                   uint32_t *total_size);
+/* Decode any PSP format, swizzled or not, to RGBA8888. */
+int vitamips_ge_decode_level_rgba(const VitaMipsGeTextureState *state,
+                                  uint32_t level, const void *source,
+                                  const void *clut, void *destination,
+                                  uint32_t destination_stride);
 uint64_t vitamips_ge_texture_content_hash(const void *data, uint32_t size);
 uint64_t vitamips_ge_texture_content_hash_seed(uint64_t seed,
                                                const void *data,

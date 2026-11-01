@@ -55,6 +55,8 @@ static int capture_wait_idle(void *context)
 static int capture_draw(void *context, const VitaMipsGeState *state,
                         const VitaMipsGePrimitive *primitive)
 {
+  if (primitive->type >= VITAMIPS_GE_DRAW_BEZIER)
+    return 0;
   DrawCapture *capture = context;
   if (state->vertex_type != primitive->vertex_type || capture->calls >= 8u)
     return -1;
@@ -700,10 +702,10 @@ int main(void)
   vitamips_ge_state_init(&state);
   CHECK(vitamips_ge_decode(&state, flow, 1u, 0, 0) ==
         VITAMIPS_GE_DECODE_BAD_FLOW_TARGET);
-  /* BJUMP needs bounding-box state that does not exist yet. */
+  /* BJUMP branches while the bounding-box flag is clear; here to nowhere. */
   vitamips_ge_state_init(&state);
   CHECK(vitamips_ge_decode(&state, bjump, 1u, 0, 0) ==
-        VITAMIPS_GE_DECODE_UNSUPPORTED_FLOW);
+        VITAMIPS_GE_DECODE_BAD_FLOW_TARGET);
 
   /* CALL/RET inside the submitted range, with a SUSPEND signal pair in the
      called span. */
@@ -753,7 +755,7 @@ int main(void)
   CHECK(vitamips_ge_decode(
             &state, signal_pause,
             (uint32_t)(sizeof(signal_pause) / sizeof(signal_pause[0])),
-            0, 0) == VITAMIPS_GE_DECODE_UNSUPPORTED_FLOW);
+            0, 0) == VITAMIPS_GE_DECODE_STALLED);
   /* A stall between SIGNAL and its END leaves the SIGNAL unexecuted. */
   vitamips_ge_state_init(&state);
   state.list_address = 0x08040000u;
@@ -1118,20 +1120,21 @@ int main(void)
     static const uint32_t unsupported_list[] = {
       0x00000000u, /* NOP: not recorded */
       0xcc000000u, /* TEXSYNC: not recorded */
-      0xf0000000u, /* reserved: recorded, no taint */
-      0x20000001u, /* dither enable: recorded, no taint */
-      0x27000001u, /* color test enable: live taint */
-      0x05000010u, /* BEZIER: skipped draw */
+      0x03000000u, /* no such command: recorded */
       0x0c000000u  /* END */
     };
-    static const uint32_t untaint_list[] = {
-      0x27000000u, /* color test disable clears its taint */
-      0x0c000000u
-    };
-    static const uint32_t origin_list[] = {
-      0xe8ffffffu, /* MASK RGB nonzero: live taint */
-      0xe8000000u, /* MASK RGB zero clears it */
-      0x14000000u, /* ORIGIN: sticky taint */
+    static const uint32_t raster_list[] = {
+      0x27000001u, /* colour test enable */
+      0xd8000003u, /* NOTEQUAL */
+      0xd9123456u, /* reference */
+      0xda00ff00u, /* mask */
+      0x28000001u, /* logic enable */
+      0xe6000006u, /* XOR */
+      0xe8ff0000u, /* pixel mask */
+      0xca112233u, /* texture env colour */
+      0x20000001u, /* dither enable */
+      0xe2004321u, /* dither row 0 */
+      0xc9010100u, /* texture function: doubling, RGBA, modulate */
       0x0c000000u
     };
     memset(&capture, 0, sizeof(capture));
@@ -1139,29 +1142,144 @@ int main(void)
     CHECK(vitamips_ge_decode(&state, unsupported_list,
                              sizeof(unsupported_list) / 4u, capture_draw,
                              &capture) == VITAMIPS_GE_DECODE_OK);
-    CHECK(state.unsupported_words == 4u);
-    CHECK(state.unsupported_draws == 1u);
-    CHECK(state.unsupported_flags == VITAMIPS_GE_UNSUPPORTED_COLOR_TEST);
-    CHECK((state.unsupported_mask[0xf0u >> 5] &
-           (1u << (0xf0u & 31u))) != 0u);
-    CHECK((state.unsupported_mask[0x27u >> 5] &
-           (1u << (0x27u & 31u))) != 0u);
+    CHECK(state.unsupported_words == 1u);
+    CHECK((state.unsupported_mask[0x03u >> 5] &
+           (1u << (0x03u & 31u))) != 0u);
     CHECK((state.unsupported_mask[0] & 1u) == 0u);
     CHECK((state.unsupported_mask[0xccu >> 5] &
            (1u << (0xccu & 31u))) == 0u);
     vitamips_ge_state_begin_list(&state);
-    CHECK(state.unsupported_flags == VITAMIPS_GE_UNSUPPORTED_COLOR_TEST);
-    CHECK(state.unsupported_words == 4u);
-    CHECK(vitamips_ge_decode(&state, untaint_list,
-                             sizeof(untaint_list) / 4u, capture_draw,
-                             &capture) == VITAMIPS_GE_DECODE_OK);
-    CHECK(state.unsupported_flags == 0u);
-    CHECK(state.unsupported_words == 5u);
-    CHECK(vitamips_ge_decode(&state, origin_list,
-                             sizeof(origin_list) / 4u, capture_draw,
-                             &capture) == VITAMIPS_GE_DECODE_OK);
-    CHECK(state.unsupported_flags == VITAMIPS_GE_UNSUPPORTED_ORIGIN);
-    CHECK(state.unsupported_words == 8u);
+    CHECK(state.unsupported_words == 1u);
+    CHECK(vitamips_ge_decode(&state, raster_list, sizeof(raster_list) / 4u,
+                             capture_draw, &capture) ==
+          VITAMIPS_GE_DECODE_OK);
+    CHECK(state.unsupported_words == 1u);
+    CHECK(state.raster.color_test_enabled && state.raster.color_func == 3u &&
+          state.raster.color_ref == 0x123456u &&
+          state.raster.color_mask == 0x00ff00u);
+    CHECK(state.raster.logic_enabled && state.raster.logic_op == 6u);
+    CHECK(state.raster.mask_rgb == 0xff0000u);
+    CHECK(state.raster.texture_env == 0x112233u);
+    CHECK(state.raster.dither_enabled &&
+          state.raster.dither_rows[0] == 0x4321u);
+    CHECK(state.texture.color_doubling && state.texture.component);
+  }
+
+  /* Each decoder hand-off: curves, transfers, CLOAD, immediates, bbox. */
+  {
+    static const uint32_t work_list[] = {
+      0x36000204u, /* patch division u=4 v=2 */
+      0x05000404u, /* BEZIER 4x4 */
+      0x06140507u, /* SPLINE 7x5 with edge types u=0 v=... */
+      0xb2001000u, 0xb3080200u, 0xb4002000u, 0xb5090400u,
+      0xeb000401u, 0xec000802u, 0xee001c0fu,
+      0xea000001u, /* TRANSFER 32-bit */
+      0xc4000008u, /* CLOAD 8 blocks */
+      0x07000008u, /* BBOX: the backend says outside */
+      0x09000000u, /* BJUMP taken to word 0 of nothing is checked below */
+      0x0c000000u
+    };
+    static const uint32_t imm_list[] = {
+      0x12800000u, /* through mode, for the immediate origin */
+      0xf0008100u, 0xf1008200u, 0xf2001234u, 0xf6112233u, 0xf7000344u,
+      0xf0008200u, 0xf7000744u, /* keep primitive, second vertex */
+      0xf0008300u, 0xf7000744u,
+      0xf0008400u, 0xf7000644u, /* primitive changes: first three flush */
+      0x0c000000u
+    };
+    VitaMipsGeState work_state;
+    memset(&capture, 0, sizeof(capture));
+    vitamips_ge_state_init(&work_state);
+    CHECK(work_state.patch.division_u == 1u);
+    /* Without a resolver the taken BJUMP has nowhere to go: that proves it was
+       taken, since a visible box would have fallen through to END. */
+    CHECK(vitamips_ge_decode(&work_state, work_list,
+                             sizeof(work_list) / 4u, reject_draw, 0) ==
+          VITAMIPS_GE_DECODE_BAD_FLOW_TARGET);
+    CHECK(work_state.patch.division_u == 4u &&
+          work_state.patch.division_v == 2u);
+    CHECK(work_state.transfer.src == 0x001000u &&
+          work_state.transfer.dst_width == 0x090400u &&
+          work_state.transfer.size == 0x001c0fu);
+    CHECK(work_state.texture.clut_blocks == 8u);
+    CHECK(work_state.bbox_result == 0u);
+    CHECK(work_state.unsupported_words == 0u);
+    vitamips_ge_state_init(&work_state);
+    CHECK(vitamips_ge_decode(&work_state, imm_list, sizeof(imm_list) / 4u,
+                             capture_draw, &capture) ==
+          VITAMIPS_GE_DECODE_OK);
+    CHECK(work_state.immediate.count == 0u);
+    /* The primitive change flushed three, then END flushed the fourth. */
+    CHECK(work_state.immediate_vertices[0].x == 64.0f);
+    CHECK(work_state.immediate_vertices[0].y == 32.0f);
+    CHECK(work_state.immediate_vertices[0].color == 0x44112233u);
+  }
+
+  /* A saved context rebuilds both decoded registers and matrices. */
+  {
+    static uint32_t saved[VITAMIPS_GE_CONTEXT_WORDS];
+    VitaMipsGeState context_state;
+    float matrix[16];
+    static const uint32_t context_list[] = {
+      0x1d000001u, /* cull on */
+      0xde000004u, /* depth func */
+      0x2a000000u, 0x2b3f8000u, /* bone 0, first element 1.0 */
+      0x0f000000u, /* FINISH must not come back */
+      0x0c000000u
+    };
+    _Static_assert(256u + VITAMIPS_GE_CONTEXT_MATRIX_WORDS <=
+                       VITAMIPS_GE_CONTEXT_WORDS, "context fits PspGeContext");
+    vitamips_ge_state_init(&context_state);
+    CHECK(vitamips_ge_decode(&context_state, context_list,
+                             sizeof(context_list) / 4u, 0, 0) ==
+          VITAMIPS_GE_DECODE_OK);
+    context_state.view_matrix[3] = 7.0f;
+    vitamips_ge_state_save(&context_state, saved);
+    vitamips_ge_state_init(&context_state);
+    CHECK(!context_state.raster.cull_enabled);
+    vitamips_ge_state_restore(&context_state, saved);
+    CHECK(context_state.raster.cull_enabled &&
+          context_state.raster.depth_func == 4u);
+    CHECK(context_state.view_matrix[3] == 7.0f);
+    CHECK(vitamips_ge_state_matrix(&context_state, 9u, matrix) == 12u &&
+          matrix[3] == 7.0f);
+    CHECK(vitamips_ge_state_matrix(&context_state, 10u, matrix) == 16u);
+    CHECK(vitamips_ge_state_matrix(&context_state, 12u, matrix) == 0u);
+    CHECK(vitamips_ge_state_matrix(&context_state, 0u, matrix) == 12u &&
+          matrix[0] == 1.0f);
+  }
+
+  /* The driver's software stack: SIGNAL CALL/RET, nested past the two hardware
+     levels, restoring OFFSET and landing back after the pair. */
+  {
+    static uint32_t flow[64];
+    VitaMipsGeState flow_state;
+    VitaMipsGeExec exec;
+    uint32_t base = 0x08100000u;
+    memset(flow, 0, sizeof(flow));
+    /* 0: SIGNAL CALL -> word 8; 2: END */
+    flow[0] = 0x0e000000u | (0x11u << 16) | (base >> 16);
+    flow[1] = 0x0c000000u | ((base + 8u * 4u) & 0xffffu);
+    flow[2] = 0x0f000077u;
+    flow[3] = 0x0c000000u;
+    /* 8: OFFSET change; SIGNAL RET */
+    flow[8] = 0x13000500u;
+    flow[9] = 0x0e000000u | (0x12u << 16);
+    flow[10] = 0x0c000000u;
+    vitamips_ge_state_init(&flow_state);
+    vitamips_ge_state_begin_list(&flow_state);
+    flow_state.list_address = base;
+    memset(&exec, 0, sizeof(exec));
+    CHECK(vitamips_ge_decode_exec(&flow_state, flow, 64u, 0, 0, &exec) ==
+          VITAMIPS_GE_DECODE_OK);
+    CHECK(flow_state.saw_finish && flow_state.finish_id == 0x77u);
+    CHECK(flow_state.offset == 0u && flow_state.soft_depth == 0u);
+    flow[0] = 0x0e000000u | (0x12u << 16);
+    flow[1] = 0x0c000000u;
+    vitamips_ge_state_begin_list(&flow_state);
+    flow_state.list_address = base;
+    CHECK(vitamips_ge_decode_exec(&flow_state, flow, 64u, 0, 0, &exec) ==
+          VITAMIPS_GE_DECODE_SOFT_STACK);
   }
 
   puts("ok: PSP GE alpha/stencil state, stall and draw events");

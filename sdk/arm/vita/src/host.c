@@ -330,6 +330,9 @@ int vitamips_host_start(VitaMipsHost *host)
     return result;
   }
   host->gxm_created = 1;
+  vitamips_vita_gxm_set_uncached_delta(
+      host->gxm, (intptr_t)((uint8_t *)host->platform.cdram.uncached_cdram -
+                            (uint8_t *)host->platform.cdram.cached_cdram));
 #ifdef VITAMIPS_GE_ZERO_COPY
   result = vitamips_vita_gxm_map_shared_cdram(
       host->gxm, host->platform.cdram.cached_cdram,

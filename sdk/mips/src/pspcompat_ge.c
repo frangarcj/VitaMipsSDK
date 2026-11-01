@@ -11,7 +11,7 @@
 #include <vitamips/mips/time.h>
 #include <vitamips/rpc_contract.h>
 
-#define VITAMIPS_GE_MAX_QUEUES 8
+#define VITAMIPS_GE_MAX_QUEUES 64
 #define VITAMIPS_GE_MAX_CALLBACKS 8
 /* Numerically SCE_ERROR_INVALID_MODE, which Sony's sceGeBreak returns. */
 #define VITAMIPS_GE_ERROR_ARGUMENT      ((int)0x80000107u)
@@ -32,6 +32,8 @@ typedef struct VitaMipsMipsGeQueue {
   /* sceGeBreak(0) pauses the active list; head-enqueued lists start paused
      until sceGeContinue, exactly like Sony's driver. */
   int paused;
+  /* PspGeListArgs: the state around this list comes back when it completes. */
+  PspGeContext *context;
   /* Fully decoded, but the GPU has not retired its last scene yet: the list
      reads as DRAWING and its finish callback waits, like Sony's interrupt. */
   int retire_pending;
@@ -98,6 +100,7 @@ static void ge_diag(const char *what, const VitaMipsMipsGeQueue *queue,
 }
 
 static int span_drain(void);
+static int ge_query(uint32_t query, const void *buffer, uint64_t *response);
 
 static void ge_drain_hook(void)
 {
@@ -223,6 +226,10 @@ static void retire_lists(int all)
       return;
     oldest->retire_pending = 0;
     oldest->state = PSP_GE_LIST_DONE;
+    if (oldest->context) {
+      ge_query(VITAMIPS_GE_QUERY_RESTORE_CONTEXT, oldest->context, 0);
+      oldest->context = 0;
+    }
     if (oldest->has_finish)
       signal_finish(oldest, oldest->finish_id);
   }
@@ -402,6 +409,17 @@ static int span_drain(void)
       deliver_signals(queue, events);
     if (result != VITAMIPS_GE_DECODE_SUSPENDED)
       break;
+    /* PAUSE waits for sceGeContinue, which resumes where the decoder stopped. */
+    if (events && events->signal_count != 0u &&
+        vitamips_ge_signal_behavior(
+            events->signals[events->signal_count - 1u]) ==
+            VITAMIPS_GE_SIGNAL_PAUSE) {
+      queue->paused = 1;
+      queue->started = 1;
+      queue->sent_words = 0u;
+      queue->state = PSP_GE_LIST_QUEUED;
+      return 0;
+    }
     /* The SUSPEND handler ran; resume the same grant synchronously. Every
        iteration consumes at least the SIGNAL/END pair, so this
        terminates. */
@@ -595,7 +613,8 @@ static VitaMipsMipsGeQueue *free_queue(void)
   return 0;
 }
 
-static int enqueue(const void *list, void *stall, int callback_id, int head)
+static int enqueue(const void *list, void *stall, int callback_id,
+                   PspGeListArgs *arg, int head)
 {
   VitaMipsMipsGeQueue *active = 0;
   VitaMipsMipsGeQueue *queue;
@@ -641,6 +660,10 @@ static int enqueue(const void *list, void *stall, int callback_id, int head)
     queue->list = list;
     queue->stall = stall;
     queue->callback_id = callback_id;
+    if (arg && arg->size >= 8u && arg->context) {
+      queue->context = arg->context;
+      ge_query(VITAMIPS_GE_QUERY_SAVE_CONTEXT, queue->context, 0);
+    }
     queue->id = index + 1;
     queue->state = PSP_GE_LIST_QUEUED;
     if (head) {
@@ -693,15 +716,13 @@ void *sceGeEdramGetAddr(void) { return (void *)VITAMIPS_GE_EDRAM_PSP_ADDR; }
 int sceGeListEnQueue(const void *list, void *stall, int cbid,
                      PspGeListArgs *arg)
 {
-  (void)arg;
-  return enqueue(list, stall, cbid, 0);
+  return enqueue(list, stall, cbid, arg, 0);
 }
 
 int sceGeListEnQueueHead(const void *list, void *stall, int cbid,
                          PspGeListArgs *arg)
 {
-  (void)arg;
-  return enqueue(list, stall, cbid, 1);
+  return enqueue(list, stall, cbid, arg, 1);
 }
 
 int sceGeListUpdateStallAddr(int qid, void *stall)
@@ -881,4 +902,95 @@ int sceGeEdramSetAddrTranslation(int width)
     return VITAMIPS_GE_ERROR_ARGUMENT;
   g_edram_translation = width;
   return previous;
+}
+
+static int ge_query(uint32_t query, const void *buffer, uint64_t *response)
+{
+  uint64_t local;
+  int transport;
+  span_drain();
+  if (buffer) {
+    /* ARM reads or writes this through memory; leave nothing dirty or stale. */
+    uint32_t bytes = (query & 0xffu) == VITAMIPS_GE_QUERY_GET_MATRIX ? 64u :
+        (query & 0xffu) == VITAMIPS_GE_QUERY_GET_STACK ? 32u :
+        VITAMIPS_GE_CONTEXT_WORDS * 4u;
+    vitamips_cache_writeback_invalidate_range(buffer, bytes);
+  }
+  clear_request();
+  g_request->args[0] = vitamips_ge_submit_metadata(
+      ++g_sequence, buffer ? physical_address(buffer) -
+                                 VITAMIPS_CDRAM_PSP_BASE : 0u);
+  g_request->args[2] = VITAMIPS_GE_SUBMIT_QUERY;
+  g_request->args[3] = query;
+  transport = vitamips_kermit_request(VITAMIPS_GE_MODE, VITAMIPS_GE_SUBMIT,
+                                      VITAMIPS_GE_CHANNEL, g_request, &local);
+  if (transport != VITAMIPS_MIPS_OK || (int32_t)local != VITAMIPS_GE_DECODE_OK)
+    return VITAMIPS_GE_ERROR_ARGUMENT;
+  if (response)
+    *response = local;
+  return 0;
+}
+
+unsigned int sceGeGetCmd(int command)
+{
+  uint64_t response = 0u;
+  if (command < 0 || command > 255 ||
+      ge_query(VITAMIPS_GE_QUERY_GET_COMMAND | ((uint32_t)command << 8), 0,
+               &response) < 0)
+    return 0u;
+  return (unsigned int)(response >> 32);
+}
+
+int sceGeGetMtx(int type, void *matrix)
+{
+  uint32_t scratch[16] __attribute__((aligned(64)));
+  uint32_t count = type == 10 ? 16u : 12u;
+  int result;
+  if (type < 0 || type > 11 || !matrix)
+    return VITAMIPS_GE_ERROR_ARGUMENT;
+  result = ge_query(VITAMIPS_GE_QUERY_GET_MATRIX | ((uint32_t)type << 8), scratch,
+                    0);
+  if (result < 0)
+    return result;
+  memcpy(matrix, scratch, count * sizeof(*scratch));
+  return 0;
+}
+
+int sceGeSaveContext(PspGeContext *context)
+{
+  int result;
+  if (!context)
+    return VITAMIPS_GE_ERROR_ARGUMENT;
+  if (active_queue())
+    return VITAMIPS_GE_ERROR_BUSY;
+  if ((result = gpu_wait_idle()) < 0)
+    return result;
+  return ge_query(VITAMIPS_GE_QUERY_SAVE_CONTEXT, context, 0);
+}
+
+int sceGeRestoreContext(const PspGeContext *context)
+{
+  int result;
+  if (!context)
+    return VITAMIPS_GE_ERROR_ARGUMENT;
+  if (active_queue())
+    return VITAMIPS_GE_ERROR_BUSY;
+  if ((result = gpu_wait_idle()) < 0)
+    return result;
+  return ge_query(VITAMIPS_GE_QUERY_RESTORE_CONTEXT, context, 0);
+}
+
+int sceGeGetStack(int stack_id, PspGeStack *stack)
+{
+  uint32_t scratch[8] __attribute__((aligned(64)));
+  uint64_t response = 0u;
+  int result;
+  result = ge_query(VITAMIPS_GE_QUERY_GET_STACK |
+                        ((uint32_t)(stack_id < 0 ? 0 : stack_id) << 8),
+                    stack ? scratch : 0, &response);
+  if (result < 0)
+    return result;
+  if (stack && stack_id >= 0)
+    memcpy(stack, scratch, sizeof(*stack));
+  return (int)(response >> 32);
 }

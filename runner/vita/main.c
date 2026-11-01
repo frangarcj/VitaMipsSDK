@@ -489,11 +489,8 @@ int main(void)
                0xE0-0xFF first. */
             if (ge.state.unsupported_words != 0u)
               sceClibPrintf("[VitaMips] hb ge-unsupported: words=%u "
-                            "draws=%u flags=%02x mask=%08x%08x%08x%08x"
-                            "%08x%08x%08x%08x\n",
+                            "mask=%08x%08x%08x%08x%08x%08x%08x%08x\n",
                             (unsigned)ge.state.unsupported_words,
-                            (unsigned)ge.state.unsupported_draws,
-                            (unsigned)ge.state.unsupported_flags,
                             (unsigned)ge.state.unsupported_mask[7],
                             (unsigned)ge.state.unsupported_mask[6],
                             (unsigned)ge.state.unsupported_mask[5],

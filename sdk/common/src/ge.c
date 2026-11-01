@@ -113,59 +113,75 @@ static void light_color(VitaMipsGeState *state, uint32_t index,
   *color = argument;
 }
 
-/* A word reached the decoder's default arm: a command this pipeline does
-   not implement. Record it (mask + count) instead of pretending it never
-   arrived, and raise/clear the live taints for the subset whose current
-   argument makes correct output impossible — the backend rejects draws
-   while any taint is set. Enables mirror persistent PSP state: turning
-   the feature back off clears the taint. BEZIER/SPLINE/TRANSFER_START
-   are whole skipped draws, counted separately so the telemetry
-   distinguishes "missing content" from "wrong state". */
-static void record_unsupported(VitaMipsGeState *state, uint32_t command,
-                               uint32_t argument)
+/* A word reached the decoder's default arm: a command with no effect on this
+   pipeline. Record it (mask + count) instead of pretending it never arrived. */
+static void record_unsupported(VitaMipsGeState *state, uint32_t command)
 {
   state->unsupported_mask[command >> 5] |= 1u << (command & 31u);
   state->unsupported_words++;
-  switch (command) {
-  case VITAMIPS_GE_CMD_BEZIER:
-  case VITAMIPS_GE_CMD_SPLINE:
-  case VITAMIPS_GE_CMD_TRANSFER_START:
-    state->unsupported_draws++;
-    break;
-  case VITAMIPS_GE_CMD_ORIGIN:
-    state->unsupported_flags |= VITAMIPS_GE_UNSUPPORTED_ORIGIN;
-    break;
-  case VITAMIPS_GE_CMD_COLOR_TEST_ENABLE:
-    if (argument & 1u)
-      state->unsupported_flags |= VITAMIPS_GE_UNSUPPORTED_COLOR_TEST;
-    else
-      state->unsupported_flags &=
-          (uint8_t)~VITAMIPS_GE_UNSUPPORTED_COLOR_TEST;
-    break;
-  case VITAMIPS_GE_CMD_LOGIC_OP_ENABLE:
-    if (argument & 1u)
-      state->unsupported_flags |= VITAMIPS_GE_UNSUPPORTED_LOGIC_OP;
-    else
-      state->unsupported_flags &=
-          (uint8_t)~VITAMIPS_GE_UNSUPPORTED_LOGIC_OP;
-    break;
-  case VITAMIPS_GE_CMD_MASK_RGB:
-    if (argument != 0u)
-      state->unsupported_flags |= VITAMIPS_GE_UNSUPPORTED_MASK_RGB;
-    else
-      state->unsupported_flags &=
-          (uint8_t)~VITAMIPS_GE_UNSUPPORTED_MASK_RGB;
-    break;
-  case VITAMIPS_GE_CMD_MASK_ALPHA:
-    if (argument != 0u)
-      state->unsupported_flags |= VITAMIPS_GE_UNSUPPORTED_MASK_ALPHA;
-    else
-      state->unsupported_flags &=
-          (uint8_t)~VITAMIPS_GE_UNSUPPORTED_MASK_ALPHA;
-    break;
-  default:
-    break;
+}
+
+static void init_special_primitive(VitaMipsGeState *state, uint32_t type,
+                                   uint32_t count,
+                                   VitaMipsGePrimitive *primitive)
+{
+  memset(primitive, 0, sizeof(*primitive));
+  primitive->type = type;
+  primitive->count = count;
+  primitive->vertex_address = state->vertex_address;
+  primitive->index_address = state->index_address;
+  primitive->vertex_type = state->vertex_type;
+}
+
+static void flush_immediate(VitaMipsGeState *state, VitaMipsGeDrawCallback draw,
+                            void *draw_context)
+{
+  VitaMipsGePrimitive primitive;
+  if (state->immediate.count == 0u)
+    return;
+  init_special_primitive(state, state->immediate.primitive,
+                         state->immediate.count, &primitive);
+  primitive.vertex_type = VITAMIPS_GE_VTYPE_TRANSFORM_2D |
+      VITAMIPS_GE_VTYPE_COLOR_8888 | VITAMIPS_GE_VTYPE_VERTEX_F32 |
+      VITAMIPS_GE_VTYPE_TEXTURE_MASK;
+  primitive.canonical = state->immediate_vertices;
+  if (draw && draw(draw_context, state, &primitive) < 0)
+    state->rejected_draws++;
+  state->immediate.count = 0u;
+}
+
+/* Registers set the coordinates; the write of alpha and primitive emits. In
+   through mode x and y carry 0x8000 as origin, otherwise the screen offset. */
+static void emit_immediate(VitaMipsGeState *state, uint32_t argument,
+                           VitaMipsGeDrawCallback draw, void *draw_context)
+{
+  VitaMipsGeImmediateState *imm = &state->immediate;
+  VitaMipsGeVertex *vertex;
+  uint32_t primitive = (argument >> 8) & 7u;
+  int through = (state->vertex_type & VITAMIPS_GE_VTYPE_TRANSFORM_2D) != 0u;
+  float q = decode_float24(imm->q);
+  if (primitive != 7u && primitive != imm->primitive) {
+    flush_immediate(state, draw, draw_context);
+    imm->primitive = primitive;
   }
+  if (imm->count == VITAMIPS_GE_MAX_IMMEDIATE)
+    flush_immediate(state, draw, draw_context);
+  vertex = &state->immediate_vertices[imm->count++];
+  memset(vertex, 0, sizeof(*vertex));
+  vertex->x = ((float)(imm->x & 0xffffu) -
+               (through ? 32768.0f : (float)state->raster.offset_x)) / 16.0f;
+  vertex->y = ((float)(imm->y & 0xffffu) -
+               (through ? 32768.0f : (float)state->raster.offset_y)) / 16.0f;
+  vertex->z = (float)(imm->z & 0xffffu);
+  vertex->u = decode_float24(imm->s);
+  vertex->v = decode_float24(imm->t);
+  if (q != 0.0f && q != 1.0f) {
+    vertex->u /= q;
+    vertex->v /= q;
+  }
+  vertex->color = (imm->color & 0x00ffffffu) | ((argument & 0xffu) << 24);
+  vertex->nz = 1.0f;
+  vertex->fog = 1.0f;
 }
 
 void vitamips_ge_state_init(VitaMipsGeState *state)
@@ -190,6 +206,7 @@ void vitamips_ge_state_init(VitaMipsGeState *state)
     state->raster.max_depth = 65535u;
     state->raster.depth_func = 1u;
     state->raster.depth_write_enabled = 1u;
+    state->raster.color_mask = 0x00ffffffu;
     state->texture.scale_u = 1.0f;
     state->texture.scale_v = 1.0f;
     state->lighting.material_ambient = 0x00ffffffu;
@@ -206,6 +223,8 @@ void vitamips_ge_state_init(VitaMipsGeState *state)
     state->lighting.light[2].attenuation[0] = 1.0f;
     state->lighting.light[3].attenuation[0] = 1.0f;
     state->morph_weight[0] = 1.0f;
+    state->patch.division_u = state->patch.division_v = 1u;
+    state->immediate.q = 0x3f8000u; /* float24 1.0 */
     for (bone = 0u; bone < 8u; bone++)
       affine_identity(&state->bone_matrix[bone * 12u]);
   }
@@ -216,12 +235,15 @@ void vitamips_ge_state_begin_list(VitaMipsGeState *state)
   if (!state)
     return;
   state->list_address = 0;
+  /* ORIGIN and OFFSET belong to the list that set them. */
+  state->offset = 0;
   state->words_consumed = 0;
   state->primitive_count = 0;
   state->finish_id = 0;
   state->saw_finish = 0;
   state->saw_end = 0;
   state->call_depth = 0;
+  state->soft_depth = 0;
   state->signal_count = 0;
   state->stall_pc = 0;
 }
@@ -247,6 +269,105 @@ void vitamips_ge_alpha_mask_weights(uint8_t mask, float weights[8])
 uint8_t vitamips_ge_alpha_mask_reference(uint8_t reference, uint8_t mask)
 {
   return reference & mask;
+}
+
+static uint32_t context_matrices(const VitaMipsGeState *state, float **out)
+{
+  out[0] = (float *)state->bone_matrix;
+  out[1] = (float *)state->model_matrix;
+  out[2] = (float *)state->view_matrix;
+  out[3] = (float *)state->projection_matrix;
+  out[4] = (float *)state->texture_matrix;
+  return 5u;
+}
+
+void vitamips_ge_state_save(const VitaMipsGeState *state, uint32_t *context)
+{
+  static const uint32_t sizes[5] = {96u, 12u, 12u, 16u, 12u};
+  float *matrices[5];
+  uint32_t *cursor = context + 256u;
+  uint32_t index;
+  memcpy(context, state->command, 256u * sizeof(*context));
+  context_matrices(state, matrices);
+  for (index = 0u; index < 5u; index++) {
+    memcpy(cursor, matrices[index], sizes[index] * sizeof(*cursor));
+    cursor += sizes[index];
+  }
+}
+
+/* Replays every register word through the decoder, so each decoded field follows
+   the same rules as a list. Commands that act instead of setting state are out. */
+void vitamips_ge_state_restore(VitaMipsGeState *state, const uint32_t *context)
+{
+  static const uint32_t sizes[5] = {96u, 12u, 12u, 16u, 12u};
+  static uint32_t words[257];
+  float *matrices[5];
+  const uint32_t *cursor = context + 256u;
+  uint32_t count = 0u;
+  uint32_t list_address = state->list_address;
+  uint32_t index;
+  for (index = 0u; index < 256u; index++) {
+    uint32_t word = context[index];
+    if (word >> 24 != index)
+      continue;
+    switch (index) {
+    case VITAMIPS_GE_CMD_PRIM:
+    case VITAMIPS_GE_CMD_BEZIER:
+    case VITAMIPS_GE_CMD_SPLINE:
+    case VITAMIPS_GE_CMD_BOUNDING_BOX:
+    case VITAMIPS_GE_CMD_JUMP:
+    case VITAMIPS_GE_CMD_BJUMP:
+    case VITAMIPS_GE_CMD_CALL:
+    case VITAMIPS_GE_CMD_RET:
+    case VITAMIPS_GE_CMD_END:
+    case VITAMIPS_GE_CMD_SIGNAL:
+    case VITAMIPS_GE_CMD_FINISH:
+    case VITAMIPS_GE_CMD_ORIGIN:
+    case VITAMIPS_GE_CMD_TRANSFER_START:
+    case VITAMIPS_GE_CMD_IMM_ALPHA_PRIM:
+    case VITAMIPS_GE_CMD_CLUT_LOAD:
+    case VITAMIPS_GE_CMD_TEXTURE_FLUSH:
+    case VITAMIPS_GE_CMD_BONE_MATRIX_DATA:
+    case VITAMIPS_GE_CMD_MODEL_MATRIX_DATA:
+    case VITAMIPS_GE_CMD_VIEW_MATRIX_DATA:
+    case VITAMIPS_GE_CMD_PROJECTION_MATRIX_DATA:
+    case VITAMIPS_GE_CMD_TEXTURE_MATRIX_DATA:
+      continue;
+    default:
+      words[count++] = word;
+      break;
+    }
+  }
+  words[count++] = (uint32_t)VITAMIPS_GE_CMD_END << 24;
+  vitamips_ge_decode(state, words, count, 0, 0);
+  state->list_address = list_address;
+  context_matrices(state, matrices);
+  for (index = 0u; index < 5u; index++) {
+    memcpy(matrices[index], cursor, sizes[index] * sizeof(*cursor));
+    cursor += sizes[index];
+  }
+}
+
+uint32_t vitamips_ge_state_matrix(const VitaMipsGeState *state, uint32_t selector,
+                                  float *output)
+{
+  const float *source;
+  uint32_t count = 12u;
+  if (selector < 8u)
+    source = &state->bone_matrix[selector * 12u];
+  else if (selector == 8u)
+    source = state->model_matrix;
+  else if (selector == 9u)
+    source = state->view_matrix;
+  else if (selector == 10u) {
+    source = state->projection_matrix;
+    count = 16u;
+  } else if (selector == 11u)
+    source = state->texture_matrix;
+  else
+    return 0u;
+  memcpy(output, source, count * sizeof(*output));
+  return count;
 }
 
 typedef struct VitaMipsGeSegment {
@@ -384,6 +505,9 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
 
     state->command[command] = word;
     state->words_consumed++;
+    if (state->immediate.count != 0u &&
+        (command < VITAMIPS_GE_CMD_IMM_X || command > VITAMIPS_GE_CMD_IMM_SPECULAR))
+      flush_immediate(state, draw, draw_context);
     if (command >= VITAMIPS_GE_CMD_TEXTURE_ADDRESS_0 &&
         command < VITAMIPS_GE_CMD_TEXTURE_ADDRESS_0 + 8u) {
       uint32_t level = command - VITAMIPS_GE_CMD_TEXTURE_ADDRESS_0;
@@ -409,6 +533,13 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
       uint32_t height_log2 = argument & 0x0fu;
       state->texture.width[level] = (uint16_t)(1u << width_log2);
       state->texture.height[level] = (uint16_t)(1u << height_log2);
+      pc++;
+      continue;
+    }
+    if (command >= VITAMIPS_GE_CMD_DITHER_0 &&
+        command < VITAMIPS_GE_CMD_DITHER_0 + 4u) {
+      state->raster.dither_rows[command - VITAMIPS_GE_CMD_DITHER_0] =
+          (uint16_t)argument;
       pc++;
       continue;
     }
@@ -523,6 +654,143 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
       break;
     case VITAMIPS_GE_CMD_REVERSE_NORMAL:
       state->reverse_normal = (uint8_t)(argument & 1u);
+      break;
+    case VITAMIPS_GE_CMD_DEPTH_CLAMP_ENABLE:
+      state->raster.depth_clamp_enabled = (uint8_t)(argument & 1u);
+      break;
+    case VITAMIPS_GE_CMD_DITHER_ENABLE:
+      state->raster.dither_enabled = (uint8_t)(argument & 1u);
+      break;
+    case VITAMIPS_GE_CMD_COLOR_TEST_ENABLE:
+      state->raster.color_test_enabled = (uint8_t)(argument & 1u);
+      break;
+    case VITAMIPS_GE_CMD_LOGIC_OP_ENABLE:
+      state->raster.logic_enabled = (uint8_t)(argument & 1u);
+      break;
+    case VITAMIPS_GE_CMD_COLOR_TEST:
+      state->raster.color_func = (uint8_t)(argument & 3u);
+      break;
+    case VITAMIPS_GE_CMD_COLOR_REF:
+      state->raster.color_ref = argument;
+      break;
+    case VITAMIPS_GE_CMD_COLOR_MASK:
+      state->raster.color_mask = argument;
+      break;
+    case VITAMIPS_GE_CMD_LOGIC_OP:
+      state->raster.logic_op = (uint8_t)(argument & 15u);
+      break;
+    case VITAMIPS_GE_CMD_MASK_RGB:
+      state->raster.mask_rgb = argument;
+      break;
+    case VITAMIPS_GE_CMD_MASK_ALPHA:
+      state->raster.mask_alpha = argument & 0xffu;
+      break;
+    case VITAMIPS_GE_CMD_TEXTURE_ENV_COLOR:
+      state->raster.texture_env = argument;
+      break;
+    case VITAMIPS_GE_CMD_ORIGIN:
+      /* OFFSET takes the address of this very command. */
+      state->offset = segment.address + pc * 4u;
+      break;
+    case VITAMIPS_GE_CMD_PATCH_DIVISION:
+      state->patch.division_u = (uint16_t)(argument & 0xffu);
+      state->patch.division_v = (uint16_t)((argument >> 8) & 0xffu);
+      break;
+    case VITAMIPS_GE_CMD_PATCH_PRIMITIVE:
+      state->patch.primitive = (uint8_t)(argument & 3u);
+      break;
+    case VITAMIPS_GE_CMD_PATCH_FACING:
+      state->patch.facing = (uint8_t)(argument & 1u);
+      break;
+    case VITAMIPS_GE_CMD_BEZIER:
+    case VITAMIPS_GE_CMD_SPLINE:
+      init_special_primitive(state,
+                             command == VITAMIPS_GE_CMD_BEZIER ?
+                                 VITAMIPS_GE_DRAW_BEZIER : VITAMIPS_GE_DRAW_SPLINE,
+                             0u, &primitive);
+      primitive.patch_u = (uint16_t)(argument & 0xffu);
+      primitive.patch_v = (uint16_t)((argument >> 8) & 0xffu);
+      primitive.patch_utype = (uint8_t)((argument >> 16) & 3u);
+      primitive.patch_vtype = (uint8_t)((argument >> 18) & 3u);
+      if (draw && draw(draw_context, state, &primitive) < 0)
+        state->rejected_draws++;
+      break;
+    case VITAMIPS_GE_CMD_BOUNDING_BOX:
+      init_special_primitive(state, VITAMIPS_GE_DRAW_BOUNDING_BOX,
+                             argument & 0xffffu, &primitive);
+      /* A count of zero only resets the flag. */
+      state->bbox_result = primitive.count != 0u &&
+          (!draw || draw(draw_context, state, &primitive) > 0);
+      break;
+    case VITAMIPS_GE_CMD_BJUMP:
+      if (!state->bbox_result) {
+        uint32_t target;
+        result = resolve_address(state, argument & 0x00fffffcu, &target);
+        if (result != VITAMIPS_GE_DECODE_OK)
+          return result;
+        result = flow_switch(state, &root, exec, target, &segment, &pc,
+                             &in_root);
+        if (result != VITAMIPS_GE_DECODE_OK)
+          return result;
+        continue;
+      }
+      break;
+    case VITAMIPS_GE_CMD_TRANSFER_SRC:
+      state->transfer.src = argument;
+      break;
+    case VITAMIPS_GE_CMD_TRANSFER_SRC_WIDTH:
+      state->transfer.src_width = argument;
+      break;
+    case VITAMIPS_GE_CMD_TRANSFER_DST:
+      state->transfer.dst = argument;
+      break;
+    case VITAMIPS_GE_CMD_TRANSFER_DST_WIDTH:
+      state->transfer.dst_width = argument;
+      break;
+    case VITAMIPS_GE_CMD_TRANSFER_SRC_POS:
+      state->transfer.src_pos = argument;
+      break;
+    case VITAMIPS_GE_CMD_TRANSFER_DST_POS:
+      state->transfer.dst_pos = argument;
+      break;
+    case VITAMIPS_GE_CMD_TRANSFER_SIZE:
+      state->transfer.size = argument;
+      break;
+    case VITAMIPS_GE_CMD_TRANSFER_START:
+      init_special_primitive(state, VITAMIPS_GE_DRAW_TRANSFER, 0u, &primitive);
+      primitive.transfer_32bit = (uint8_t)(argument & 1u);
+      if (draw && draw(draw_context, state, &primitive) < 0)
+        state->rejected_draws++;
+      break;
+    case VITAMIPS_GE_CMD_IMM_X:
+      state->immediate.x = argument;
+      break;
+    case VITAMIPS_GE_CMD_IMM_Y:
+      state->immediate.y = argument;
+      break;
+    case VITAMIPS_GE_CMD_IMM_Z:
+      state->immediate.z = argument;
+      break;
+    case VITAMIPS_GE_CMD_IMM_S:
+      state->immediate.s = argument;
+      break;
+    case VITAMIPS_GE_CMD_IMM_T:
+      state->immediate.t = argument;
+      break;
+    case VITAMIPS_GE_CMD_IMM_Q:
+      state->immediate.q = argument;
+      break;
+    case VITAMIPS_GE_CMD_IMM_COLOR:
+      state->immediate.color = argument;
+      break;
+    case VITAMIPS_GE_CMD_IMM_ALPHA_PRIM:
+      emit_immediate(state, argument, draw, draw_context);
+      break;
+    case VITAMIPS_GE_CMD_IMM_FOG:
+      state->immediate.fog = argument;
+      break;
+    case VITAMIPS_GE_CMD_IMM_SPECULAR:
+      state->immediate.specular = argument;
       break;
     case VITAMIPS_GE_CMD_SHADE_MODE:
       state->raster.shade_smooth = (uint8_t)(argument & 1u);
@@ -740,6 +1008,14 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
     case VITAMIPS_GE_CMD_CULL_ENABLE:
       state->raster.cull_enabled = (uint8_t)(argument & 1u);
       break;
+    case VITAMIPS_GE_CMD_ANTIALIAS_ENABLE:
+      state->raster.antialias_enabled = (uint8_t)(argument & 1u);
+      break;
+    case VITAMIPS_GE_CMD_PATCH_CULL_ENABLE:
+      /* Nothing is known to read it: PPSSPP stores it too, and its probes found
+         no effect on curves. */
+      state->patch.cull_enabled = (uint8_t)(argument & 1u);
+      break;
     case VITAMIPS_GE_CMD_TEXTURE_ENABLE:
       state->raster.texture_enabled = (uint8_t)(argument & 1u);
       break;
@@ -875,6 +1151,11 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
     case VITAMIPS_GE_CMD_CLUT_LOAD:
       /* GE CLOAD is a six-bit count of 32-byte transfer blocks. */
       state->texture.clut_blocks = (uint8_t)(argument & 0x3fu);
+      init_special_primitive(state, VITAMIPS_GE_DRAW_CLUT_LOAD,
+                             argument & 0x3fu, &primitive);
+      if (draw && primitive.count != 0u &&
+          draw(draw_context, state, &primitive) < 0)
+        state->rejected_draws++;
       break;
     case VITAMIPS_GE_CMD_CLUT_MODE:
       state->texture.clut_format = (uint8_t)(argument & 3u);
@@ -897,6 +1178,7 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
     case VITAMIPS_GE_CMD_TEXTURE_FUNCTION:
       state->texture.function = (uint8_t)(argument & 7u);
       state->texture.component = (uint8_t)((argument >> 8) & 1u);
+      state->texture.color_doubling = (uint8_t)((argument >> 16) & 1u);
       break;
     case VITAMIPS_GE_CMD_TEXTURE_FLUSH:
       state->texture.flush_sequence++;
@@ -910,11 +1192,8 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
           state->raster.clear_enabled ? (uint8_t)((argument >> 8) & 7u) : 0u;
       break;
     case VITAMIPS_GE_CMD_PRIM:
-      primitive.type = (argument >> 16) & 7u;
-      primitive.count = argument & 0xffffu;
-      primitive.vertex_address = state->vertex_address;
-      primitive.index_address = state->index_address;
-      primitive.vertex_type = state->vertex_type;
+      init_special_primitive(state, (argument >> 16) & 7u, argument & 0xffffu,
+                             &primitive);
       /* One draw the backend cannot honour costs that draw, not the rest of
          the list; the backend logs it and the heartbeat counts it. */
       if (primitive.count != 0u && draw &&
@@ -923,6 +1202,7 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
       state->primitive_count++;
       break;
     case VITAMIPS_GE_CMD_FINISH:
+      flush_immediate(state, draw, draw_context);
       state->finish_id = argument;
       state->saw_finish = 1;
       break;
@@ -995,33 +1275,118 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
         end_word = segment.words[pc + 1u];
         if (end_word >> 24 != VITAMIPS_GE_CMD_END)
           return VITAMIPS_GE_DECODE_BAD_SIGNAL;
-        if (behavior != VITAMIPS_GE_SIGNAL_SUSPEND &&
-            behavior != VITAMIPS_GE_SIGNAL_CONTINUE)
-          return VITAMIPS_GE_DECODE_UNSUPPORTED_FLOW;
-        if (state->signal_count >= VITAMIPS_GE_MAX_SIGNALS)
-          return VITAMIPS_GE_DECODE_BAD_SIGNAL;
-        state->signal_events[state->signal_count++] = argument;
         state->command[VITAMIPS_GE_CMD_END] = end_word;
         state->words_consumed++;
         steps++;
+        {
+          /* Sony's interrupt handler reads these out of the SIGNAL/END pair. */
+          uint32_t pair_address = segment.address + pc * 4u;
+          uint32_t operand = (argument << 16) | (end_word & 0xffffu);
+          uint32_t target;
+          int kind = behavior & 0xf8u;
+          if (behavior == VITAMIPS_GE_SIGNAL_JUMP ||
+              behavior == VITAMIPS_GE_SIGNAL_RJUMP ||
+              behavior == VITAMIPS_GE_SIGNAL_OJUMP ||
+              behavior == VITAMIPS_GE_SIGNAL_CALL ||
+              behavior == VITAMIPS_GE_SIGNAL_RCALL ||
+              behavior == VITAMIPS_GE_SIGNAL_OCALL) {
+            int call = behavior == VITAMIPS_GE_SIGNAL_CALL ||
+                behavior == VITAMIPS_GE_SIGNAL_RCALL ||
+                behavior == VITAMIPS_GE_SIGNAL_OCALL;
+            target = behavior == VITAMIPS_GE_SIGNAL_JUMP ||
+                behavior == VITAMIPS_GE_SIGNAL_CALL ? operand :
+                behavior == VITAMIPS_GE_SIGNAL_RJUMP ||
+                behavior == VITAMIPS_GE_SIGNAL_RCALL ?
+                    pair_address + operand : state->offset + operand;
+            if (call) {
+              VitaMipsGeSoftFrame *frame;
+              if (state->soft_depth >= VITAMIPS_GE_SOFT_STACK_DEPTH)
+                return VITAMIPS_GE_DECODE_SOFT_STACK;
+              frame = &state->soft_stack[state->soft_depth++];
+              frame->return_address = pair_address + 8u;
+              frame->offset = state->offset;
+              frame->base = state->base;
+              frame->call_depth = state->call_depth;
+              memcpy(frame->call_return, state->call_return,
+                     sizeof(frame->call_return));
+              memcpy(frame->call_offset, state->call_offset,
+                     sizeof(frame->call_offset));
+              state->call_depth = 0u;
+            }
+            result = flow_switch(state, &root, exec, target & 0x0fffffffu,
+                                 &segment, &pc, &in_root);
+            if (result != VITAMIPS_GE_DECODE_OK)
+              return result;
+            continue;
+          }
+          if (behavior == VITAMIPS_GE_SIGNAL_RET) {
+            const VitaMipsGeSoftFrame *frame;
+            if (state->soft_depth == 0u)
+              return VITAMIPS_GE_DECODE_SOFT_STACK;
+            frame = &state->soft_stack[--state->soft_depth];
+            state->offset = frame->offset;
+            state->base = frame->base;
+            state->call_depth = frame->call_depth;
+            memcpy(state->call_return, frame->call_return,
+                   sizeof(frame->call_return));
+            memcpy(state->call_offset, frame->call_offset,
+                   sizeof(frame->call_offset));
+            result = flow_switch(state, &root, exec, frame->return_address,
+                                 &segment, &pc, &in_root);
+            if (result != VITAMIPS_GE_DECODE_OK)
+              return result;
+            continue;
+          }
+          if (kind == VITAMIPS_GE_SIGNAL_RTBP0 ||
+              kind == VITAMIPS_GE_SIGNAL_OTBP0) {
+            target = kind == VITAMIPS_GE_SIGNAL_RTBP0 ?
+                pair_address + operand : state->offset + operand;
+            state->texture.address[behavior & 7u] = target & 0x0fffffffu;
+            pc += 2u;
+            continue;
+          }
+          if (behavior == VITAMIPS_GE_SIGNAL_RCBP ||
+              behavior == VITAMIPS_GE_SIGNAL_OCBP) {
+            target = behavior == VITAMIPS_GE_SIGNAL_RCBP ?
+                pair_address + operand : state->offset + operand;
+            state->texture.clut_address = target & 0x0fffffffu;
+            pc += 2u;
+            continue;
+          }
+          if (behavior != VITAMIPS_GE_SIGNAL_SUSPEND &&
+              behavior != VITAMIPS_GE_SIGNAL_CONTINUE &&
+              behavior != VITAMIPS_GE_SIGNAL_PAUSE) {
+            /* SYNC and the debug breaks have nothing left to do here. */
+            pc += 2u;
+            continue;
+          }
+        }
+        if (state->signal_count >= VITAMIPS_GE_MAX_SIGNALS) {
+          /* The report is full. Deliver it and come back to this same pair. */
+          if (!exec || !exec->break_on_suspend)
+            return VITAMIPS_GE_DECODE_BAD_SIGNAL;
+          state->words_consumed -= 2u;
+          state->stall_pc = segment.address + pc * 4u;
+          return VITAMIPS_GE_DECODE_SUSPENDED;
+        }
+        state->signal_events[state->signal_count++] = argument;
         pc += 2u;
-        /* Sony runs a SUSPEND handler before execution resumes; a resumable
-           caller therefore stops the segment right after the pair. */
-        if (behavior == VITAMIPS_GE_SIGNAL_SUSPEND && exec &&
+        /* Sony runs a SUSPEND handler before execution resumes, and PAUSE waits
+           for sceGeContinue, so a resumable caller stops right after the pair. */
+        if ((behavior == VITAMIPS_GE_SIGNAL_SUSPEND ||
+             behavior == VITAMIPS_GE_SIGNAL_PAUSE) && exec &&
             exec->break_on_suspend) {
           state->stall_pc = segment.address + pc * 4u;
           return VITAMIPS_GE_DECODE_SUSPENDED;
         }
         continue;
       }
-    case VITAMIPS_GE_CMD_BJUMP:
-      return VITAMIPS_GE_DECODE_UNSUPPORTED_FLOW;
     default:
       /* NOP and TEXSYNC are genuine no-ops for this pipeline; anything
          else reaching here is a feature gap and gets recorded. */
       if (command != VITAMIPS_GE_CMD_NOP &&
           command != VITAMIPS_GE_CMD_TEXTURE_SYNC)
-        record_unsupported(state, command, argument);
+        record_unsupported(state, command);
       break;
     }
     pc++;

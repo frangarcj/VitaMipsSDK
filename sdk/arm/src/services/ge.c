@@ -67,6 +67,76 @@ static void publish_events(VitaMipsArmGeService *service,
                        (uint32_t)sizeof(*block));
 }
 
+static uint64_t handle_query(VitaMipsArmGeService *service, uint32_t query,
+                             uint32_t address)
+{
+  VitaMipsGeState *state = &service->state;
+  uint32_t operation = query & 0xffu;
+  uint32_t operand = query >> 8;
+  uint32_t offset;
+  uint32_t size = 0u;
+  void *buffer = 0;
+  uint32_t scratch[VITAMIPS_GE_CONTEXT_WORDS];
+  if (!service->state_initialized) {
+    vitamips_ge_state_init(state);
+    service->state_initialized = 1u;
+  }
+  if (operation == VITAMIPS_GE_QUERY_GET_COMMAND)
+    return make_response(VITAMIPS_GE_DECODE_OK,
+                         operand < 256u ? state->command[operand] : 0u);
+  if (operation == VITAMIPS_GE_QUERY_SAVE_CONTEXT ||
+      operation == VITAMIPS_GE_QUERY_RESTORE_CONTEXT)
+    size = VITAMIPS_GE_CONTEXT_WORDS * 4u;
+  else if (operation == VITAMIPS_GE_QUERY_GET_MATRIX)
+    size = 16u * 4u;
+  else if (operation == VITAMIPS_GE_QUERY_GET_STACK)
+    size = 8u * 4u;
+  if (size == 0u)
+    return make_response(VITAMIPS_GE_DECODE_INVALID, 0u);
+  if (address != 0u) {
+    /* The buffer travels as an offset from the base of guest RAM. */
+    if (!vitamips_guest_ram_offset(VITAMIPS_CDRAM_PSP_BASE + address, size, &offset))
+      return make_response(VITAMIPS_GE_DECODE_INVALID, 0u);
+    buffer = service->map_offset(service->backend_context, offset, size);
+    if (!buffer)
+      return make_response(VITAMIPS_GE_DECODE_INVALID, 0u);
+  } else if (operation != VITAMIPS_GE_QUERY_GET_STACK) {
+    return make_response(VITAMIPS_GE_DECODE_INVALID, 0u);
+  }
+  if (operation == VITAMIPS_GE_QUERY_RESTORE_CONTEXT) {
+    if (service->invalidate)
+      service->invalidate(service->backend_context, buffer, size);
+    memcpy(scratch, buffer, size);
+    vitamips_ge_state_restore(state, scratch);
+    return make_response(VITAMIPS_GE_DECODE_OK, 0u);
+  }
+  if (operation == VITAMIPS_GE_QUERY_SAVE_CONTEXT) {
+    memset(scratch, 0, sizeof(scratch));
+    vitamips_ge_state_save(state, scratch);
+    memcpy(buffer, scratch, size);
+  } else if (operation == VITAMIPS_GE_QUERY_GET_MATRIX) {
+    uint32_t count = vitamips_ge_state_matrix(state, operand, (float *)buffer);
+    if (count == 0u)
+      return make_response(VITAMIPS_GE_DECODE_INVALID, 0u);
+  } else if (buffer) {
+    /* The frame operand counts from the innermost call, as Sony's does. */
+    uint32_t *out = buffer;
+    memset(out, 0, size);
+    if (operand < state->soft_depth) {
+      const VitaMipsGeSoftFrame *frame =
+          &state->soft_stack[state->soft_depth - 1u - operand];
+      out[0] = frame->return_address;
+      out[1] = frame->offset;
+      out[2] = frame->base;
+    }
+  }
+  if (buffer && service->writeback)
+    service->writeback(service->backend_context, buffer, size);
+  return make_response(VITAMIPS_GE_DECODE_OK,
+                       operation == VITAMIPS_GE_QUERY_GET_STACK ?
+                           state->soft_depth : 0u);
+}
+
 int vitamips_arm_ge_handle(void *context,
                            const VitaMipsKermitRequest *request,
                            uint64_t *response)
@@ -92,6 +162,11 @@ int vitamips_arm_ge_handle(void *context,
   queue_word = (uint32_t)request->args[2];
   queue_id = queue_word & 0xffffu;
   continuation = (queue_word >> 16) & 1u;
+  if ((queue_word & VITAMIPS_GE_SUBMIT_QUERY) != 0u) {
+    if (word_count == 0u && !continuation)
+      *response = handle_query(service, (uint32_t)request->args[3], offset);
+    return 0;
+  }
   if ((queue_word & VITAMIPS_GE_SUBMIT_GPU_WAIT) != 0u) {
     if (word_count != 0u || continuation)
       return 0;

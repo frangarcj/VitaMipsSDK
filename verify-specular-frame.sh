@@ -30,11 +30,23 @@ expect_pixel()
   echo "Specular frame: $1 ($2,$3)=$actual"
 }
 
+# Half of 255 is 127.5, on the edge between two 5-bit values, so which one lands
+# depends on shader rounding: both are this mix.
+expect_half()
+{
+  actual=$(pixel "$2" "$3")
+  if [ "$actual" != "$4" ] && [ "$actual" != "$5" ]; then
+    echo "Specular frame FAIL: $1 at ($2,$3) expected $4 or $5, got $actual" >&2
+    exit 1
+  fi
+  echo "Specular frame: $1 ($2,$3)=$actual"
+}
+
 expect_pixel background 10 10 081018
 expect_pixel untextured-half-power 250 272 840000
 expect_pixel modulated-full 400 272 210000
 expect_pixel separate-full 550 272 ff0000
-expect_pixel separate-half-power 700 272 840000
+expect_half separate-half-power 700 272 840000 7b0000
 expect_pixel left-gap 330 272 081018
 expect_pixel right-gap 630 272 081018
 echo "GUM specular and separate-specular framebuffer PASS"

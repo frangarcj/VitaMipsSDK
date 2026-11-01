@@ -2,6 +2,7 @@
 #include <vitamips/ge_primitive.h>
 
 #include <math.h>
+#include <string.h>
 
 static void expand_affine(float output[16], const float input[12])
 {
@@ -95,7 +96,10 @@ static VitaMipsGeClipVertex interpolate_clip_vertex(
   INTERPOLATE(nx);
   INTERPOLATE(ny);
   INTERPOLATE(nz);
+  INTERPOLATE(fog);
 #undef INTERPOLATE
+  output.vertex.specular = interpolate_color(first->vertex.specular,
+                                             second->vertex.specular, t);
   for (component = 0u; component < 4u; component++)
     output.clip[component] = first->clip[component] +
         (second->clip[component] - first->clip[component]) * t;
@@ -219,6 +223,259 @@ int vitamips_ge_clip_project_to_screen(
   }
   *output_count = emitted;
   return 0;
+}
+
+int vitamips_ge_bounding_box_visible(const VitaMipsGeState *state,
+                                     const VitaMipsGeVertex *vertices,
+                                     uint32_t count)
+{
+  float model[16];
+  float view[16];
+  uint32_t outside = 0x3fu;
+  uint32_t index;
+  if (!state || !vertices || count == 0u)
+    return 0;
+  expand_affine(model, state->model_matrix);
+  expand_affine(view, state->view_matrix);
+  for (index = 0u; index < count; index++) {
+    VitaMipsGeClipVertex clip;
+    uint32_t mask = 0u;
+    if (transform_clip_vertex(model, view, state->projection_matrix,
+                              &vertices[index], &clip) < 0)
+      return 1;
+    if (clip.clip[0] > -clip.clip[3])
+      mask |= 1u;
+    if (clip.clip[0] < clip.clip[3])
+      mask |= 2u;
+    if (clip.clip[1] > -clip.clip[3])
+      mask |= 4u;
+    if (clip.clip[1] < clip.clip[3])
+      mask |= 8u;
+    if (clip.clip[2] > -clip.clip[3])
+      mask |= 16u;
+    if (clip.clip[2] < clip.clip[3])
+      mask |= 32u;
+    /* A plane stays in the mask only while every vertex is outside it. */
+    outside &= ~mask;
+  }
+  return outside == 0u;
+}
+
+static float dot3(const float a[3], const float b[3])
+{
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+static float normalize3(float v[3])
+{
+  float length = sqrtf(dot3(v, v));
+  if (length > 0.0f) {
+    v[0] /= length;
+    v[1] /= length;
+    v[2] /= length;
+  }
+  return length;
+}
+
+static void unpack_color(uint32_t color, float out[3])
+{
+  out[0] = (float)(color & 0xffu) / 255.0f;
+  out[1] = (float)((color >> 8) & 0xffu) / 255.0f;
+  out[2] = (float)((color >> 16) & 0xffu) / 255.0f;
+}
+
+static uint32_t pack_color(const float rgb[3], uint32_t alpha)
+{
+  uint32_t color = alpha << 24;
+  uint32_t channel;
+  for (channel = 0u; channel < 3u; channel++) {
+    float value = rgb[channel];
+    value = value < 0.0f ? 0.0f : value > 1.0f ? 1.0f : value;
+    color |= (uint32_t)(value * 255.0f + 0.5f) << (channel * 8u);
+  }
+  return color;
+}
+
+static void transform_affine(const float m[12], const float in[3], float w,
+                             float out[3])
+{
+  uint32_t axis;
+  for (axis = 0u; axis < 3u; axis++)
+    out[axis] = in[0] * m[axis] + in[1] * m[3u + axis] + in[2] * m[6u + axis] +
+                w * m[9u + axis];
+}
+
+/* The same world-space lighting as the 3D vertex shader. */
+static void light_vertex(const VitaMipsGeState *state, const float world[3],
+                         const float normal[3], VitaMipsGeVertex *vertex)
+{
+  const VitaMipsGeLightingState *lighting = &state->lighting;
+  float vertex_color[3];
+  float material_ambient[3];
+  float material_diffuse[3];
+  float material_specular[3];
+  float base[3];
+  float specular[3] = {0.0f, 0.0f, 0.0f};
+  float vertex_alpha = (float)(vertex->color >> 24) / 255.0f;
+  float alpha;
+  uint32_t index;
+  uint32_t axis;
+  unpack_color(vertex->color, vertex_color);
+  unpack_color(lighting->material_ambient, material_ambient);
+  unpack_color(lighting->material_diffuse, material_diffuse);
+  unpack_color(lighting->material_specular, material_specular);
+  for (axis = 0u; axis < 3u; axis++) {
+    if (lighting->color_material & 1u)
+      material_ambient[axis] = vertex_color[axis];
+    if (lighting->color_material & 2u)
+      material_diffuse[axis] = vertex_color[axis];
+    if (lighting->color_material & 4u)
+      material_specular[axis] = vertex_color[axis];
+  }
+  unpack_color(lighting->material_emissive, base);
+  {
+    float ambient[3];
+    unpack_color(lighting->ambient_color, ambient);
+    for (axis = 0u; axis < 3u; axis++)
+      base[axis] += ambient[axis] * material_ambient[axis];
+  }
+  for (index = 0u; index < 4u; index++) {
+    const VitaMipsGeLightState *light = &lighting->light[index];
+    float direction[3];
+    float factor = 1.0f;
+    float dot;
+    float colors[3][3];
+    if (!light->enabled)
+      continue;
+    memcpy(direction, light->position, sizeof(direction));
+    if (light->type != 0u) {
+      float distance;
+      float denominator;
+      for (axis = 0u; axis < 3u; axis++)
+        direction[axis] -= world[axis];
+      distance = sqrtf(dot3(direction, direction));
+      denominator = light->attenuation[0] + light->attenuation[1] * distance +
+          light->attenuation[2] * distance * distance;
+      factor = denominator > 0.0f ? 1.0f / denominator : 0.0f;
+      factor = factor > 1.0f ? 1.0f : factor;
+    }
+    normalize3(direction);
+    if (light->type >= 2u) {
+      float spot[3];
+      float angle;
+      memcpy(spot, light->spot_direction, sizeof(spot));
+      normalize3(spot);
+      angle = dot3(direction, spot);
+      factor *= angle >= light->spot_cutoff ?
+          powf(angle > 0.0f ? angle : 0.0f, light->spot_exponent) : 0.0f;
+    }
+    unpack_color(light->ambient_color, colors[0]);
+    unpack_color(light->diffuse_color, colors[1]);
+    unpack_color(light->specular_color, colors[2]);
+    dot = dot3(normal, direction);
+    {
+      float diffuse = dot > 0.0f ? dot : 0.0f;
+      float power = lighting->material_specular_power;
+      if (light->kind >= 2u)
+        diffuse = power > 0.0f ? (diffuse > 0.0f ? powf(diffuse, power) : 0.0f) :
+                                 1.0f;
+      for (axis = 0u; axis < 3u; axis++)
+        base[axis] += factor * (colors[0][axis] * material_ambient[axis] +
+                                diffuse * colors[1][axis] *
+                                    material_diffuse[axis]);
+      if (light->kind == 1u && dot >= 0.0f) {
+        float half[3] = {direction[0], direction[1], direction[2] + 1.0f};
+        float shine;
+        normalize3(half);
+        shine = dot3(normal, half);
+        shine = power > 0.0f ? (shine > 0.0f ? powf(shine, power) : 0.0f) : 1.0f;
+        for (axis = 0u; axis < 3u; axis++)
+          specular[axis] += factor * shine * colors[2][axis] *
+              material_specular[axis];
+      }
+    }
+  }
+  alpha = (float)lighting->ambient_alpha / 255.0f *
+      ((lighting->color_material & 1u) ? vertex_alpha :
+                                         (float)lighting->material_alpha / 255.0f);
+  if (lighting->mode) {
+    vertex->specular = pack_color(specular, 0u);
+  } else {
+    for (axis = 0u; axis < 3u; axis++)
+      base[axis] += specular[axis];
+  }
+  vertex->color = pack_color(base, (uint32_t)(alpha * 255.0f + 0.5f));
+}
+
+static void texture_coordinates(const VitaMipsGeState *state, const float world[3],
+                                const float normal[3], const float position[3],
+                                const float model_normal[3],
+                                VitaMipsGeVertex *vertex)
+{
+  const VitaMipsGeTextureState *texture = &state->texture;
+  float u = vertex->u;
+  float v = vertex->v;
+  if (texture->map_mode == 0u) {
+    u = u * texture->scale_u + texture->offset_u;
+    v = v * texture->scale_v + texture->offset_v;
+  } else if (texture->map_mode == 1u) {
+    float source[3] = {u, v, 0.0f};
+    float w = 1.0f;
+    float out[3];
+    if (texture->projection_mode == 0u) {
+      memcpy(source, position, sizeof(source));
+    } else if (texture->projection_mode >= 2u) {
+      memcpy(source, model_normal, sizeof(source));
+      if (texture->projection_mode == 2u)
+        normalize3(source);
+    }
+    transform_affine(state->texture_matrix, source, w, out);
+    u = out[2] != 0.0f ? out[0] * texture->scale_u / out[2] : 0.0f;
+    v = out[2] != 0.0f ? out[1] * texture->scale_v / out[2] : 0.0f;
+  } else {
+    uint32_t axis;
+    float coordinates[2];
+    uint32_t pick;
+    for (pick = 0u; pick < 2u; pick++) {
+      const VitaMipsGeLightState *light = &state->lighting.light[
+          pick == 0u ? texture->shade_u_light : texture->shade_v_light];
+      float direction[3];
+      memcpy(direction, light->position, sizeof(direction));
+      if (light->type != 0u)
+        for (axis = 0u; axis < 3u; axis++)
+          direction[axis] -= world[axis];
+      normalize3(direction);
+      coordinates[pick] = (dot3(direction, normal) + 1.0f) * 0.5f;
+    }
+    u = coordinates[0];
+    v = coordinates[1];
+  }
+  vertex->u = u * (float)texture->width[0];
+  vertex->v = v * (float)texture->height[0];
+}
+
+void vitamips_ge_shade_screen_vertex(const VitaMipsGeState *state,
+                                     VitaMipsGeVertex *vertex)
+{
+  float position[3] = {vertex->x, vertex->y, vertex->z};
+  float model_normal[3] = {vertex->nx, vertex->ny, vertex->nz};
+  float world[3];
+  float normal[3];
+  float eye[3];
+  transform_affine(state->model_matrix, position, 1.0f, world);
+  transform_affine(state->model_matrix, model_normal, 0.0f, normal);
+  if (normalize3(normal) <= 0.0f) {
+    normal[0] = normal[1] = 0.0f;
+    normal[2] = 1.0f;
+  }
+  transform_affine(state->view_matrix, world, 1.0f, eye);
+  if (state->raster.texture_enabled)
+    texture_coordinates(state, world, normal, position, model_normal, vertex);
+  if (state->raster.lighting_enabled)
+    light_vertex(state, world, normal, vertex);
+  vertex->fog = vitamips_ge_fog_factor(eye[2], state->raster.fog_far,
+                                       state->raster.fog_slope,
+                                       state->raster.fog_enabled);
 }
 
 float vitamips_ge_fog_factor(float view_z, float fog_far, float fog_slope,

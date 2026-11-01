@@ -11,6 +11,17 @@ extern int sceClibPrintf(const char *format, ...)
     __attribute__((format(printf, 1, 2)));
 #include "ge_internal.h"
 
+static SceGxmFragmentProgram *ge_clear_program(VitaMipsVitaGxm *gxm,
+                                               uint8_t flags)
+{
+  int writes_color = (flags & VITAMIPS_GE_CLEAR_COLOR) != 0u;
+  int writes_alpha = (flags & VITAMIPS_GE_CLEAR_STENCIL) != 0u;
+  return writes_color && writes_alpha ? gxm->ge_fragment_clear_all_program :
+         writes_color ? gxm->ge_fragment_program :
+         writes_alpha ? gxm->ge_fragment_clear_alpha_program :
+                        gxm->ge_fragment_no_color_program;
+}
+
 int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
                               const VitaMipsGeVertex *vertices,
                               uint32_t vertex_count, uint32_t vertex_type,
@@ -27,8 +38,8 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
   void *uniforms;
   float alpha_test[4];
   float alpha_mask_weights[8];
-  float modulate;
-  float texture_alpha;
+  uint32_t special_key;
+  int clear;
   int transformed_2d;
   uint32_t index;
   int result;
@@ -82,38 +93,72 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
   for (index = 0; index < vertex_count; index++)
     gxm->indices[index] = (uint16_t)index;
 
-  if (state->raster.texture_enabled)
-    fragment_program = state->raster.alpha_test_enabled ?
-        (transformed_2d ? gxm->ge_texture_alpha_fragment_program :
-                          gxm->ge_texture_alpha_fragment_3d_program) :
-        (transformed_2d ? gxm->ge_texture_fragment_program :
-                          gxm->ge_texture_fragment_3d_program);
-  else
-    fragment_program = state->raster.alpha_test_enabled ?
-        (transformed_2d ? gxm->ge_alpha_fragment_program :
-                          gxm->ge_alpha_fragment_3d_program) :
-        (transformed_2d ? gxm->ge_fragment_program :
-                          gxm->ge_fragment_3d_program);
-  if (state->raster.blend_enabled) {
-    fragment_program = ge_blend_fragment_program(gxm, state, transformed_2d);
-    if (!fragment_program)
-      return -1;
+  clear = state->raster.clear_enabled != 0u;
+  special_key = clear ? 0u : ge_special_key(state, transformed_2d);
+  fragment_program = NULL;
+  if (clear) {
+    fragment_program = ge_clear_program(gxm, state->raster.clear_flags);
+  } else if (!special_key) {
+    if (state->raster.texture_enabled)
+      fragment_program = state->raster.alpha_test_enabled ?
+          (transformed_2d ? gxm->ge_texture_alpha_fragment_program :
+                            gxm->ge_texture_alpha_fragment_3d_program) :
+          (transformed_2d ? gxm->ge_texture_fragment_program :
+                            gxm->ge_texture_fragment_3d_program);
+    else
+      fragment_program = state->raster.alpha_test_enabled ?
+          (transformed_2d ? gxm->ge_alpha_fragment_program :
+                            gxm->ge_alpha_fragment_3d_program) :
+          (transformed_2d ? gxm->ge_fragment_program :
+                            gxm->ge_fragment_3d_program);
+    if (state->raster.blend_enabled) {
+      fragment_program = ge_blend_fragment_program(gxm, state, transformed_2d);
+      if (!fragment_program)
+        return -1;
+    }
   }
 
+  /* A blend that reads destination alpha reads the stencil. */
+  if (state->raster.blend_enabled && gxm->ge_stencil_dirty &&
+      ((state->raster.blend_src >= 4u && state->raster.blend_src <= 5u) ||
+       (state->raster.blend_src >= 8u && state->raster.blend_src <= 9u) ||
+       (state->raster.blend_dst >= 4u && state->raster.blend_dst <= 5u) ||
+       (state->raster.blend_dst >= 8u && state->raster.blend_dst <= 9u)))
+    vitamips_vita_gxm_ge_sync_stencil_alpha(gxm);
+  /* With fewer alpha bits the stored stencil is not what was written: 5551 reads
+     back as 0 or 255 and 4444 as a doubled nibble. The plane holds whole bytes,
+     so it round-trips through alpha before anything compares against it. */
+  if (state->raster.stencil_test_enabled && gxm->ge_stencil_dirty &&
+      (state->raster.frame_format == 1u || state->raster.frame_format == 2u)) {
+    vitamips_vita_gxm_ge_sync_stencil_alpha(gxm);
+    gxm->ge_stencil_valid = 0;
+  }
   if ((result = ge_begin_scene(gxm, frame_pixels,
                                state->raster.frame_stride,
                                state->raster.frame_format,
                                depth_pixels, state->raster.depth_stride,
                                state->raster.depth_address,
-                               state->raster.stencil_test_enabled)) < 0)
+                               clear ?
+                                   (state->raster.clear_flags &
+                                    VITAMIPS_GE_CLEAR_STENCIL) != 0u &&
+                                   state->raster.frame_format != 0u :
+                                   state->raster.stencil_test_enabled,
+                               vitamips_vita_gxm_ge_target_height(
+                                   &state->raster))) < 0)
     return result;
-  ge_apply_raster(gxm, &state->raster, transformed_2d, 0, 0);
+  ge_apply_raster(gxm, &state->raster, transformed_2d, clear,
+                  (uint8_t)(vertices[0].color >> 24));
   sceGxmSetVertexProgram(
       gxm->context, state->raster.texture_enabled ?
           (transformed_2d ? gxm->ge_texture_vertex_program :
                             gxm->ge_texture_vertex_3d_program) :
           (transformed_2d ? gxm->ge_vertex_program :
                             gxm->ge_vertex_3d_program));
+  if (special_key) {
+    if ((result = ge_special_bind(gxm, special_key, state, transformed_2d,
+                                  &texture)) < 0)
+      return result;
+  } else {
   sceGxmSetFragmentProgram(gxm->context, fragment_program);
   if (state->raster.texture_enabled || state->raster.alpha_test_enabled) {
     if ((result = sceGxmReserveFragmentDefaultUniformBuffer(
@@ -150,27 +195,26 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
       return result;
   }
   if (state->raster.texture_enabled) {
-    const SceGxmProgramParameter *modulate_parameter =
-        state->raster.alpha_test_enabled ?
-            gxm->ge_texture_alpha_modulate_parameter :
-            gxm->ge_texture_modulate_parameter;
-    const SceGxmProgramParameter *component_parameter =
-        state->raster.alpha_test_enabled ?
-            gxm->ge_texture_alpha_component_parameter :
-            gxm->ge_texture_alpha_parameter;
+    uint32_t variant = state->raster.alpha_test_enabled ? 1u : 0u;
     uint32_t sampler = state->raster.alpha_test_enabled ?
         gxm->ge_texture_alpha_sampler : gxm->ge_texture_sampler;
-    modulate = state->texture.function == 0u ? 1.0f : 0.0f;
-    texture_alpha = state->texture.component ? 1.0f : 0.0f;
+    float tfx_a[4];
+    float tfx_b[4];
+    float tfx_c[3];
+    float tex_env[3];
+    ge_tfx_coefficients(state, tfx_a, tfx_b, tfx_c, tex_env);
     if ((result = sceGxmSetUniformDataF(
-             uniforms, modulate_parameter,
-             0, 1, &modulate)) < 0 ||
+             uniforms, gxm->ge_tfx_a_parameter[variant], 0, 4, tfx_a)) < 0 ||
         (result = sceGxmSetUniformDataF(
-             uniforms, component_parameter,
-             0, 1, &texture_alpha)) < 0 ||
+             uniforms, gxm->ge_tfx_b_parameter[variant], 0, 4, tfx_b)) < 0 ||
+        (result = sceGxmSetUniformDataF(
+             uniforms, gxm->ge_tfx_c_parameter[variant], 0, 3, tfx_c)) < 0 ||
+        (result = sceGxmSetUniformDataF(
+             uniforms, gxm->ge_tex_env_parameter[variant], 0, 3, tex_env)) < 0 ||
         (result = sceGxmSetFragmentTexture(
              gxm->context, sampler, &texture)) < 0)
       return result;
+  }
   }
   if (!transformed_2d && (result = ge_set_3d_matrices(gxm, state)) < 0)
     return result;
@@ -178,7 +222,11 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
       (result = ge_set_inv_half(
            gxm, state->raster.texture_enabled ?
                     gxm->ge_texture_inv_half_parameter :
-                    gxm->ge_inv_half_parameter)) < 0)
+                    gxm->ge_inv_half_parameter,
+           state->raster.texture_enabled ?
+               gxm->ge_texture_fog_color_2d_parameter :
+               gxm->ge_fog_color_2d_parameter,
+           state->raster.fog_color)) < 0)
     return result;
   sceGxmSetVertexStream(gxm->context, 0, destination);
   gxm->last_stage = "GE draw primitive";
@@ -228,13 +276,13 @@ int vitamips_vita_gxm_ge_clear(VitaMipsVitaGxm *gxm,
       y2 = vertices[index].y;
   }
   destination[0] = (VitaMipsGeVertex){
-      color, x1, y1, depth, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
+      color, x1, y1, depth, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0u};
   destination[1] = (VitaMipsGeVertex){
       color, (float)x1 + 2.0f * (float)(x2 - x1), y1, depth, 0.0f, 0.0f,
-      0.0f, 0.0f, 1.0f};
+      0.0f, 0.0f, 1.0f, 1.0f, 0u};
   destination[2] = (VitaMipsGeVertex){
       color, x1, (float)y1 + 2.0f * (float)(y2 - y1), depth, 0.0f, 0.0f,
-      0.0f, 0.0f, 1.0f};
+      0.0f, 0.0f, 1.0f, 1.0f, 0u};
   for (index = 0; index < 3u; index++)
     gxm->indices[index] = (uint16_t)index;
 
@@ -255,24 +303,39 @@ int vitamips_vita_gxm_ge_clear(VitaMipsVitaGxm *gxm,
         pass_raster.clear_flags = VITAMIPS_GE_CLEAR_DEPTH |
                                   VITAMIPS_GE_CLEAR_STENCIL;
     }
+    /* 5650 has no stencil to clear. */
     private_stencil =
-        (pass_raster.clear_flags & VITAMIPS_GE_CLEAR_STENCIL) != 0u;
+        (pass_raster.clear_flags & VITAMIPS_GE_CLEAR_STENCIL) != 0u &&
+        pass_raster.frame_format != 0u;
+    if (private_stencil)
+      gxm->ge_stencil_overwrite = x1 == 0u && y1 == 0u &&
+          pass_raster.scissor_x1 == 0u && pass_raster.scissor_y1 == 0u &&
+          (uint32_t)x2 + 1u >= (pass_raster.frame_stride == VITAMIPS_VITA_STRIDE ?
+                                VITAMIPS_GXM_WIDTH : VITAMIPS_GXM_PSP_WIDTH) &&
+          (uint32_t)pass_raster.scissor_x2 + 1u >=
+              (pass_raster.frame_stride == VITAMIPS_VITA_STRIDE ?
+               VITAMIPS_GXM_WIDTH : VITAMIPS_GXM_PSP_WIDTH) &&
+          (uint32_t)y2 + 1u >= vitamips_vita_gxm_ge_target_height(&pass_raster) &&
+          (uint32_t)pass_raster.scissor_y2 + 1u >=
+              vitamips_vita_gxm_ge_target_height(&pass_raster);
     if ((result = ge_begin_scene(gxm, frame_pixels,
                                  pass_raster.frame_stride,
                                  pass_raster.frame_format,
                                  depth_pixels, pass_raster.depth_stride,
                                  pass_raster.depth_address,
-                                 private_stencil)) < 0)
+                                 private_stencil,
+                                 vitamips_vita_gxm_ge_target_height(
+                                     &pass_raster))) < 0)
       return result;
+    gxm->ge_stencil_overwrite = 0;
     ge_apply_raster(gxm, &pass_raster, 1, 1, (uint8_t)(color >> 24));
     ge_apply_clear_clip(gxm, &pass_raster, x1, y1, x2, y2);
     sceGxmSetVertexProgram(gxm->context, gxm->ge_vertex_program);
-    if ((result = ge_set_inv_half(gxm, gxm->ge_inv_half_parameter)) < 0)
+    if ((result = ge_set_inv_half(gxm, gxm->ge_inv_half_parameter,
+                                  gxm->ge_fog_color_2d_parameter, 0u)) < 0)
       return result;
-    sceGxmSetFragmentProgram(
-        gxm->context,
-        (pass_raster.clear_flags & VITAMIPS_GE_CLEAR_COLOR) != 0u ?
-            gxm->ge_fragment_program : gxm->ge_fragment_no_color_program);
+    sceGxmSetFragmentProgram(gxm->context,
+                             ge_clear_program(gxm, pass_raster.clear_flags));
     sceGxmSetVertexStream(gxm->context, 0, destination);
     gxm->last_stage = "GE clear draw";
     if ((result = sceGxmDraw(gxm->context, SCE_GXM_PRIMITIVE_TRIANGLES,

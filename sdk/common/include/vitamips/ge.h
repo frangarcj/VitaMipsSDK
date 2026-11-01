@@ -12,6 +12,9 @@
    already decoded. A decoded list is only queued GXM work; PSP sync also
    means the GE finished writing memory. */
 #define VITAMIPS_GE_SUBMIT_GPU_WAIT  0x20000u
+/* SUBMIT args[2] flag: a body-less query of the GE state. args[1] is 0, args[3]
+   the VitaMipsGeQuery, and args[0] a guest address when it needs a buffer. */
+#define VITAMIPS_GE_SUBMIT_QUERY     0x40000u
 #define VITAMIPS_GE_MAX_LIST_WORDS   0x20000u
 #define VITAMIPS_GE_LIST_ARENA_ADDR  0x08040000u
 #define VITAMIPS_GE_LIST_ARENA_SIZE  0x00080000u
@@ -27,6 +30,10 @@
    stack behind SIGNAL_CALL, which is a separate contract. */
 #define VITAMIPS_GE_CALL_STACK_DEPTH 2u
 #define VITAMIPS_GE_MAX_SIGNALS      16u
+/* The driver's software stack behind SIGNAL CALL/RET. */
+#define VITAMIPS_GE_SOFT_STACK_DEPTH 32u
+/* Immediate vertices queued between flushes. */
+#define VITAMIPS_GE_MAX_IMMEDIATE    64u
 
 #define VITAMIPS_GE_VTYPE_TEXTURE_MASK (3u << 0)
 #define VITAMIPS_GE_VTYPE_COLOR_5650   (4u << 2)
@@ -63,6 +70,7 @@ enum VitaMipsGeCommand {
      ge.c and the unsupported_* telemetry in VitaMipsGeState. */
   VITAMIPS_GE_CMD_BEZIER = 0x05,
   VITAMIPS_GE_CMD_SPLINE = 0x06,
+  VITAMIPS_GE_CMD_BOUNDING_BOX = 0x07,
   VITAMIPS_GE_CMD_JUMP = 0x08,
   VITAMIPS_GE_CMD_BJUMP = 0x09,
   VITAMIPS_GE_CMD_CALL = 0x0A,
@@ -81,9 +89,11 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_LIGHT1_ENABLE = 0x19,
   VITAMIPS_GE_CMD_LIGHT2_ENABLE = 0x1A,
   VITAMIPS_GE_CMD_LIGHT3_ENABLE = 0x1B,
+  VITAMIPS_GE_CMD_DEPTH_CLAMP_ENABLE = 0x1C,
   VITAMIPS_GE_CMD_CULL_ENABLE = 0x1D,
   VITAMIPS_GE_CMD_TEXTURE_ENABLE = 0x1E,
   VITAMIPS_GE_CMD_FOG_ENABLE = 0x1F,
+  VITAMIPS_GE_CMD_DITHER_ENABLE = 0x20,
   VITAMIPS_GE_CMD_BLEND_ENABLE = 0x21,
   VITAMIPS_GE_CMD_ALPHA_TEST_ENABLE = 0x22,
   VITAMIPS_GE_CMD_DEPTH_TEST_ENABLE = 0x23,
@@ -93,6 +103,11 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_BONE_MATRIX_NUMBER = 0x2A,
   VITAMIPS_GE_CMD_BONE_MATRIX_DATA = 0x2B,
   VITAMIPS_GE_CMD_MORPH_WEIGHT_0 = 0x2C,
+  VITAMIPS_GE_CMD_ANTIALIAS_ENABLE = 0x25,
+  VITAMIPS_GE_CMD_PATCH_CULL_ENABLE = 0x26,
+  VITAMIPS_GE_CMD_PATCH_DIVISION = 0x36,
+  VITAMIPS_GE_CMD_PATCH_PRIMITIVE = 0x37,
+  VITAMIPS_GE_CMD_PATCH_FACING = 0x38,
   VITAMIPS_GE_CMD_MODEL_MATRIX_NUMBER = 0x3A,
   VITAMIPS_GE_CMD_MODEL_MATRIX_DATA = 0x3B,
   VITAMIPS_GE_CMD_VIEW_MATRIX_NUMBER = 0x3C,
@@ -189,6 +204,10 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_TEXTURE_BUFFER_WIDTH_0 = 0xA8,
   VITAMIPS_GE_CMD_CLUT_ADDRESS = 0xB0,
   VITAMIPS_GE_CMD_CLUT_ADDRESS_HIGH = 0xB1,
+  VITAMIPS_GE_CMD_TRANSFER_SRC = 0xB2,
+  VITAMIPS_GE_CMD_TRANSFER_SRC_WIDTH = 0xB3,
+  VITAMIPS_GE_CMD_TRANSFER_DST = 0xB4,
+  VITAMIPS_GE_CMD_TRANSFER_DST_WIDTH = 0xB5,
   VITAMIPS_GE_CMD_TEXTURE_SIZE_0 = 0xB8,
   VITAMIPS_GE_CMD_TEXTURE_MAP_MODE = 0xC0,
   VITAMIPS_GE_CMD_TEXTURE_SHADE = 0xC1,
@@ -200,6 +219,7 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_TEXTURE_WRAP = 0xC7,
   VITAMIPS_GE_CMD_TEXTURE_LEVEL = 0xC8,
   VITAMIPS_GE_CMD_TEXTURE_FUNCTION = 0xC9,
+  VITAMIPS_GE_CMD_TEXTURE_ENV_COLOR = 0xCA,
   VITAMIPS_GE_CMD_TEXTURE_FLUSH = 0xCB,
   VITAMIPS_GE_CMD_TEXTURE_SYNC = 0xCC,
   /* sceGuFog(near, far, color) emits far, 1/(far-near) and the color. */
@@ -218,6 +238,9 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_SCISSOR2 = 0xD5,
   VITAMIPS_GE_CMD_MIN_DEPTH = 0xD6,
   VITAMIPS_GE_CMD_MAX_DEPTH = 0xD7,
+  VITAMIPS_GE_CMD_COLOR_TEST = 0xD8,
+  VITAMIPS_GE_CMD_COLOR_REF = 0xD9,
+  VITAMIPS_GE_CMD_COLOR_MASK = 0xDA,
   VITAMIPS_GE_CMD_ALPHA_TEST = 0xDB,
   VITAMIPS_GE_CMD_STENCIL_TEST = 0xDC,
   VITAMIPS_GE_CMD_STENCIL_OP = 0xDD,
@@ -225,10 +248,26 @@ enum VitaMipsGeCommand {
   VITAMIPS_GE_CMD_BLEND_MODE = 0xDF,
   VITAMIPS_GE_CMD_BLEND_FIXED_SRC = 0xE0,
   VITAMIPS_GE_CMD_BLEND_FIXED_DST = 0xE1,
+  VITAMIPS_GE_CMD_DITHER_0 = 0xE2,
+  VITAMIPS_GE_CMD_LOGIC_OP = 0xE6,
   VITAMIPS_GE_CMD_DEPTH_MASK = 0xE7,
   VITAMIPS_GE_CMD_MASK_RGB = 0xE8,
   VITAMIPS_GE_CMD_MASK_ALPHA = 0xE9,
-  VITAMIPS_GE_CMD_TRANSFER_START = 0xEA
+  VITAMIPS_GE_CMD_TRANSFER_START = 0xEA,
+  VITAMIPS_GE_CMD_TRANSFER_SRC_POS = 0xEB,
+  VITAMIPS_GE_CMD_TRANSFER_DST_POS = 0xEC,
+  VITAMIPS_GE_CMD_TRANSFER_SIZE = 0xEE,
+  /* Immediate vertex registers; IMM_ALPHA_PRIM is the one that emits. */
+  VITAMIPS_GE_CMD_IMM_X = 0xF0,
+  VITAMIPS_GE_CMD_IMM_Y = 0xF1,
+  VITAMIPS_GE_CMD_IMM_Z = 0xF2,
+  VITAMIPS_GE_CMD_IMM_S = 0xF3,
+  VITAMIPS_GE_CMD_IMM_T = 0xF4,
+  VITAMIPS_GE_CMD_IMM_Q = 0xF5,
+  VITAMIPS_GE_CMD_IMM_COLOR = 0xF6,
+  VITAMIPS_GE_CMD_IMM_ALPHA_PRIM = 0xF7,
+  VITAMIPS_GE_CMD_IMM_FOG = 0xF8,
+  VITAMIPS_GE_CMD_IMM_SPECULAR = 0xF9
 };
 
 enum VitaMipsGeClearFlag {
@@ -247,7 +286,15 @@ enum VitaMipsGeSignalBehavior {
   VITAMIPS_GE_SIGNAL_SYNC = 0x08,
   VITAMIPS_GE_SIGNAL_JUMP = 0x10,
   VITAMIPS_GE_SIGNAL_CALL = 0x11,
-  VITAMIPS_GE_SIGNAL_RET = 0x12
+  VITAMIPS_GE_SIGNAL_RET = 0x12,
+  VITAMIPS_GE_SIGNAL_RJUMP = 0x13,
+  VITAMIPS_GE_SIGNAL_RCALL = 0x14,
+  VITAMIPS_GE_SIGNAL_OJUMP = 0x15,
+  VITAMIPS_GE_SIGNAL_OCALL = 0x16,
+  VITAMIPS_GE_SIGNAL_RTBP0 = 0x20,
+  VITAMIPS_GE_SIGNAL_OTBP0 = 0x28,
+  VITAMIPS_GE_SIGNAL_RCBP = 0x30,
+  VITAMIPS_GE_SIGNAL_OCBP = 0x38
 };
 
 enum VitaMipsGeDecodeResult {
@@ -263,7 +310,20 @@ enum VitaMipsGeDecodeResult {
   VITAMIPS_GE_DECODE_BAD_FLOW_TARGET = -5,
   VITAMIPS_GE_DECODE_CALL_OVERFLOW = -6,
   VITAMIPS_GE_DECODE_CALL_UNDERFLOW = -7,
-  VITAMIPS_GE_DECODE_BAD_SIGNAL = -8
+  VITAMIPS_GE_DECODE_BAD_SIGNAL = -8,
+  VITAMIPS_GE_DECODE_SOFT_STACK = -9
+};
+
+/* VitaMipsGePrimitive.type beyond the GE's own primitive numbers: other work the
+   decoder hands to the same backend callback. */
+enum VitaMipsGeDrawKind {
+  VITAMIPS_GE_DRAW_BEZIER = 8,
+  VITAMIPS_GE_DRAW_SPLINE = 9,
+  VITAMIPS_GE_DRAW_TRANSFER = 10,
+  /* Returns a positive value when the box may be visible. */
+  VITAMIPS_GE_DRAW_BOUNDING_BOX = 11,
+  /* CLOAD: the palette is read now, not when a draw later samples it. */
+  VITAMIPS_GE_DRAW_CLUT_LOAD = 12
 };
 
 typedef struct VitaMipsGeRasterState {
@@ -317,7 +377,21 @@ typedef struct VitaMipsGeRasterState {
   uint8_t clear_flags;
   /* SHADE: zero is flat, which is what libpspgu's sceGuInit leaves. */
   uint8_t shade_smooth;
-  uint8_t reserved[1];
+  uint8_t color_test_enabled;
+  uint8_t color_func;
+  uint8_t logic_enabled;
+  uint8_t logic_op;
+  uint8_t dither_enabled;
+  uint8_t depth_clamp_enabled;
+  uint8_t antialias_enabled;
+  uint8_t reserved;
+  uint32_t color_ref;
+  uint32_t color_mask;
+  uint32_t mask_rgb;
+  uint32_t mask_alpha;
+  uint32_t texture_env;
+  /* One packed row per DITH command: four signed nibbles. */
+  uint16_t dither_rows[4];
   /* Draw target published by FBP/FBW/PSM: full PSP address (eDRAM offsets
      already rebased onto the emulated eDRAM window), stride in pixels and
      PSP framebuffer pixel format. The backend renders into this memory. */
@@ -357,6 +431,7 @@ typedef struct VitaMipsGeTextureState {
   uint8_t wrap_v;
   uint8_t function;
   uint8_t component;
+  uint8_t color_doubling;
   uint8_t clut_format;
   uint8_t clut_shift;
   uint8_t clut_mask;
@@ -368,7 +443,7 @@ typedef struct VitaMipsGeTextureState {
   uint8_t shade_v_light;
   uint8_t level_mode;
   int8_t level_bias_16;
-  uint8_t reserved[3];
+  uint8_t reserved[2];
   float level_slope;
 } VitaMipsGeTextureState;
 
@@ -401,17 +476,56 @@ typedef struct VitaMipsGeLightingState {
   uint8_t mode;
 } VitaMipsGeLightingState;
 
-/* Live taints raised by unsupported commands whose CURRENT argument makes
-   correct output impossible (record_unsupported() in ge.c). While any bit
-   is set the backend must reject draws instead of rendering wrong results;
-   enable-style commands clear their bit when the feature is turned back
-   off, mirroring persistent PSP state. ORIGIN never clears: once jump
-   origins are wrong, later addressing cannot be trusted. */
-#define VITAMIPS_GE_UNSUPPORTED_ORIGIN (1u << 0)
-#define VITAMIPS_GE_UNSUPPORTED_COLOR_TEST (1u << 1)
-#define VITAMIPS_GE_UNSUPPORTED_LOGIC_OP (1u << 2)
-#define VITAMIPS_GE_UNSUPPORTED_MASK_RGB (1u << 3)
-#define VITAMIPS_GE_UNSUPPORTED_MASK_ALPHA (1u << 4)
+/* Backend-only normalized vertex. It must never be used as a PSP VTYPE. */
+typedef struct VitaMipsGeVertex VitaMipsGeVertex;
+struct VitaMipsGeVertex {
+  uint32_t color;
+  float x;
+  float y;
+  float z;
+  float u;
+  float v;
+  float nx;
+  float ny;
+  float nz;
+  /* Screen-space primitives carry what the 3D vertex shader would compute:
+     fog factor (1 is no fog) and the separate specular colour. */
+  float fog;
+  uint32_t specular;
+};
+
+typedef struct VitaMipsGeSoftFrame {
+  uint32_t return_address;
+  uint32_t offset;
+  uint32_t base;
+  uint32_t call_return[VITAMIPS_GE_CALL_STACK_DEPTH];
+  uint32_t call_offset[VITAMIPS_GE_CALL_STACK_DEPTH];
+  uint8_t call_depth;
+} VitaMipsGeSoftFrame;
+
+typedef struct VitaMipsGeTransferState {
+  uint32_t src;
+  uint32_t src_width;
+  uint32_t dst;
+  uint32_t dst_width;
+  uint32_t src_pos;
+  uint32_t dst_pos;
+  uint32_t size;
+} VitaMipsGeTransferState;
+
+typedef struct VitaMipsGePatchState {
+  uint16_t division_u;
+  uint16_t division_v;
+  uint8_t primitive;
+  uint8_t facing;
+  uint8_t cull_enabled;
+} VitaMipsGePatchState;
+
+typedef struct VitaMipsGeImmediateState {
+  uint32_t x, y, z, s, t, q, color, specular, fog;
+  uint32_t count;
+  uint32_t primitive;
+} VitaMipsGeImmediateState;
 
 typedef struct VitaMipsGeState {
   uint32_t command[256];
@@ -436,19 +550,21 @@ typedef struct VitaMipsGeState {
      a later segment resumes exactly there via VitaMipsGeExec.resume_pc. */
   uint32_t stall_pc;
   /* Unsupported-command telemetry, persistent across lists like the rest
-     of the state (NOP and TEXSYNC excluded — true no-ops here):
-     one bit per command byte ever swallowed by the decoder's default arm,
-     a total word count, and a count of whole draw-class commands skipped
-     (BEZIER/SPLINE/TRANSFER_START — content those would have produced is
-     simply missing). unsupported_flags below holds the live taints. */
+     of the state (NOP and TEXSYNC excluded — true no-ops here): one bit per
+     command byte ever swallowed by the decoder's default arm, and a word count. */
   uint32_t unsupported_mask[8];
   uint32_t unsupported_words;
-  uint32_t unsupported_draws;
   /* Draws the backend refused: the list carries on without them. */
   uint32_t rejected_draws;
   VitaMipsGeRasterState raster;
   VitaMipsGeTextureState texture;
   VitaMipsGeLightingState lighting;
+  VitaMipsGeTransferState transfer;
+  VitaMipsGePatchState patch;
+  VitaMipsGeImmediateState immediate;
+  VitaMipsGeSoftFrame soft_stack[VITAMIPS_GE_SOFT_STACK_DEPTH];
+  uint32_t soft_depth;
+  VitaMipsGeVertex immediate_vertices[VITAMIPS_GE_MAX_IMMEDIATE];
   /* Execution-local flow state: two hardware return-address/origin pairs
      (RADR1/OADR1, RADR2/OADR2) and the SIGNAL events raised by this list. */
   uint32_t call_return[VITAMIPS_GE_CALL_STACK_DEPTH];
@@ -459,10 +575,9 @@ typedef struct VitaMipsGeState {
   uint8_t matrix_cursor[4];
   uint8_t bone_cursor;
   uint8_t reverse_normal;
+  uint8_t bbox_result;
   uint8_t saw_finish;
   uint8_t saw_end;
-  /* VITAMIPS_GE_UNSUPPORTED_* bits; nonzero means draws must be rejected. */
-  uint8_t unsupported_flags;
 } VitaMipsGeState;
 
 typedef struct VitaMipsGePrimitive {
@@ -471,6 +586,15 @@ typedef struct VitaMipsGePrimitive {
   uint32_t vertex_address;
   uint32_t index_address;
   uint32_t vertex_type;
+  /* Curves: control points and the edge types of a spline. */
+  uint16_t patch_u;
+  uint16_t patch_v;
+  uint8_t patch_utype;
+  uint8_t patch_vtype;
+  /* Transfers: 32 bits per pixel, else 16. */
+  uint8_t transfer_32bit;
+  /* Immediate vertices, already in canonical form, replace vertex_address. */
+  const VitaMipsGeVertex *canonical;
 } VitaMipsGePrimitive;
 
 typedef struct VitaMipsGeVertexBasic2D {
@@ -480,18 +604,6 @@ typedef struct VitaMipsGeVertexBasic2D {
   float z;
 } VitaMipsGeVertexBasic2D;
 
-/* Backend-only normalized vertex. It must never be used as a PSP VTYPE. */
-typedef struct VitaMipsGeVertex {
-  uint32_t color;
-  float x;
-  float y;
-  float z;
-  float u;
-  float v;
-  float nx;
-  float ny;
-  float nz;
-} VitaMipsGeVertex;
 
 typedef struct VitaMipsGeVertexClear2D {
   uint32_t color;
@@ -500,6 +612,20 @@ typedef struct VitaMipsGeVertexClear2D {
   uint16_t z;
   uint16_t reserved;
 } VitaMipsGeVertexClear2D;
+
+enum VitaMipsGeQuery {
+  VITAMIPS_GE_QUERY_SAVE_CONTEXT = 1,
+  VITAMIPS_GE_QUERY_RESTORE_CONTEXT = 2,
+  /* The operand travels in the bits above the query number. */
+  VITAMIPS_GE_QUERY_GET_COMMAND = 3,
+  VITAMIPS_GE_QUERY_GET_MATRIX = 4,
+  VITAMIPS_GE_QUERY_GET_STACK = 5
+};
+
+/* PspGeContext: every register word, then the matrices the registers cannot
+   rebuild once read out of their FIFO-like data commands. */
+#define VITAMIPS_GE_CONTEXT_WORDS 512u
+#define VITAMIPS_GE_CONTEXT_MATRIX_WORDS (96u + 12u + 12u + 16u + 12u)
 
 typedef int (*VitaMipsGeDrawCallback)(void *context,
                                      const VitaMipsGeState *state,
@@ -567,6 +693,12 @@ void vitamips_ge_state_begin_list(VitaMipsGeState *state);
 void vitamips_ge_state_begin_segment(VitaMipsGeState *state);
 void vitamips_ge_alpha_mask_weights(uint8_t mask, float weights[8]);
 uint8_t vitamips_ge_alpha_mask_reference(uint8_t reference, uint8_t mask);
+void vitamips_ge_state_save(const VitaMipsGeState *state, uint32_t *context);
+void vitamips_ge_state_restore(VitaMipsGeState *state, const uint32_t *context);
+/* PSP_GE_MATRIX_* selector: 0..7 bones, then world, view, projection and texgen.
+   Returns the number of floats written, or 0 for an unknown selector. */
+uint32_t vitamips_ge_state_matrix(const VitaMipsGeState *state, uint32_t selector,
+                                  float *output);
 int vitamips_ge_decode(VitaMipsGeState *state, const uint32_t *words,
                        uint32_t word_count, VitaMipsGeDrawCallback draw,
                        void *draw_context);
@@ -629,7 +761,7 @@ uint32_t vitamips_ge_span_count(void);
 
 _Static_assert(sizeof(VitaMipsGeVertexBasic2D) == 16,
                "basic GE vertex layout");
-_Static_assert(sizeof(VitaMipsGeVertex) == 36,
+_Static_assert(sizeof(VitaMipsGeVertex) == 44,
                "canonical GE vertex layout");
 _Static_assert(sizeof(VitaMipsGeVertexClear2D) == 12,
                "PSPSDK GU clear vertex layout");

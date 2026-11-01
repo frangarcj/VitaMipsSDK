@@ -2,7 +2,7 @@ CC ?= cc
 SDK_ROOT := $(abspath ..)
 CPPFLAGS += -I$(SDK_ROOT)/sdk/common/include
 CFLAGS ?= -O1 -g
-CFLAGS += -std=c11 -Wall -Wextra -Werror -pedantic
+CFLAGS += -std=c11 -Wall -Wextra -Werror -pedantic -Wno-missing-field-initializers
 SANITIZERS ?= -fsanitize=address,undefined
 BUILD_DIR := .build
 RPC_TARGET := $(BUILD_DIR)/test_rpc
@@ -28,6 +28,7 @@ GE_TARGET := $(BUILD_DIR)/test_ge
 GE_VERTEX_TARGET := $(BUILD_DIR)/test_ge_vertex
 GE_PRIMITIVE_TARGET := $(BUILD_DIR)/test_ge_primitive
 GE_TRANSFORM_TARGET := $(BUILD_DIR)/test_ge_transform
+GE_PATCH_TARGET := $(BUILD_DIR)/test_ge_patch
 GE_TEXTURE_CODEC_TARGET := $(BUILD_DIR)/test_ge_texture_codec
 KERMIT_CHANNELS_TARGET := $(BUILD_DIR)/test_kermit_channels
 GPU_ARENA_TARGET := $(BUILD_DIR)/test_gpu_arena
@@ -40,7 +41,7 @@ TARGETS := $(RPC_TARGET) $(DISPATCH_TARGET) $(LOG_TARGET) $(MEMORY_TARGET) \
            $(TIMER_TARGET) $(MODULE_TARGET) \
            $(INPUT_TARGET) $(DISPLAY_TARGET) $(MSFS_TARGET) $(AUDIOTARGET) \
            $(AUDIO_QUEUE_TARGET) $(ME_TARGET) $(GE_TARGET) $(GE_VERTEX_TARGET) \
-           $(GE_PRIMITIVE_TARGET) $(GE_TRANSFORM_TARGET) \
+           $(GE_PRIMITIVE_TARGET) $(GE_TRANSFORM_TARGET) $(GE_PATCH_TARGET) \
            $(GE_TEXTURE_CODEC_TARGET) $(KERMIT_CHANNELS_TARGET) \
            $(GPU_ARENA_TARGET) $(SHADER_CACHE_TARGET)
 SOURCE := test_rpc.c
@@ -195,6 +196,15 @@ $(GE_PRIMITIVE_TARGET): test_ge_primitive.c \
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) \
 		test_ge_primitive.c ../sdk/common/src/ge_primitive.c -lm -o $@
 
+$(GE_PATCH_TARGET): test_ge_patch.c ../sdk/common/src/ge_patch.c \
+                   ../sdk/common/src/ge_transform.c ../sdk/common/src/ge.c \
+                   ../sdk/common/include/vitamips/ge_patch.h \
+                   ../sdk/common/include/vitamips/ge.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) \
+		test_ge_patch.c ../sdk/common/src/ge_patch.c \
+		../sdk/common/src/ge_transform.c ../sdk/common/src/ge.c -lm -o $@
+
 $(GE_TRANSFORM_TARGET): test_ge_transform.c ../sdk/common/src/ge_transform.c \
                        ../sdk/common/src/ge.c \
                        ../sdk/common/include/vitamips/ge_transform.h \
@@ -255,6 +265,7 @@ test: $(TARGETS)
 	ASAN_OPTIONS=abort_on_error=1 $(GE_VERTEX_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(GE_PRIMITIVE_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(GE_TRANSFORM_TARGET)
+	ASAN_OPTIONS=abort_on_error=1 $(GE_PATCH_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(GE_TEXTURE_CODEC_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(KERMIT_CHANNELS_TARGET)
 	ASAN_OPTIONS=abort_on_error=1 $(GPU_ARENA_TARGET)

@@ -93,6 +93,7 @@ add_executable(VitaMipsRunner
   ${SDK_ROOT}/sdk/common/src/ge.c
   ${SDK_ROOT}/sdk/common/src/lifecycle.c
   ${SDK_ROOT}/sdk/common/src/ge_primitive.c
+  ${SDK_ROOT}/sdk/common/src/ge_patch.c
   ${SDK_ROOT}/sdk/common/src/ge_texture_codec.c
   ${SDK_ROOT}/sdk/common/src/ge_transform.c
   ${SDK_ROOT}/sdk/common/src/ge_vertex.c
@@ -105,6 +106,7 @@ add_executable(VitaMipsRunner
   ${SDK_ROOT}/sdk/arm/vita/src/msfs.c
   ${SDK_ROOT}/sdk/arm/vita/src/audio.c
   ${SDK_ROOT}/sdk/arm/vita/src/gxm/ge_init.c
+  ${SDK_ROOT}/sdk/arm/vita/src/gxm/ge_special.c
   ${SDK_ROOT}/sdk/arm/vita/src/gxm/ge_scene.c
   ${SDK_ROOT}/sdk/arm/vita/src/gxm/ge_state.c
   ${SDK_ROOT}/sdk/arm/vita/src/gxm/ge_draw.c

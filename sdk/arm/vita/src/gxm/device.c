@@ -11,8 +11,8 @@
 extern int sceClibPrintf(const char *format, ...);
 #endif
 
-#define PATCHER_BUFFER_SIZE (64 * 1024)
-#define PATCHER_USSE_SIZE (64 * 1024)
+#define PATCHER_BUFFER_SIZE (256 * 1024)
+#define PATCHER_USSE_SIZE (256 * 1024)
 
 extern const SceGxmProgram _binary_shaders_clear_v_gxp_start;
 extern const SceGxmProgram _binary_shaders_clear_f_gxp_start;
@@ -171,7 +171,6 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
   gxm->scanout_geometry_uid = -1;
   gxm->psp_depth_uid = gxm->psp_stencil_uid = -1;
   gxm->ext_depth_uid = gxm->ext_stencil_uid = -1;
-  gxm->wide_depth_uid = gxm->wide_stencil_uid = -1;
 
   gxm->last_stage = "sceKernelCreateMutex";
   gxm->mutex = sceKernelCreateMutex("VitaMipsGxm", 0, 0, NULL);
@@ -527,10 +526,16 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
     sceGxmDestroyRenderTarget(gxm->ext_target);
   mapped_free(gxm->ext_depth_uid);
   mapped_free(gxm->ext_stencil_uid);
-  if (gxm->wide_target)
-    sceGxmDestroyRenderTarget(gxm->wide_target);
-  mapped_free(gxm->wide_depth_uid);
-  mapped_free(gxm->wide_stencil_uid);
+  {
+    uint32_t index;
+    for (index = 0u; index < VITAMIPS_GXM_GE_TARGETS; index++) {
+      if (gxm->ge_targets[index].target) {
+        sceGxmDestroyRenderTarget(gxm->ge_targets[index].target);
+        mapped_free(gxm->ge_targets[index].depth_uid);
+        mapped_free(gxm->ge_targets[index].stencil_uid);
+      }
+    }
+  }
   mapped_free(gxm->stencil_uid);
   mapped_free(gxm->depth_uid);
   if (gxm->target)
@@ -594,6 +599,12 @@ int vitamips_vita_gxm_map_shared_cdram(VitaMipsVitaGxm *gxm, void *base,
   gxm->shared_cdram_size = size;
   gxm->shared_cdram_mapped = 1;
   return 0;
+}
+
+void vitamips_vita_gxm_set_uncached_delta(VitaMipsVitaGxm *gxm, intptr_t delta)
+{
+  if (gxm)
+    gxm->shared_uncached_delta = delta;
 }
 
 int vitamips_vita_gxm_map_shared_high(VitaMipsVitaGxm *gxm, void *base,

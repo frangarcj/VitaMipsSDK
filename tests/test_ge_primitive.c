@@ -510,8 +510,50 @@ static void test_rejections(void)
                                      &type, &count) < 0);
 }
 
+static void test_antialias_line(void)
+{
+  VitaMipsGeVertex a;
+  VitaMipsGeVertex b;
+  VitaMipsGeVertex out[16];
+  uint32_t count;
+  memset(&a, 0, sizeof(a));
+  memset(&b, 0, sizeof(b));
+  a.color = 0xff000000u;
+  b.color = 0xff0000ffu;
+  a.x = 10.0f;
+  b.x = 14.0f;
+  /* Through the pixel centres, half a pixel off them, and a quarter. */
+  a.y = b.y = 20.5f;
+  count = vitamips_ge_antialias_line(&a, &b, out, 16u);
+  assert(count == 4u);
+  assert(out[0].x == 10.0f && out[3].x == 13.0f && out[0].y == 20.0f);
+  assert((out[0].color >> 24) == 128u);
+  assert((out[0].color & 0xffu) < (out[3].color & 0xffu));
+  a.y = b.y = 20.0f;
+  count = vitamips_ge_antialias_line(&a, &b, out, 16u);
+  assert(count == 4u && (out[1].color >> 24) == 0u);
+  a.y = b.y = 20.25f;
+  count = vitamips_ge_antialias_line(&a, &b, out, 16u);
+  assert(count == 4u && (out[1].color >> 24) == 64u);
+  /* Walks either way, and a diagonal counts as y-major. */
+  a.y = b.y = 20.5f;
+  count = vitamips_ge_antialias_line(&b, &a, out, 16u);
+  assert(count == 4u && out[0].x == 14.0f && out[3].x == 11.0f);
+  a.x = 10.5f;
+  a.y = 10.5f;
+  b.x = 13.5f;
+  b.y = 13.5f;
+  count = vitamips_ge_antialias_line(&a, &b, out, 16u);
+  assert(count == 3u && out[2].x == 12.0f && out[2].y == 12.0f);
+  assert((out[1].color >> 24) == 128u);
+  /* Capacity bounds it, and a point of a line draws nothing. */
+  assert(vitamips_ge_antialias_line(&a, &b, out, 1u) == 1u);
+  assert(vitamips_ge_antialias_line(&a, &a, out, 16u) == 0u);
+}
+
 int main(void)
 {
+  test_antialias_line();
   {
     VitaMipsGeVertex in[4];
     VitaMipsGeVertex out[6];

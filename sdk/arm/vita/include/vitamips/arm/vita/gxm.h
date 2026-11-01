@@ -91,9 +91,30 @@ uint32_t vitamips_vita_gxm_ge_vertex_arena_stalls(const VitaMipsVitaGxm *gxm);
 /* Rows a GE draw target spans for its FBW: 544 for the Vita-extended mode
    (FBW exactly 960), 512 for the PSP 1024-wide off-screen surface (FBW
    1024), 272 for every other PSP framebuffer. */
-uint32_t vitamips_vita_gxm_ge_target_height(uint32_t frame_stride);
+uint32_t vitamips_vita_gxm_ge_target_height(const VitaMipsGeRasterState *raster);
 /* Blocks until the GPU has retired the latest ended GE scene. */
 int vitamips_vita_gxm_ge_wait_idle(VitaMipsVitaGxm *gxm);
+/* The CPU is about to read this memory: if it may be the current GE target, end
+   the scene and wait for the GPU, so earlier draws of the list are in it. */
+void vitamips_vita_gxm_ge_flush_for_read(VitaMipsVitaGxm *gxm,
+                                         const void *pixels, uint32_t bytes);
+/* Tell GXM how to reach the guest's memory uncached, for CPU copies. */
+void vitamips_vita_gxm_set_uncached_delta(VitaMipsVitaGxm *gxm, intptr_t delta);
+void vitamips_vita_gxm_ge_sync_stencil_alpha(VitaMipsVitaGxm *gxm);
+void vitamips_vita_gxm_ge_sync_stencil_for_read(VitaMipsVitaGxm *gxm,
+                                                const void *pixels,
+                                                uint32_t bytes);
+/* End the open GE scene and wait until the GPU has retired it. */
+void vitamips_vita_gxm_ge_finish_gpu(VitaMipsVitaGxm *gxm);
+/* GE block transfer, ordered with the draws around it. Takes GPU and uncached
+   views of each side: DMA when it can, otherwise an uncached copy. */
+int vitamips_vita_gxm_ge_transfer(VitaMipsVitaGxm *gxm, const void *gpu_source,
+                                  const uint8_t *source, uint32_t src_stride,
+                                  uint32_t src_x, uint32_t src_y,
+                                  void *gpu_destination, uint8_t *destination,
+                                  uint32_t dst_stride, uint32_t dst_x,
+                                  uint32_t dst_y, uint32_t width,
+                                  uint32_t height, uint32_t bpp);
 uint32_t vitamips_vita_gxm_ge_last_fence(const VitaMipsVitaGxm *gxm);
 uint32_t vitamips_vita_gxm_ge_scene_count(const VitaMipsVitaGxm *gxm);
 uint32_t vitamips_vita_gxm_ge_list_count(const VitaMipsVitaGxm *gxm);

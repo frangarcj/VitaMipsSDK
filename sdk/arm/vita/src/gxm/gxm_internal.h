@@ -71,6 +71,34 @@ typedef struct VitaMipsGxmTextureCacheEntry {
   VitaMipsGpuFenceTag fence;
 } VitaMipsGxmTextureCacheEntry;
 
+#define VITAMIPS_GXM_GE_SPECIAL_ENTRIES 32u
+#define VITAMIPS_GXM_GE_TARGETS 6u
+
+/* A render target sized for an off-screen GE surface, with the private depth and
+   stencil a draw without a PSP depth buffer falls back to. */
+typedef struct VitaMipsGxmGeTarget {
+  uint32_t width;
+  uint32_t height;
+  SceGxmRenderTarget *target;
+  SceGxmDepthStencilSurface depth_surface;
+  SceUID depth_uid;
+  SceUID stencil_uid;
+  uint32_t stencil_stride;
+} VitaMipsGxmGeTarget;
+
+/* One generated __nativecolor fragment shader (ge_special.c). */
+typedef struct VitaMipsGxmSpecial {
+  uint32_t key;
+  SceGxmProgram *gxp;
+  SceGxmShaderPatcherId id;
+  SceGxmFragmentProgram *program[2];
+  const SceGxmProgramParameter *quant, *pixel_mask, *tfx_a, *tfx_b, *tfx_c;
+  const SceGxmProgramParameter *tex_env, *alpha_test, *alpha_mask_lo;
+  const SceGxmProgramParameter *alpha_mask_hi, *color_test, *color_mask;
+  const SceGxmProgramParameter *src_f, *src_k, *dst_f, *dst_k, *blend_op;
+  const SceGxmProgramParameter *dither[4], *depth_range, *sampler;
+} VitaMipsGxmSpecial;
+
 typedef struct VitaMipsGxmBlendCacheEntry {
   SceGxmFragmentProgram *program;
   uint32_t blend_key;
@@ -133,6 +161,9 @@ struct VitaMipsVitaGxm {
   SceGxmFragmentProgram *ge_fragment_program;
   SceGxmFragmentProgram *ge_fragment_3d_program;
   SceGxmFragmentProgram *ge_fragment_no_color_program;
+  /* Clears write alpha (stencil) only when asked; draws never do. */
+  SceGxmFragmentProgram *ge_fragment_clear_all_program;
+  SceGxmFragmentProgram *ge_fragment_clear_alpha_program;
   SceGxmFragmentProgram *ge_alpha_fragment_program;
   SceGxmFragmentProgram *ge_alpha_fragment_3d_program;
   SceGxmVertexProgram *ge_texture_vertex_program;
@@ -189,16 +220,22 @@ struct VitaMipsVitaGxm {
   const SceGxmProgramParameter *ge_texture_scale_offset_parameter;
   const SceGxmProgramParameter *ge_texture_matrix_mode_parameter;
   const SceGxmProgramParameter *ge_texture_uv_projection_parameter;
-  const SceGxmProgramParameter *ge_texture_modulate_parameter;
-  const SceGxmProgramParameter *ge_texture_alpha_parameter;
+  const SceGxmProgramParameter *ge_depth_clamp_parameter;
+  const SceGxmProgramParameter *ge_texture_depth_clamp_parameter;
+  const SceGxmProgramParameter *ge_fog_color_2d_parameter;
+  const SceGxmProgramParameter *ge_texture_fog_color_2d_parameter;
+  const SceGxmProgramParameter *ge_texture_env_u_parameter;
+  const SceGxmProgramParameter *ge_texture_env_v_parameter;
+  const SceGxmProgramParameter *ge_tfx_a_parameter[2];
+  const SceGxmProgramParameter *ge_tfx_b_parameter[2];
+  const SceGxmProgramParameter *ge_tfx_c_parameter[2];
+  const SceGxmProgramParameter *ge_tex_env_parameter[2];
   const SceGxmProgramParameter *ge_alpha_test_parameter;
   const SceGxmProgramParameter *ge_alpha_mask_lo_parameter;
   const SceGxmProgramParameter *ge_alpha_mask_hi_parameter;
   const SceGxmProgramParameter *ge_texture_alpha_test_parameter;
   const SceGxmProgramParameter *ge_texture_alpha_mask_lo_parameter;
   const SceGxmProgramParameter *ge_texture_alpha_mask_hi_parameter;
-  const SceGxmProgramParameter *ge_texture_alpha_modulate_parameter;
-  const SceGxmProgramParameter *ge_texture_alpha_component_parameter;
   uint32_t ge_texture_sampler;
   uint32_t ge_texture_alpha_sampler;
   const SceGxmProgramParameter *color_parameter;
@@ -251,6 +288,21 @@ struct VitaMipsVitaGxm {
   /* GPU-idle waits (sceGeDrawSync) that actually blocked on that fence. */
   uint32_t ge_gpu_idle_waits;
   uint32_t ge_scene_count;
+  /* Stencil plane of the last stencil scene, owed to framebuffer alpha. */
+  uint8_t *ge_stencil_plane;
+  uint32_t ge_stencil_plane_stride;
+  void *ge_stencil_frame;
+  uint32_t ge_stencil_frame_stride;
+  uint32_t ge_stencil_format;
+  uint32_t ge_stencil_width;
+  uint32_t ge_stencil_height;
+  int ge_stencil_dirty;
+  /* The plane holds this framebuffer's alpha. */
+  int ge_stencil_valid;
+  /* The next scene clears the whole plane, so loading it is wasted. */
+  int ge_stencil_overwrite;
+  /* cached shared memory + delta = its uncached alias. */
+  intptr_t shared_uncached_delta;
   uint32_t ge_list_count;
   /* Highest vertex-arena cursor observed at a successful reservation: the
      most normalized vertices any single arena has held live at once, across
@@ -261,6 +313,7 @@ struct VitaMipsVitaGxm {
       ge_texture_cache[VITAMIPS_GXM_GE_TEXTURE_CACHE_ENTRIES];
   VitaMipsGxmBlendCacheEntry
       ge_blend_cache[VITAMIPS_GXM_GE_BLEND_CACHE_ENTRIES];
+  VitaMipsGxmSpecial ge_special[VITAMIPS_GXM_GE_SPECIAL_ENTRIES];
   /* PSP-resolution GE target: scenes render into the actual framebuffer
      bytes in shared CDRAM (hardware semantics - memory is the single
      source of truth; the 60Hz scanout below presents it). */
@@ -283,10 +336,7 @@ struct VitaMipsVitaGxm {
   /* PSP 1024x512 GE target for FBW 1024, dedicated for the same reason as
      ext_target. Created on first use so titles that never draw there do
      not pay its 4 MiB of private depth/stencil. */
-  SceGxmRenderTarget *wide_target;
-  SceGxmDepthStencilSurface wide_depth_surface;
-  SceUID wide_depth_uid;
-  SceUID wide_stencil_uid;
+  VitaMipsGxmGeTarget ge_targets[VITAMIPS_GXM_GE_TARGETS];
   SceGxmColorSurface ge_frame_surface;
   SceGxmDepthStencilSurface ge_depth_surface;
   void *ge_frame_pixels;

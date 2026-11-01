@@ -39,6 +39,16 @@ uint64_t vitamips_ge_texture_content_hash(const void *data, uint32_t size)
       UINT64_C(14695981039346656037), data, size);
 }
 
+/* Sampling state that does not change the staged texture. */
+static void clear_sampling_fields(VitaMipsGeTextureState *state)
+{
+  state->scale_u = state->scale_v = 0.0f;
+  state->offset_u = state->offset_v = 0.0f;
+  state->function = state->component = state->color_doubling = 0u;
+  state->map_mode = state->projection_mode = 0u;
+  state->shade_u_light = state->shade_v_light = 0u;
+}
+
 int vitamips_ge_texture_descriptor_matches(
     const VitaMipsGeTextureState *cached,
     const VitaMipsGeTextureState *candidate)
@@ -56,7 +66,13 @@ int vitamips_ge_texture_descriptor_matches(
    * previous deliberate exclusion of flush_sequence; see
    * ARCHITECTURE_PERFORMANCE_REVIEW.md P2 "Texture cache hits still scan
    * and invalidate complete textures".) */
-  return memcmp(cached, candidate, sizeof(*cached)) == 0;
+  {
+    VitaMipsGeTextureState a = *cached;
+    VitaMipsGeTextureState b = *candidate;
+    clear_sampling_fields(&a);
+    clear_sampling_fields(&b);
+    return memcmp(&a, &b, sizeof(a)) == 0;
+  }
 }
 
 int vitamips_ge_texture_descriptor_matches_ignoring_flush(
@@ -74,7 +90,7 @@ int vitamips_ge_texture_descriptor_matches_ignoring_flush(
    * generation match above stays the only zero-content-read hit proof. */
   masked = *candidate;
   masked.flush_sequence = cached->flush_sequence;
-  return memcmp(cached, &masked, sizeof(masked)) == 0;
+  return vitamips_ge_texture_descriptor_matches(cached, &masked);
 }
 
 int vitamips_ge_unswizzle_texture(const void *source, uint32_t source_stride,
@@ -259,6 +275,189 @@ int vitamips_ge_reorder_dxt(uint32_t format, const void *source,
       x_twiddle = (x_twiddle - x_twiddle_mask) & x_twiddle_mask;
     }
     y_twiddle = (y_twiddle - y_twiddle_mask) & y_twiddle_mask;
+  }
+  return 0;
+}
+
+static uint32_t expand_16bit(uint32_t format, uint32_t packed)
+{
+  uint32_t r;
+  uint32_t g;
+  uint32_t b;
+  uint32_t a;
+  if (format == 0u) {
+    r = packed & 0x1fu;
+    g = (packed >> 5) & 0x3fu;
+    b = (packed >> 11) & 0x1fu;
+    r = (r << 3) | (r >> 2);
+    g = (g << 2) | (g >> 4);
+    b = (b << 3) | (b >> 2);
+    a = 0xffu;
+  } else if (format == 1u) {
+    r = packed & 0x1fu;
+    g = (packed >> 5) & 0x1fu;
+    b = (packed >> 10) & 0x1fu;
+    r = (r << 3) | (r >> 2);
+    g = (g << 3) | (g >> 2);
+    b = (b << 3) | (b >> 2);
+    a = (packed & 0x8000u) ? 0xffu : 0u;
+  } else {
+    r = (packed & 0x0fu) * 17u;
+    g = ((packed >> 4) & 0x0fu) * 17u;
+    b = ((packed >> 8) & 0x0fu) * 17u;
+    a = ((packed >> 12) & 0x0fu) * 17u;
+  }
+  return r | (g << 8) | (b << 16) | (a << 24);
+}
+
+static uint32_t clut_rgba(const VitaMipsGeTextureState *state,
+                          const uint8_t *clut, uint32_t raw)
+{
+  uint32_t mask = state->clut_format == 3u ? 0xffu : 0x1ffu;
+  uint32_t index = vitamips_ge_clut_index(raw, state->clut_shift, state->clut_mask,
+                                          state->clut_start,
+                                          state->clut_format) & mask;
+  if (state->clut_format == 3u) {
+    uint32_t color;
+    memcpy(&color, clut + index * 4u, sizeof(color));
+    return color;
+  }
+  {
+    uint16_t packed;
+    memcpy(&packed, clut + index * 2u, sizeof(packed));
+    return expand_16bit(state->clut_format, packed);
+  }
+}
+
+/* One byte of a level, whether stored swizzled (tiles of 16 bytes by 8 rows) or
+   in plain rows. */
+static uint8_t level_byte(const VitaMipsGeTextureState *state, const uint8_t *source,
+                          uint32_t stride, uint32_t x, uint32_t y)
+{
+  if (state->swizzled) {
+    uint32_t tiles_per_row = stride / 16u;
+    uint32_t tile = (y / 8u) * tiles_per_row + x / 16u;
+    return source[tile * 128u + (y & 7u) * 16u + (x & 15u)];
+  }
+  return source[y * stride + x];
+}
+
+static void dxt_palette(const uint8_t *block, int dxt1, uint32_t palette[4])
+{
+  uint16_t c0;
+  uint16_t c1;
+  uint32_t a;
+  uint32_t b;
+  uint32_t channel;
+  /* A PSP block keeps its index word first, then the two colours. */
+  memcpy(&c0, block + 4u, 2u);
+  memcpy(&c1, block + 6u, 2u);
+  /* PSP DXT colours keep blue in the low bits. */
+  a = expand_16bit(0u, c0);
+  b = expand_16bit(0u, c1);
+  a = ((a & 0xffu) << 16) | (a & 0xff00u) | ((a >> 16) & 0xffu) | 0xff000000u;
+  b = ((b & 0xffu) << 16) | (b & 0xff00u) | ((b >> 16) & 0xffu) | 0xff000000u;
+  palette[0] = a;
+  palette[1] = b;
+  palette[2] = 0xff000000u;
+  palette[3] = 0xff000000u;
+  for (channel = 0u; channel < 24u; channel += 8u) {
+    uint32_t x = (a >> channel) & 0xffu;
+    uint32_t y = (b >> channel) & 0xffu;
+    if (!dxt1 || c0 > c1) {
+      palette[2] |= ((2u * x + y) / 3u) << channel;
+      palette[3] |= ((x + 2u * y) / 3u) << channel;
+    } else {
+      palette[2] |= ((x + y) / 2u) << channel;
+    }
+  }
+  if (dxt1 && c0 <= c1)
+    palette[3] = 0u;
+}
+
+int vitamips_ge_decode_level_rgba(const VitaMipsGeTextureState *state,
+                                  uint32_t level, const void *source,
+                                  const void *clut, void *destination,
+                                  uint32_t destination_stride)
+{
+  const uint8_t *in = source;
+  uint8_t *out = destination;
+  uint32_t width = state->width[level];
+  uint32_t height = state->height[level];
+  uint32_t format = state->pixel_format;
+  uint32_t stride = vitamips_ge_texture_row_bytes(state->buffer_width[level],
+                                                  format);
+  uint32_t x;
+  uint32_t y;
+  if (!in || !out || stride == 0u || (format >= 4u && format <= 7u && !clut))
+    return -1;
+  if (format >= 8u) {
+    /* The colour half comes first, then the alpha half. */
+    uint32_t block_bytes = format == 8u ? 8u : 16u;
+    uint32_t blocks_wide = (state->buffer_width[level] + 3u) / 4u;
+    for (y = 0u; y < height; y++) {
+      for (x = 0u; x < width; x++) {
+        const uint8_t *block = in + (y / 4u) * blocks_wide * block_bytes +
+            (x / 4u) * block_bytes;
+        uint32_t palette[4];
+        uint32_t bit = (y & 3u) * 8u + (x & 3u) * 2u;
+        uint32_t indices;
+        uint32_t color;
+        dxt_palette(block, format == 8u, palette);
+        memcpy(&indices, block, sizeof(indices));
+        color = palette[(indices >> bit) & 3u];
+        if (format == 9u) {
+          uint16_t row;
+          uint32_t nibble;
+          memcpy(&row, block + 8u + (y & 3u) * 2u, sizeof(row));
+          nibble = (row >> ((x & 3u) * 4u)) & 15u;
+          color = (color & 0x00ffffffu) | ((nibble * 17u) << 24);
+        } else if (format == 10u) {
+          uint32_t a0 = block[14];
+          uint32_t a1 = block[15];
+          uint64_t bits = 0u;
+          uint32_t code;
+          uint32_t alpha;
+          memcpy(&bits, block + 8u, 6u);
+          code = (uint32_t)(bits >> (((y & 3u) * 4u + (x & 3u)) * 3u)) & 7u;
+          if (code == 0u)
+            alpha = a0;
+          else if (code == 1u)
+            alpha = a1;
+          else if (a0 > a1)
+            alpha = ((8u - code) * a0 + (code - 1u) * a1) / 7u;
+          else if (code < 6u)
+            alpha = ((6u - code) * a0 + (code - 1u) * a1) / 5u;
+          else
+            alpha = code == 6u ? 0u : 255u;
+          color = (color & 0x00ffffffu) | (alpha << 24);
+        }
+        memcpy(out + y * destination_stride + x * 4u, &color, sizeof(color));
+      }
+    }
+    return 0;
+  }
+  for (y = 0u; y < height; y++) {
+    for (x = 0u; x < width; x++) {
+      uint32_t color;
+      if (format == 4u) {
+        uint32_t packed = level_byte(state, in, stride, x / 2u, y);
+        color = clut_rgba(state, clut, (x & 1u) ? packed >> 4 : packed & 15u);
+      } else if (format == 5u) {
+        color = clut_rgba(state, clut, level_byte(state, in, stride, x, y));
+      } else {
+        uint32_t bytes = format == 3u || format == 7u ? 4u :
+                         format == 6u || format <= 2u ? 2u : 1u;
+        uint32_t raw = 0u;
+        uint32_t byte;
+        for (byte = 0u; byte < bytes; byte++)
+          raw |= (uint32_t)level_byte(state, in, stride, x * bytes + byte, y)
+                 << (byte * 8u);
+        color = format >= 6u ? clut_rgba(state, clut, raw) :
+                format == 3u ? raw : expand_16bit(format, raw);
+      }
+      memcpy(out + y * destination_stride + x * 4u, &color, sizeof(color));
+    }
   }
   return 0;
 }

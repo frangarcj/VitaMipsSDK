@@ -104,7 +104,7 @@ int main(void)
   sceGuEnable(GU_LIGHT0);
 
   draw_panel(-1.8f, 1.0f); /* baseline dot = sqrt(1/2) */
-  draw_panel(0.0f, 2.0f);  /* inverse-transpose dot = 2/sqrt(5) */
+  draw_panel(0.0f, 2.0f);  /* world-matrix normal dot = 1/sqrt(5) */
 
   sceGuTexMode(GU_PSM_8888, 0, 0, 0);
   sceGuTexImage(0, 8, 8, 8, gray_texture);
@@ -115,7 +115,7 @@ int main(void)
   sceGuTexOffset(0.0f, 0.0f);
   sceGuTexMapMode(GU_TEXTURE_COORDS, 0, 0);
   sceGuEnable(GU_TEXTURE_2D);
-  draw_panel(1.8f, 2.0f);  /* same corrected normal, then gray modulation */
+  draw_panel(1.8f, 2.0f);  /* same scaled normal, then gray modulation */
 
   finish_bytes = sceGuFinish();
   sync_result = sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);

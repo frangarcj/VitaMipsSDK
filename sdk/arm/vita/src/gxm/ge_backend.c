@@ -1,5 +1,6 @@
 #include <vitamips/arm/vita/ge_gxm.h>
 #include <vitamips/ge.h>
+#include <vitamips/ge_patch.h>
 #include <vitamips/ge_primitive.h>
 #include <vitamips/ge_texture_codec.h>
 #include <vitamips/ge_transform.h>
@@ -27,7 +28,7 @@ static void *map_frame_target(VitaMipsVitaGeGxm *backend,
   if (address < 0x04200000u)
     address = VITAMIPS_GE_EDRAM_PSP_ADDR +
               (address & (VITAMIPS_GE_EDRAM_SIZE - 1u));
-  bytes = stride * vitamips_vita_gxm_ge_target_height(stride) *
+  bytes = stride * vitamips_vita_gxm_ge_target_height(raster) *
           (raster->frame_format == 3u ? 4u : 2u);
   /* GPU-write/GPU-read target: the ARM CPU never touches these bytes, so
      no cache maintenance - a full-framebuffer invalidate per draw cost
@@ -47,7 +48,7 @@ static void *map_depth_target(VitaMipsVitaGeGxm *backend,
 {
   uint32_t address = raster->depth_address;
   uint32_t stride = raster->depth_stride;
-  uint32_t height = vitamips_vita_gxm_ge_target_height(raster->frame_stride);
+  uint32_t height = vitamips_vita_gxm_ge_target_height(raster);
   uint32_t bytes;
   if (stride == 0u || stride > 1024u)
     return NULL;
@@ -141,6 +142,13 @@ void vitamips_vita_ge_gxm_publish_retired(VitaMipsVitaGeGxm *backend)
 /* Flat shading output, too big for the stack; only the GE thread draws. */
 static VitaMipsGeVertex g_flat_lines[VITAMIPS_GE_MAX_PROJECTED_VERTICES];
 static VitaMipsGeVertex g_flat_triangles[VITAMIPS_GE_MAX_LOWERED_VERTICES];
+/* One antialiased line, longest across a 1024-wide surface. */
+#define GE_AA_LINE_POINTS 1025u
+#define GE_AA_DRAW_POINTS 512u
+static VitaMipsGeVertex g_aa_points[GE_AA_LINE_POINTS];
+
+/* The GE's palette cache: what CLOAD last read. */
+static uint8_t g_clut_shadow[1024];
 
 static int reject_draw(const VitaMipsGeState *state,
                        const VitaMipsGePrimitive *primitive, int line)
@@ -164,24 +172,10 @@ static int reject_draw(const VitaMipsGeState *state,
   return -1;
 }
 
-static int lighting_supported(const VitaMipsGeState *state,
-                              const VitaMipsGeVertexLayout *layout,
-                              const VitaMipsGePrimitive *primitive)
+static int draw_primitive(VitaMipsVitaGeGxm *backend,
+                          const VitaMipsGeState *state,
+                          const VitaMipsGePrimitive *primitive)
 {
-  /* Through mode ignores lighting. The vertex shader lights triangles; the
-     CPU-expanded screen primitives have no lighting path yet. */
-  if (!state->raster.lighting_enabled || layout->transformed_2d)
-    return 1;
-  return primitive->type >= VITAMIPS_GE_PRIMITIVE_TRIANGLES &&
-      primitive->type != VITAMIPS_GE_PRIMITIVE_SPRITES;
-}
-
-int vitamips_vita_ge_gxm_draw(void *context,
-
-                              const VitaMipsGeState *state,
-                              const VitaMipsGePrimitive *primitive)
-{
-  VitaMipsVitaGeGxm *backend = context;
   VitaMipsGeVertex expanded[VITAMIPS_GE_MAX_PRIMITIVE_VERTICES];
   VitaMipsGeVertex projected[VITAMIPS_GE_MAX_PROJECTED_VERTICES];
   VitaMipsGeVertex lowered[VITAMIPS_GE_MAX_LOWERED_VERTICES];
@@ -202,7 +196,7 @@ int vitamips_vita_ge_gxm_draw(void *context,
   uint32_t render_vertex_type;
   int screen_primitive;
   int projected_to_screen;
-  int texture_needs_uv;
+  int clear_project;
 
   /* A PSP PRIM count is a 16-bit field (see VITAMIPS_GE_CMD_PRIM decoding in
      sdk/common/src/ge.c); primitives above VITAMIPS_GE_MAX_PRIMITIVE_VERTICES
@@ -210,21 +204,12 @@ int vitamips_vita_ge_gxm_draw(void *context,
      them in bounded windows of at most VITAMIPS_GE_MAX_PRIMITIVE_VERTICES,
      so every actual GXM draw still obeys the 96/576 caps as an invariant;
      see ARCHITECTURE_PERFORMANCE_REVIEW.md P2. */
-  if (!backend || !backend->platform || !backend->gxm || !state ||
-      !primitive || primitive->count == 0u || primitive->count > 0xffffu)
+  if (primitive->count == 0u || primitive->count > 0xffffu)
     return -1;
-  /* An unsupported command left the state in a configuration this
-     pipeline cannot honor (see VITAMIPS_GE_UNSUPPORTED_*): rendering
-     would be wrong, so fail loudly instead. The taint clears when the
-     guest turns the feature back off. */
-  if (state->unsupported_flags)
-    return reject_draw(state, primitive, __LINE__);
-  if (state->raster.clear_enabled) {
+  if (state->raster.clear_enabled && !primitive->canonical &&
+      primitive->vertex_type == VITAMIPS_GE_VTYPE_CLEAR_2D &&
+      primitive->type == VITAMIPS_GE_PRIMITIVE_SPRITES) {
     VitaMipsGeVertexClear2D *clear_vertices;
-    if (primitive->vertex_type != VITAMIPS_GE_VTYPE_CLEAR_2D ||
-        primitive->type != 6u ||
-        primitive->count > UINT32_MAX / sizeof(*clear_vertices))
-      return reject_draw(state, primitive, __LINE__);
     size = primitive->count * (uint32_t)sizeof(*clear_vertices);
     clear_vertices = vitamips_vita_map_mips(
         backend->platform, primitive->vertex_address, size);
@@ -243,44 +228,22 @@ int vitamips_vita_ge_gxm_draw(void *context,
   }
   index_format = primitive->vertex_type & VITAMIPS_GE_VTYPE_INDEX_MASK;
   if (vitamips_ge_vertex_layout(primitive->vertex_type, &layout) < 0 ||
-      !lighting_supported(state, &layout, primitive) ||
       (state->raster.stencil_test_enabled &&
        (state->raster.stencil_fail > 5u ||
         state->raster.stencil_zfail > 5u ||
         state->raster.stencil_zpass > 5u)) ||
-      (state->raster.blend_enabled &&
-       (state->raster.blend_op > 4u ||
-        (state->raster.blend_src > 5u &&
-         state->raster.blend_src != 10u) ||
-        (state->raster.blend_dst > 5u &&
-         state->raster.blend_dst != 10u))) ||
       (index_format != 0u && index_format != VITAMIPS_GE_VTYPE_INDEX_U8 &&
        index_format != VITAMIPS_GE_VTYPE_INDEX_U16) ||
       (index_format != 0u && primitive->index_address == 0u))
     return reject_draw(state, primitive, __LINE__);
-  texture_needs_uv = layout.transformed_2d || state->texture.map_mode == 0u ||
-      (state->texture.map_mode == 1u &&
-       state->texture.projection_mode == 1u);
   if (state->raster.texture_enabled &&
-      ((texture_needs_uv && layout.texture_size == 0u) ||
-       (!layout.transformed_2d &&
-        (state->texture.map_mode > 1u ||
-         (state->texture.map_mode == 1u &&
-          state->texture.projection_mode > 1u))) ||
-       state->texture.address[0] == 0u ||
+      (       state->texture.address[0] == 0u ||
        state->texture.buffer_width[0] == 0u ||
-       state->texture.width[0] == 0u || state->texture.width[0] > 512u ||
-       state->texture.height[0] == 0u || state->texture.height[0] > 512u ||
+       state->texture.width[0] == 0u || state->texture.width[0] > 1024u ||
+       state->texture.height[0] == 0u || state->texture.height[0] > 1024u ||
        state->texture.pixel_format > 10u ||
-       (state->texture.max_mip_level != 0u &&
-            (state->texture.pixel_format > 3u ||
-             state->texture.swizzled || state->texture.level_mode != 0u ||
-             state->texture.level_bias_16 != 0 ||
-             state->texture.min_filter < 4u ||
-             state->texture.min_filter > 7u)) ||
        state->texture.mag_filter > 1u ||
-       state->texture.wrap_u > 1u || state->texture.wrap_v > 1u ||
-       (state->texture.function != 0u && state->texture.function != 3u)))
+       state->texture.wrap_u > 1u || state->texture.wrap_v > 1u))
     return reject_draw(state, primitive, __LINE__);
 
   maximum_index = primitive->count - 1u;
@@ -300,14 +263,17 @@ int vitamips_vita_ge_gxm_draw(void *context,
         maximum_index = value;
     }
   }
-  if (maximum_index > UINT32_MAX / layout.stride - 1u)
-    return reject_draw(state, primitive, __LINE__);
-  size = (maximum_index + 1u) * layout.stride;
-  vertices = vitamips_vita_map_mips(
-      backend->platform, primitive->vertex_address, size);
-  if (!vertices)
-    return reject_draw(state, primitive, __LINE__);
-  vitamips_vita_cache_invalidate(vertices, size);
+  vertices = NULL;
+  if (!primitive->canonical) {
+    if (maximum_index > UINT32_MAX / layout.stride - 1u)
+      return reject_draw(state, primitive, __LINE__);
+    size = (maximum_index + 1u) * layout.stride;
+    vertices = vitamips_vita_map_mips(
+        backend->platform, primitive->vertex_address, size);
+    if (!vertices)
+      return reject_draw(state, primitive, __LINE__);
+    vitamips_vita_cache_invalidate(vertices, size);
+  }
   memset(texture_pixels, 0, sizeof(texture_pixels));
   /* No ARM CPU cache invalidation here: whether these mapped ranges are
    * actually read by the CPU (restage/miss) or never touched at all (cache
@@ -316,9 +282,14 @@ int vitamips_vita_ge_gxm_draw(void *context,
    * TFLUSH-generation cache key. Invalidating unconditionally here is
    * exactly the per-draw full-source cost the texture cache exists to
    * avoid; see ge_texture.c and ARCHITECTURE_PERFORMANCE_REVIEW.md P2. */
+  render_state = state;
   if (state->raster.texture_enabled) {
     uint32_t level;
-    for (level = 0u; level <= state->texture.max_mip_level; level++) {
+    /* min filters below 4 never use the chain, and a level that does not halve
+       the one before it ends it: GXM has no such chain. */
+    uint32_t last = state->texture.min_filter < 4u ? 0u :
+                    state->texture.max_mip_level;
+    for (level = 0u; level <= last; level++) {
       uint32_t expected_width = state->texture.width[0] >> level;
       uint32_t expected_height = state->texture.height[0] >> level;
       uint32_t row_bytes;
@@ -331,8 +302,12 @@ int vitamips_vita_ge_gxm_draw(void *context,
       if (state->texture.address[level] == 0u ||
           state->texture.buffer_width[level] == 0u ||
           state->texture.width[level] != expected_width ||
-          state->texture.height[level] != expected_height)
-        return reject_draw(state, primitive, __LINE__);
+          state->texture.height[level] != expected_height) {
+        if (level == 0u)
+          return reject_draw(state, primitive, __LINE__);
+        last = level - 1u;
+        break;
+      }
       row_bytes = vitamips_ge_texture_row_bytes(
           state->texture.buffer_width[level], state->texture.pixel_format);
       texture_rows = vitamips_ge_texture_rows(
@@ -346,31 +321,50 @@ int vitamips_vita_ge_gxm_draw(void *context,
       if (!texture_pixels[level])
         return reject_draw(state, primitive, __LINE__);
     }
+    if (last != state->texture.max_mip_level) {
+      draw_state = *state;
+      draw_state.texture.max_mip_level = (uint8_t)last;
+      render_state = &draw_state;
+    }
   }
   clut_pixels = NULL;
   if (state->raster.texture_enabled && state->texture.pixel_format >= 4u &&
       state->texture.pixel_format <= 7u) {
     uint32_t clut_size = state->texture.clut_blocks * 32u;
-    if (state->texture.clut_address == 0u ||
-        state->texture.clut_blocks == 0u ||
-        state->texture.clut_format > 3u || clut_size == 0u)
+    if (state->texture.clut_format > 3u)
       return reject_draw(state, primitive, __LINE__);
-    clut_pixels = vitamips_vita_map_mips(
-        backend->platform, state->texture.clut_address, clut_size);
-    if (!clut_pixels)
-      return reject_draw(state, primitive, __LINE__);
+    (void)clut_size;
+    clut_pixels = g_clut_shadow;
   }
   screen_primitive = primitive->type <= VITAMIPS_GE_PRIMITIVE_LINE_STRIP ||
                      primitive->type == VITAMIPS_GE_PRIMITIVE_SPRITES;
   projected_to_screen = screen_primitive && !layout.transformed_2d;
-  if (projected_to_screen && state->raster.texture_enabled)
-    return reject_draw(state, primitive, __LINE__);
   render_vertex_type = primitive->vertex_type;
   if (projected_to_screen)
     render_vertex_type |= VITAMIPS_GE_VTYPE_TRANSFORM_2D;
-  render_state = state;
+  /* Clear mode draws its colour straight, through any primitive. Its programs
+     are 2D, so 3D triangles project here too. */
+  clear_project = state->raster.clear_enabled && !layout.transformed_2d &&
+      !screen_primitive;
+  if (state->raster.clear_enabled) {
+    if (render_state == state)
+      draw_state = *state;
+    draw_state.raster.texture_enabled = 0u;
+    draw_state.raster.alpha_test_enabled = 0u;
+    draw_state.raster.blend_enabled = 0u;
+    draw_state.raster.lighting_enabled = 0u;
+    draw_state.raster.fog_enabled = 0u;
+    draw_state.raster.color_test_enabled = 0u;
+    draw_state.raster.logic_enabled = 0u;
+    draw_state.raster.dither_enabled = 0u;
+    draw_state.raster.mask_rgb = 0u;
+    draw_state.raster.cull_enabled = 0u;
+    render_state = &draw_state;
+    render_vertex_type |= VITAMIPS_GE_VTYPE_TRANSFORM_2D;
+  }
   if (screen_primitive) {
-    draw_state = *state;
+    if (render_state == state)
+      draw_state = *state;
     draw_state.raster.cull_enabled = 0u;
     render_state = &draw_state;
   }
@@ -409,23 +403,36 @@ int vitamips_vita_ge_gxm_draw(void *context,
         uint32_t value = indices ?
             read_index(indices, index_format, chunk.hub_source_index) :
             chunk.hub_source_index;
-        if (vitamips_ge_vertex_decode_state(
-                &layout, state, vertices + value * layout.stride,
-                &expanded[local_count++]) < 0)
+        if (primitive->canonical)
+          expanded[local_count++] = primitive->canonical[value];
+        else if (vitamips_ge_vertex_decode_state(
+                     &layout, state, vertices + value * layout.stride,
+                     &expanded[local_count++]) < 0)
           return reject_draw(state, primitive, __LINE__);
       }
       for (local = 0u; local < chunk.source_count; local++) {
         uint32_t source = chunk.source_start + local;
         uint32_t value =
             indices ? read_index(indices, index_format, source) : source;
-        if (vitamips_ge_vertex_decode_state(
-                &layout, state, vertices + value * layout.stride,
-                &expanded[local_count++]) < 0)
+        if (primitive->canonical)
+          expanded[local_count++] = primitive->canonical[value];
+        else if (vitamips_ge_vertex_decode_state(
+                     &layout, state, vertices + value * layout.stride,
+                     &expanded[local_count++]) < 0)
           return reject_draw(state, primitive, __LINE__);
       }
       lower_input = expanded;
-      if (projected_to_screen) {
+      if (clear_project) {
+        if (vitamips_ge_project_to_screen(state, expanded, local_count,
+                                          projected) < 0)
+          return reject_draw(state, primitive, __LINE__);
+        lower_input = projected;
+      } else if (projected_to_screen) {
         uint32_t projected_count;
+        uint32_t shade;
+        if (!state->raster.clear_enabled)
+          for (shade = 0u; shade < local_count; shade++)
+            vitamips_ge_shade_screen_vertex(state, &expanded[shade]);
         if (vitamips_ge_clip_project_to_screen(
                 state, primitive->type, expanded, local_count,
                 projected, VITAMIPS_GE_MAX_PROJECTED_VERTICES,
@@ -453,9 +460,36 @@ int vitamips_vita_ge_gxm_draw(void *context,
           local_primitive_type = flat_type;
         }
       }
+      if (state->raster.antialias_enabled && !state->raster.clear_enabled &&
+          (local_primitive_type == VITAMIPS_GE_PRIMITIVE_LINES ||
+           local_primitive_type == VITAMIPS_GE_PRIMITIVE_LINE_STRIP)) {
+        uint32_t segment;
+        uint32_t advance =
+            local_primitive_type == VITAMIPS_GE_PRIMITIVE_LINES ? 2u : 1u;
+        for (segment = 0u; segment + 1u < local_count; segment += advance) {
+          uint32_t points = vitamips_ge_antialias_line(
+              &lower_input[segment], &lower_input[segment + 1u], g_aa_points,
+              GE_AA_LINE_POINTS);
+          uint32_t first;
+          for (first = 0u; first < points; first += GE_AA_DRAW_POINTS) {
+            uint32_t left = points - first;
+            if (vitamips_ge_primitive_lower(
+                    VITAMIPS_GE_PRIMITIVE_POINTS, 1, &g_aa_points[first],
+                    left < GE_AA_DRAW_POINTS ? left : GE_AA_DRAW_POINTS, lowered,
+                    VITAMIPS_GE_MAX_LOWERED_VERTICES, &lowered_type,
+                    &lowered_count) < 0 ||
+                vitamips_vita_gxm_ge_draw(
+                    backend->gxm, lowered, lowered_count, render_vertex_type,
+                    lowered_type, render_state, texture_pixels, clut_pixels,
+                    frame_pixels, depth_pixels) < 0)
+              return reject_draw(state, primitive, __LINE__);
+          }
+        }
+        continue;
+      }
       if (vitamips_ge_primitive_lower(
               local_primitive_type,
-              screen_primitive ? 1 : layout.transformed_2d,
+              screen_primitive || clear_project ? 1 : layout.transformed_2d,
               lower_input, local_count, lowered,
               VITAMIPS_GE_MAX_LOWERED_VERTICES, &lowered_type,
               &lowered_count) < 0)
@@ -500,5 +534,225 @@ int vitamips_vita_ge_gxm_draw(void *context,
     if (rc < 0)
       return reject_draw(state, primitive, __LINE__);
     return 0;
+  }
+}
+
+/* CLOAD copies the palette into the GE's cache there and then; later writes to
+   the source do nothing until the next CLOAD. */
+static int load_clut(VitaMipsVitaGeGxm *backend, const VitaMipsGeState *state,
+                     uint32_t blocks)
+{
+  uint32_t bytes = blocks * 32u;
+  void *source = vitamips_vita_map_mips(backend->platform,
+                                        state->texture.clut_address, bytes);
+  if (!source)
+    return -1;
+  /* The palette may come from a surface the GPU is still drawing. */
+  vitamips_vita_gxm_ge_flush_for_read(backend->gxm, source, bytes);
+  vitamips_vita_cache_invalidate(source, bytes);
+  memcpy(g_clut_shadow, source, bytes);
+  return 0;
+}
+
+static uint32_t transfer_address(uint32_t low, uint32_t width)
+{
+  uint32_t address = ((width & 0x00ff0000u) << 8) | (low & 0x00ffffffu);
+  /* libpspgu passes eDRAM relative to its window, as for FBP. */
+  if (address < 0x04200000u)
+    address = VITAMIPS_GE_EDRAM_PSP_ADDR +
+              (address & (VITAMIPS_GE_EDRAM_SIZE - 1u));
+  return address;
+}
+
+static int run_transfer(VitaMipsVitaGeGxm *backend,
+                        const VitaMipsGeState *state,
+                        const VitaMipsGePrimitive *primitive)
+{
+  const VitaMipsGeTransferState *t = &state->transfer;
+  uint32_t bpp = primitive->transfer_32bit ? 4u : 2u;
+  uint32_t src_stride = (t->src_width & 0x7f8u) * bpp;
+  uint32_t dst_stride = (t->dst_width & 0x7f8u) * bpp;
+  uint32_t src_x = t->src_pos & 0x3ffu;
+  uint32_t src_y = (t->src_pos >> 10) & 0x3ffu;
+  uint32_t dst_x = t->dst_pos & 0x3ffu;
+  uint32_t dst_y = (t->dst_pos >> 10) & 0x3ffu;
+  uint32_t width = (t->size & 0x3ffu) + 1u;
+  uint32_t height = ((t->size >> 10) & 0x3ffu) + 1u;
+  uint32_t src_bytes;
+  uint32_t dst_bytes;
+  uint32_t src_address = transfer_address(t->src, t->src_width);
+  uint32_t dst_address = transfer_address(t->dst, t->dst_width);
+  uint8_t *source;
+  uint8_t *destination;
+
+  if (src_stride == 0u || dst_stride == 0u)
+    return reject_draw(state, primitive, __LINE__);
+  src_bytes = (src_y + height) * src_stride;
+  dst_bytes = (dst_y + height) * dst_stride;
+  source = vitamips_vita_map_mips_uncached(backend->platform, src_address,
+                                           src_bytes);
+  destination = vitamips_vita_map_mips_uncached(backend->platform, dst_address,
+                                                dst_bytes);
+  if (!source || !destination)
+    return reject_draw(state, primitive, __LINE__);
+  return vitamips_vita_gxm_ge_transfer(
+      backend->gxm,
+      vitamips_vita_map_mips(backend->platform, src_address, src_bytes), source,
+      src_stride, src_x, src_y,
+      vitamips_vita_map_mips(backend->platform, dst_address, dst_bytes),
+      destination, dst_stride, dst_x, dst_y, width, height, bpp);
+}
+
+static int test_bounding_box(VitaMipsVitaGeGxm *backend,
+                             const VitaMipsGeState *state,
+                             const VitaMipsGePrimitive *primitive)
+{
+  VitaMipsGeVertexLayout layout;
+  const uint8_t *vertices;
+  uint32_t index;
+  uint32_t size;
+  /* An unreadable box draws, as the safe side of a culling hint. */
+  if (vitamips_ge_vertex_layout(primitive->vertex_type, &layout) < 0)
+    return 1;
+  size = primitive->count * layout.stride;
+  vertices = vitamips_vita_map_mips(backend->platform,
+                                    primitive->vertex_address, size);
+  if (!vertices)
+    return 1;
+  vitamips_vita_cache_invalidate((void *)vertices, size);
+  /* Boxes are eight points in practice; a bigger one just tests its start. */
+  {
+    VitaMipsGeVertex decoded[64];
+    uint32_t count = primitive->count < 64u ? primitive->count : 64u;
+    for (index = 0u; index < count; index++)
+      if (vitamips_ge_vertex_decode_state(
+              &layout, state, vertices + index * layout.stride,
+              &decoded[index]) < 0)
+        return 1;
+    return vitamips_ge_bounding_box_visible(state, decoded, count);
+  }
+}
+
+/* Grid storage for one curve; only the GE thread draws. */
+#define PATCH_GRID_VERTICES 8192u
+#define PATCH_CONTROL_POINTS (256u * 256u)
+static VitaMipsGeVertex g_patch_grid[PATCH_GRID_VERTICES];
+static VitaMipsGeVertex g_patch_row[2u * 1024u];
+
+static int draw_patch(VitaMipsVitaGeGxm *backend, const VitaMipsGeState *state,
+                      const VitaMipsGePrimitive *primitive)
+{
+  static VitaMipsGeVertex control[PATCH_CONTROL_POINTS];
+  VitaMipsGeVertexLayout layout;
+  VitaMipsGePrimitive emit;
+  const uint8_t *vertices;
+  const uint8_t *indices = NULL;
+  uint32_t index_format = primitive->vertex_type & VITAMIPS_GE_VTYPE_INDEX_MASK;
+  uint32_t total = (uint32_t)primitive->patch_u * primitive->patch_v;
+  uint32_t maximum = total == 0u ? 0u : total - 1u;
+  uint32_t nu;
+  uint32_t nv;
+  uint32_t row;
+  uint32_t index;
+  uint32_t size;
+  int spline = primitive->type == VITAMIPS_GE_DRAW_SPLINE;
+
+  if (total == 0u || total > PATCH_CONTROL_POINTS ||
+      vitamips_ge_vertex_layout(primitive->vertex_type, &layout) < 0 ||
+      layout.transformed_2d)
+    return reject_draw(state, primitive, __LINE__);
+  if (index_format != 0u) {
+    size = total * (index_format == VITAMIPS_GE_VTYPE_INDEX_U8 ? 1u : 2u);
+    indices = vitamips_vita_map_mips(backend->platform,
+                                     primitive->index_address, size);
+    if (!indices)
+      return reject_draw(state, primitive, __LINE__);
+    vitamips_vita_cache_invalidate((void *)indices, size);
+    maximum = 0u;
+    for (index = 0u; index < total; index++) {
+      uint32_t value = read_index(indices, index_format, index);
+      if (value > maximum)
+        maximum = value;
+    }
+  }
+  size = (maximum + 1u) * layout.stride;
+  vertices = vitamips_vita_map_mips(backend->platform,
+                                    primitive->vertex_address, size);
+  if (!vertices)
+    return reject_draw(state, primitive, __LINE__);
+  vitamips_vita_cache_invalidate((void *)vertices, size);
+  for (index = 0u; index < total; index++) {
+    uint32_t value = indices ? read_index(indices, index_format, index) : index;
+    if (vitamips_ge_vertex_decode_state(&layout, state,
+                                        vertices + value * layout.stride,
+                                        &control[index]) < 0)
+      return reject_draw(state, primitive, __LINE__);
+  }
+  if (vitamips_ge_patch_grid(control, primitive->patch_u, primitive->patch_v,
+                             spline, primitive->patch_utype,
+                             primitive->patch_vtype, state->patch.division_u,
+                             state->patch.division_v, layout.texture_size != 0u,
+                             state->patch.facing, g_patch_grid,
+                             PATCH_GRID_VERTICES, &nu, &nv) < 0)
+    return reject_draw(state, primitive, __LINE__);
+
+  memset(&emit, 0, sizeof(emit));
+  /* The grid is canonical now: morph, weights and indices are spent. */
+  emit.vertex_type = VITAMIPS_GE_VTYPE_TEXTURE_MASK |
+      VITAMIPS_GE_VTYPE_COLOR_8888 | VITAMIPS_GE_VTYPE_NORMAL_MASK |
+      VITAMIPS_GE_VTYPE_VERTEX_F32;
+  if (state->patch.primitive == 2u) {
+    /* Points: every grid vertex once. */
+    emit.type = VITAMIPS_GE_PRIMITIVE_POINTS;
+    emit.count = nu * nv;
+    emit.canonical = g_patch_grid;
+    return draw_primitive(backend, state, &emit);
+  }
+  if (nu > 1024u)
+    return reject_draw(state, primitive, __LINE__);
+  for (row = 0u; row + 1u < nv; row++) {
+    uint32_t column;
+    int result;
+    if (state->patch.primitive == 1u) {
+      /* Lines: the same edges a triangle grid would show. */
+      emit.type = VITAMIPS_GE_PRIMITIVE_LINE_STRIP;
+      emit.count = 0u;
+      for (column = 0u; column < nu; column++) {
+        g_patch_row[emit.count++] = g_patch_grid[row * nu + column];
+        g_patch_row[emit.count++] = g_patch_grid[(row + 1u) * nu + column];
+      }
+    } else {
+      emit.type = VITAMIPS_GE_PRIMITIVE_TRIANGLE_STRIP;
+      emit.count = 0u;
+      for (column = 0u; column < nu; column++) {
+        g_patch_row[emit.count++] = g_patch_grid[row * nu + column];
+        g_patch_row[emit.count++] = g_patch_grid[(row + 1u) * nu + column];
+      }
+    }
+    emit.canonical = g_patch_row;
+    if ((result = draw_primitive(backend, state, &emit)) < 0)
+      return result;
+  }
+  return 0;
+}
+
+int vitamips_vita_ge_gxm_draw(void *context, const VitaMipsGeState *state,
+                              const VitaMipsGePrimitive *primitive)
+{
+  VitaMipsVitaGeGxm *backend = context;
+  if (!backend || !backend->platform || !backend->gxm || !state || !primitive)
+    return -1;
+  switch (primitive->type) {
+  case VITAMIPS_GE_DRAW_BEZIER:
+  case VITAMIPS_GE_DRAW_SPLINE:
+    return draw_patch(backend, state, primitive);
+  case VITAMIPS_GE_DRAW_TRANSFER:
+    return run_transfer(backend, state, primitive);
+  case VITAMIPS_GE_DRAW_BOUNDING_BOX:
+    return test_bounding_box(backend, state, primitive);
+  case VITAMIPS_GE_DRAW_CLUT_LOAD:
+    return load_clut(backend, state, primitive->count);
+  default:
+    return draw_primitive(backend, state, primitive);
   }
 }

@@ -13,6 +13,49 @@
 #include "gxm_internal.h"
 
 #include <vitamips/ge.h>
+#include <vitashark.h>
+
+#define GE_ALPHA_HELPERS \
+    "float geAlphaPass(float alpha, float4 state, " \
+    "float4 maskLo, float4 maskHi) { " \
+    "float a = floor(saturate(alpha)*255.0f+0.5f); " \
+    "float4 qLo = floor(a/float4(1.0f,2.0f,4.0f,8.0f)); " \
+    "float4 qHi = floor(a/float4(16.0f,32.0f,64.0f,128.0f)); " \
+    "float masked = dot(qLo-2.0f*floor(qLo*0.5f),maskLo) + " \
+    "dot(qHi-2.0f*floor(qHi*0.5f),maskHi); " \
+    "float r = state.z; float f = state.y; " \
+    "if (f == 1.0f) return 1.0f; " \
+    "if (f == 2.0f && masked == r) return 1.0f; " \
+    "if (f == 3.0f && masked != r) return 1.0f; " \
+    "if (f == 4.0f && masked < r) return 1.0f; " \
+    "if (f == 5.0f && masked <= r) return 1.0f; " \
+    "if (f == 6.0f && masked > r) return 1.0f; " \
+    "if (f == 7.0f && masked >= r) return 1.0f; return 0.0f; } "
+
+/* Texture function as coefficients, so the few programs serve every TFX mode:
+   rgb = a.x*p + a.y*t + a.z*p*t + a.w*(env-p)*t + b.x*t.a*(t-p), scaled by b.y
+   (colour doubling); alpha = c.x*p.a + c.y*t.a + c.z*p.a*t.a. */
+#define GE_TFX_UNIFORMS \
+    "uniform float4 uTfxA, uniform float4 uTfxB, uniform float3 uTfxC, " \
+    "uniform float3 uTexEnv"
+#define GE_TFX_BODY \
+    "float4 t = tex2D(uTexture, vTexCoord.xy / vTexCoord.z); " \
+    "float3 p = vColor.rgb; " \
+    "float3 rgb = saturate((uTfxA.x*p + uTfxA.y*t.rgb + uTfxA.z*p*t.rgb + " \
+    "uTfxA.w*(uTexEnv-p)*t.rgb + uTfxB.x*t.a*(t.rgb-p))*uTfxB.y + vSpecular); " \
+    "float alpha = uTfxC.x*vColor.a + uTfxC.y*t.a + uTfxC.z*vColor.a*t.a; "
+
+/* ge_special.c */
+/* Zero when the fixed programs can honour this draw. */
+uint32_t ge_special_key(const VitaMipsGeState *state, int transformed_2d);
+int ge_special_bind(VitaMipsVitaGxm *gxm, uint32_t key,
+                    const VitaMipsGeState *state, int transformed_2d,
+                    const SceGxmTexture *texture);
+void ge_tfx_coefficients(const VitaMipsGeState *state, float a[4], float b[4],
+                         float c[3], float env[3]);
+
+/* ge_init.c */
+SceGxmProgram *ge_compile_shader(const char *source, shark_type type);
 
 /* ge_scene.c */
 VitaMipsGeVertex *ge_reserve_vertices_rotating(VitaMipsVitaGxm *gxm,
@@ -20,7 +63,8 @@ VitaMipsGeVertex *ge_reserve_vertices_rotating(VitaMipsVitaGxm *gxm,
 int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
                    uint32_t frame_stride, uint32_t frame_format,
                    void *depth_pixels, uint32_t depth_stride,
-                   uint32_t depth_address, int private_stencil);
+                   uint32_t depth_address, int private_stencil,
+                   uint32_t target_height);
 
 /* ge_state.c */
 void ge_apply_raster(VitaMipsVitaGxm *gxm,
@@ -32,7 +76,9 @@ void ge_apply_clear_clip(VitaMipsVitaGxm *gxm,
                          uint16_t clear_x1, uint16_t clear_y1,
                          uint16_t clear_x2, uint16_t clear_y2);
 int ge_set_inv_half(VitaMipsVitaGxm *gxm,
-                    const SceGxmProgramParameter *parameter);
+                    const SceGxmProgramParameter *parameter,
+                    const SceGxmProgramParameter *fog_parameter,
+                    uint32_t fog_color);
 int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
                        const VitaMipsGeState *state);
 SceGxmFragmentProgram *ge_blend_fragment_program(

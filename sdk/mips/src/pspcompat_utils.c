@@ -25,19 +25,25 @@ void sceKernelDcacheWritebackInvalidateRange(const void *address,
 }
 
 /* Sony's variant is hit-invalidate (0x19): dirty lines are DISCARDED, so a
-   caller whose buffer was rewritten by an external producer (GE transfer,
-   DMA) after unflushed CPU stores still reads the producer's fresh data.
-   VitaMips maps this onto writeback-invalidate (0x1b), which in that exact
-   pattern first pushes the stale dirty lines out and CLOBBERS the fresh
-   data. Today no such producer exists - the GE backend does not execute
-   TRANSFER, so nothing external writes CPU-shadowed buffers - which makes
-   the two equivalent for every current caller while never losing writes.
-   TRIPWIRE: implementing GE block transfer (sceGuCopyImage) makes the
-   difference real; this shim must become a faithful hit-invalidate (with
-   Sony's edge-line writeback for partial lines) in the same change. */
+   caller whose buffer was rewritten by an external producer (GE transfer, DMA)
+   after unflushed CPU stores still reads the producer's fresh data. Lines only
+   partly inside the range hold unrelated data, so they are written back. */
 void sceKernelDcacheInvalidateRange(const void *address, unsigned int size)
 {
-  vitamips_cache_writeback_invalidate_range(address, size);
+  uintptr_t start = (uintptr_t)address;
+  uintptr_t end = start + size;
+  uintptr_t current = start & ~(uintptr_t)63u;
+  if (size == 0u)
+    return;
+  if ((start & 63u) != 0u)
+    vitamips_cache_writeback_invalidate_range((const void *)current, 64u);
+  if ((end & 63u) != 0u)
+    vitamips_cache_writeback_invalidate_range(
+        (const void *)(end & ~(uintptr_t)63u), 64u);
+  for (; current < (end & ~(uintptr_t)63u); current += 64u) {
+    if (current >= start)
+      __asm__ volatile ("cache 0x19, 0(%0)" :: "r"(current) : "memory");
+  }
 }
 
 void sceKernelIcacheInvalidateAll(void)

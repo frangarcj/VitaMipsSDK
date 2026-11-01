@@ -22,6 +22,15 @@ int vitamips_ge_clip_project_to_screen(
     uint32_t *output_type, uint32_t *output_count);
 
 /* PSP fog factor for a vertex in view space (forward points toward -Z). */
+/* For a 3D point, line or sprite, which the CPU expands: do on the model-space
+   vertex what the 3D vertex shader does for triangles (lighting, UV generation
+   and fog). UVs come out in texels, as the 2D path expects. */
+void vitamips_ge_shade_screen_vertex(const VitaMipsGeState *state,
+                                     VitaMipsGeVertex *vertex);
+/* Nonzero unless every model-space vertex is outside the same clip plane. */
+int vitamips_ge_bounding_box_visible(const VitaMipsGeState *state,
+                                     const VitaMipsGeVertex *vertices,
+                                     uint32_t count);
 float vitamips_ge_fog_factor(float view_z, float fog_far, float fog_slope,
                              int enabled);
 

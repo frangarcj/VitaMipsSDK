@@ -158,6 +158,8 @@ int vitamips_ge_vertex_decode(const VitaMipsGeVertexLayout *layout,
   vertex->nx = 0.0f;
   vertex->ny = 0.0f;
   vertex->nz = 1.0f;
+  vertex->fog = 1.0f;
+  vertex->specular = 0u;
   if (layout->texture_size != 0u) {
     for (component = 0; component < 2u; component++) {
       float value;
