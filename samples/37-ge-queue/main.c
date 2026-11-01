@@ -20,6 +20,14 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 #define SCE_ERROR_INVALID_MODE  ((int)0x80000107u)
 #define SCE_ERROR_INVALID_VALUE ((int)0x800001feu)
 
+/* First failed check, so a FAIL names its line instead of a whole sequence. */
+static int g_failed_line;
+#define CHECK(condition) \
+  do { \
+    if (!(condition) && !g_failed_line) \
+      g_failed_line = __LINE__; \
+  } while (0)
+
 static volatile int g_log[8];
 static volatile int g_log_count;
 
@@ -71,7 +79,6 @@ int main(void)
   int qb;
   int brk;
   int sync_result;
-  int pass;
 
   printf("VitaMips GE queue test\n");
   build_list(LIST_A_ADDR, 0xA1u, 0xA2u);
@@ -85,53 +92,56 @@ int main(void)
 
   /* Enqueue A with zero granted words, then break it. */
   qa = sceGeListEnQueue(list_a, list_a, cbid, 0);
-  pass = qa > 0;
-  pass = pass && sceGeBreak(2, 0) == SCE_ERROR_INVALID_MODE;
+  CHECK(qa > 0);
+  CHECK(sceGeBreak(2, 0) == SCE_ERROR_INVALID_MODE);
   brk = sceGeBreak(0, 0);
-  pass = pass && brk == qa;
-  pass = pass && sceGeBreak(0, 0) == SCE_ERROR_ALREADY;
+  CHECK(brk == qa);
+  CHECK(sceGeBreak(0, 0) == SCE_ERROR_ALREADY);
 
   /* Granting words to a paused list must not execute anything. */
-  pass = pass && sceGeListUpdateStallAddr(
-                     qa, (void *)(uintptr_t)(LIST_A_ADDR + 16u)) == 0;
-  pass = pass && g_log_count == 0;
+  CHECK(sceGeListUpdateStallAddr(
+                     qa, (void *)(uintptr_t)(LIST_A_ADDR + 16u)) == 0);
+  CHECK(g_log_count == 0);
 
   /* A pending address cannot be enqueued twice. */
-  pass = pass && sceGeListEnQueue(list_a, 0, cbid, 0) == SCE_ERROR_BUSY;
+  CHECK(sceGeListEnQueue(list_a, 0, cbid, 0) == SCE_ERROR_BUSY);
 
   /* Head insertion requires the paused head and starts paused itself. */
   qb = sceGeListEnQueueHead(list_b, 0, cbid, 0);
-  pass = pass && qb > 0 && qb != qa;
-  pass = pass && g_log_count == 0;
+  CHECK(qb > 0 && qb != qa);
+  CHECK(g_log_count == 0);
 
   /* Continue releases the head: B runs before A despite arriving later. */
-  pass = pass && sceGeContinue() == 0;
-  pass = pass && g_log_count == 2 &&
-         g_log[0] == 0x1B1 && g_log[1] == 0x2B2;
+  CHECK(sceGeContinue() == 0);
+  CHECK(g_log_count == 2 &&
+         g_log[0] == 0x1B1 && g_log[1] == 0x2B2);
 
   sync_result = sceGeDrawSync(0);
-  pass = pass && sync_result == PSP_GE_LIST_DONE;
-  pass = pass && g_log_count == 4 &&
-         g_log[2] == 0x1A1 && g_log[3] == 0x2A2;
+  CHECK(sync_result == PSP_GE_LIST_DONE);
+  CHECK(g_log_count == 4 &&
+         g_log[2] == 0x1A1 && g_log[3] == 0x2A2);
 
   /* With an empty queue, break reports ALREADY and continue is a no-op. */
-  pass = pass && sceGeBreak(0, 0) == SCE_ERROR_ALREADY;
-  pass = pass && sceGeContinue() == 0;
+  CHECK(sceGeBreak(0, 0) == SCE_ERROR_ALREADY);
+  CHECK(sceGeContinue() == 0);
 
-  /* A head insert on a running (unpaused) head must be rejected. */
-  qa = sceGeListEnQueue(list_a, 0, cbid, 0);
-  pass = pass && qa > 0;
-  pass = pass && sceGeListEnQueueHead(list_b, 0, cbid, 0) ==
-                     SCE_ERROR_INVALID_VALUE;
-  pass = pass && sceGeDrawSync(0) == PSP_GE_LIST_DONE;
-  pass = pass && g_log_count == 6 &&
-         g_log[4] == 0x1A1 && g_log[5] == 0x2A2;
+  /* A head insert on a running (unpaused) head must be rejected. The list
+     is held at its stall so it cannot simply finish before the insert. */
+  qa = sceGeListEnQueue(list_a, list_a, cbid, 0);
+  CHECK(qa > 0);
+  CHECK(sceGeListEnQueueHead(list_b, 0, cbid, 0) ==
+                     SCE_ERROR_INVALID_VALUE);
+  CHECK(sceGeListUpdateStallAddr(
+            qa, (void *)(uintptr_t)(LIST_A_ADDR + 16u)) == 0);
+  CHECK(sceGeDrawSync(0) == PSP_GE_LIST_DONE);
+  CHECK(g_log_count == 6 &&
+         g_log[4] == 0x1A1 && g_log[5] == 0x2A2);
 
   printf("GE queue order=%03x,%03x,%03x,%03x,%03x,%03x events=%d "
-         "spans=%u sync=%d %s\n",
+         "spans=%u sync=%d line=%d %s\n",
          g_log[0], g_log[1], g_log[2], g_log[3], g_log[4], g_log[5],
          g_log_count, (unsigned)vitamips_ge_span_count(), sync_result,
-         pass ? "PASS" : "FAIL");
+         g_failed_line, !g_failed_line ? "PASS" : "FAIL");
   for (;;)
     sceDisplayWaitVblankStart();
   return 0;
