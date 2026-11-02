@@ -652,6 +652,15 @@ void vitamips_vita_gxm_ge_flush_for_read(VitaMipsVitaGxm *gxm,
     vitamips_vita_gxm_ge_finish_gpu(gxm);
 }
 
+void vitamips_vita_gxm_ge_transfer_begin(VitaMipsVitaGxm *gxm)
+{
+  /* The copy reads the alpha it may overwrite, so the mirror goes both ways. */
+  vitamips_vita_gxm_ge_sync_stencil_alpha(gxm);
+  gxm->ge_stencil_valid = 0;
+  /* In order with the draws before it, and before the ones after it. */
+  vitamips_vita_gxm_ge_finish_gpu(gxm);
+}
+
 int vitamips_vita_gxm_ge_transfer(VitaMipsVitaGxm *gxm, const void *gpu_source,
                                   const uint8_t *source, uint32_t src_stride,
                                   uint32_t src_x, uint32_t src_y,
@@ -679,11 +688,7 @@ int vitamips_vita_gxm_ge_transfer(VitaMipsVitaGxm *gxm, const void *gpu_source,
         (columns < row_bytes ||
          (rows + 1u < height && src_stride - columns < row_bytes));
   }
-  /* The copy reads the alpha it may overwrite, so the mirror goes both ways. */
-  vitamips_vita_gxm_ge_sync_stencil_alpha(gxm);
-  gxm->ge_stencil_valid = 0;
-  /* In order with the draws before it, and before the ones after it. */
-  vitamips_vita_gxm_ge_finish_gpu(gxm);
+  vitamips_vita_gxm_ge_transfer_begin(gxm);
   if (!overlap && vitamips_vita_gxm_shared_contains(gxm, gpu_source, src_bytes) &&
       vitamips_vita_gxm_shared_contains(gxm, gpu_destination, dst_bytes)) {
     SceGxmTransferFormat format = bpp == 4u ?
@@ -702,7 +707,8 @@ int vitamips_vita_gxm_ge_transfer(VitaMipsVitaGxm *gxm, const void *gpu_source,
   /* True overlap has no GPU equivalent: the GE walks rows from the top, so a
      copy down the same surface repeats what it just wrote. */
   for (row = 0u; row < height; row++)
-    memmove(destination + (dst_y + row) * dst_stride + dst_x * bpp,
-            source + (src_y + row) * src_stride + src_x * bpp, row_bytes);
+    vitamips_ge_transfer_overlap_row(
+        destination + (dst_y + row) * dst_stride + dst_x * bpp,
+        source + (src_y + row) * src_stride + src_x * bpp, row_bytes);
   return 0;
 }

@@ -15,6 +15,7 @@
 #define VITAMIPS_GE_MAX_CALLBACKS 8
 /* Numerically SCE_ERROR_INVALID_MODE, which Sony's sceGeBreak returns. */
 #define VITAMIPS_GE_ERROR_ARGUMENT      ((int)0x80000107u)
+#define VITAMIPS_GE_ERROR_SIZE          ((int)0x80000104u)
 #define VITAMIPS_GE_ERROR_ALREADY       ((int)0x80000020u)
 #define VITAMIPS_GE_ERROR_BUSY          ((int)0x80000021u)
 #define VITAMIPS_GE_ERROR_INVALID_VALUE ((int)0x800001feu)
@@ -67,7 +68,7 @@ static uint32_t g_enqueue_order;
 static int g_last_queue = -1;
 static uint32_t g_enq_dup;
 static uint32_t g_enq_noslot;
-static int g_edram_translation;
+static int g_edram_translation = 0x400;
 static VitaMipsCdramUserRegion g_ge_list_region;
 static VitaMipsCdramUserRegion g_ge_bss_region;
 static VitaMipsCdramUserRegion g_ge_edram_region;
@@ -169,9 +170,11 @@ static int cdram_pointer(const void *address, uint32_t size, uint32_t *offset)
   return vitamips_mips_cdram_offset(physical_address(address), size, offset);
 }
 
+/* The producer reads a list directly, so it has to be memory this CPU can reach. */
 static int list_pointer(const void *address, uint32_t size, uint32_t *offset)
 {
-  return vitamips_guest_ram_offset(physical_address(address), size, offset);
+  return physical_address(address) >= VITAMIPS_CDRAM_PSP_BASE &&
+      vitamips_guest_ram_offset(physical_address(address), size, offset);
 }
 
 static void clear_request(void)
@@ -702,9 +705,10 @@ static int enqueue(const void *list, void *stall, int callback_id,
 }
 
 unsigned int sceGeEdramGetSize(void) { return 0x00200000u; }
+unsigned int sceGeEdramGetHwSize(void) { return 0x00200000u; }
 int sceGeEdramSetSize(int size)
 {
-  return size == 0x00200000 ? 0 : VITAMIPS_GE_ERROR_ARGUMENT;
+  return size == 0x00200000 ? 0 : VITAMIPS_GE_ERROR_SIZE;
 }
 /* Emulated eDRAM must be CPU-drawable, ARM-readable memory: PSP apps write
    pixels through this pointer and libpspgu publishes display buffers
@@ -899,7 +903,7 @@ int sceGeEdramSetAddrTranslation(int width)
   int previous = g_edram_translation;
   if (width != 0 && width != 512 && width != 1024 &&
       width != 2048 && width != 4096)
-    return VITAMIPS_GE_ERROR_ARGUMENT;
+    return VITAMIPS_GE_ERROR_INVALID_VALUE;
   g_edram_translation = width;
   return previous;
 }

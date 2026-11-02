@@ -99,7 +99,7 @@ vitamips_mips_cdram_offset(uint32_t address, uint32_t size, uint32_t *offset)
 static inline int
 vitamips_guest_ram_offset(uint32_t address, uint32_t size, uint32_t *offset)
 {
-  uint32_t physical = address & 0x1fffffffu;
+  uint32_t physical = vitamips_ge_edram_address(address) & 0x1fffffffu;
   uint32_t start;
   if (physical < VITAMIPS_CDRAM_PSP_BASE ||
       physical - VITAMIPS_CDRAM_PSP_BASE > VITAMIPS_GUEST_RAM_SIZE ||

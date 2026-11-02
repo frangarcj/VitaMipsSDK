@@ -929,9 +929,9 @@ other signal behaviors remain rejected, never approximated.
 The GE core has exactly two return-address/origin register pairs
 (`RADR1/RADR2`, `OADR1/OADR2` at `0xBD400110..`), which is why Sony's driver
 implements deeper nesting with a software stack behind `SIGNAL_CALL`. The
-portable decoder therefore implements a depth-2 hardware CALL stack; a third
-nested `CALL` fails with `CALL_OVERFLOW` and a bare `RET` with
-`CALL_UNDERFLOW`. `RET` restores the caller's `OFFSET` register together
+portable decoder therefore implements a depth-2 hardware CALL stack. A third
+nested `CALL` does nothing and the list carries on after it, as PPSSPP's
+`gpu/callstack/depth` test shows on a PSP, and a bare `RET` does nothing too. `RET` restores the caller's `OFFSET` register together
 with the return address, matching the saved `OADRn` pair.
 
 `CALL`, `RET` and `JUMP` targets that leave the submitted range resolve
@@ -1069,19 +1069,27 @@ the load is not skipped.
 
 Every GE command is decoded. These still differ from a PSP:
 
-- `PCE` is stored and has no effect. PPSSPP stores it too, and its behaviour is not
-  known. Settling it needs a real PSP, since the Vita has no GE to probe.
-- `sceGeEdramSetAddrTranslation` only stores its value, as PPSSPP does. POPS calls it
-  with `0x200`, and `0x04200000` is an alternate window onto the same 2 MiB, but the
-  bank layout has not been measured. `ps2/superpsx/tests/edram_interleave` measures it
-  on a real PSP; its results would give this the formula it lacks.
+- `PCE` is stored and has no effect. Current PPSSPP has no reader for it either, and
+  its behaviour is not known. Settling it needs a real PSP, since the Vita has no GE
+  to probe.
+- Depth is stored linearly, so `sceGeEdramSetAddrTranslation` only stores its value.
+  On a PSP the value and the colour format pick where each depth pixel lands, and the
+  `0x04200000` and `0x04600000` mirrors undo that. PPSSPP measured the layout
+  (`GPU/Common/DepthSwizzle.h`, exp8-10 and exp88) and applies it only in its software
+  renderer; its GPU renderers keep depth linear, like this backend. A linear depth
+  buffer shows through those mirrors what a PSP shows. What differs is anything that
+  reads depth memory without a mirror, or draws colour over it to fill depth, such as
+  the player's shadow in Silent Hill: Origins.
 - Antialiased textured lines use their normal UVs. PPSSPP's model for them is
   marked as a guess, so it was not copied.
 - GXM samples strided textures with clamp and a single filter only. Repeat or
   different min and mag filters are staged as a copy, logged as
   `GE strided texture copied`.
 - A block transfer whose rectangles truly overlap is a CPU copy, walking rows from
-  the top as PPSSPP does. The other transfers use the GPU.
+  the top through the GE's four 16-byte slots, as PPSSPP fitted on a PSP (exp219 and
+  exp220, 562 of 570 cases exact). A shift right under 64 bytes reads what it just
+  wrote. The other transfers use the GPU, and one running past the end of eDRAM wraps
+  to its start.
 - `sceGuTexImage` cannot express 1024: its mask turns it into a bad size. Sample a
   512 window of a wider surface instead.
 

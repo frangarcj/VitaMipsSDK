@@ -33,6 +33,10 @@ enum VitaMipsGePrimitiveType {
    0 and sets output_count to 0. */
 /* One antialiased line as the points the GE fills, each with its coverage as
    alpha. Returns how many were written; the end pixel is not drawn. */
+/* One row of a block transfer whose rectangles overlap, as the GE copies it. */
+void vitamips_ge_transfer_overlap_row(uint8_t *destination, const uint8_t *source,
+                                      uint32_t bytes);
+
 uint32_t vitamips_ge_antialias_line(const VitaMipsGeVertex *start,
                                     const VitaMipsGeVertex *end,
                                     VitaMipsGeVertex *output,

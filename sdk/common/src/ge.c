@@ -383,6 +383,7 @@ static int flow_switch(VitaMipsGeState *state, const VitaMipsGeSegment *root,
                        const VitaMipsGeExec *exec, uint32_t target,
                        VitaMipsGeSegment *segment, uint32_t *pc, int *in_root)
 {
+  target &= 0x0fffffffu;
   if ((target & 3u) != 0u)
     return VITAMIPS_GE_DECODE_BAD_FLOW_TARGET;
   if (root->address != 0u && target >= root->address &&
@@ -1228,8 +1229,10 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
         result = resolve_address(state, argument, &target);
         if (result != VITAMIPS_GE_DECODE_OK)
           return result;
+        /* Two return registers: a CALL beyond them does nothing and the list
+           carries on after it. Soul Calibur: Broken Destiny relies on this. */
         if (state->call_depth >= VITAMIPS_GE_CALL_STACK_DEPTH)
-          return VITAMIPS_GE_DECODE_CALL_OVERFLOW;
+          break;
         state->call_return[state->call_depth] =
             segment.address + (pc + 1u) * 4u;
         state->call_offset[state->call_depth] = state->offset;
@@ -1243,7 +1246,7 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
     case VITAMIPS_GE_CMD_RET:
       {
         if (state->call_depth == 0u)
-          return VITAMIPS_GE_DECODE_CALL_UNDERFLOW;
+          break;
         state->call_depth--;
         /* Hardware RET restores the origin register pair with the return
            address, so a callee OFFSET does not leak into the caller. */

@@ -227,7 +227,11 @@ static void test_address_helpers(void)
   CHECK(vitamips_guest_ram_offset(0x0bfffffcu, 4u, &offset));
   CHECK(!vitamips_guest_ram_offset(0x0bfffffcu, 5u, &offset));
   CHECK(!vitamips_guest_ram_offset(0x0c000000u, 1u, &offset));
-  CHECK(!vitamips_guest_ram_offset(0x04000000u, 4u, &offset));
+  /* The GE's eDRAM window and its mirrors reach the emulated eDRAM; below it is nothing. */
+  CHECK(vitamips_guest_ram_offset(0x04600010u, 4u, &offset));
+  CHECK(offset == VITAMIPS_GE_EDRAM_PSP_ADDR - VITAMIPS_CDRAM_PSP_BASE + 0x10u);
+  CHECK(!vitamips_guest_ram_offset(0x03fffffcu, 4u, &offset));
+  CHECK(!vitamips_guest_ram_offset(0x04800000u, 4u, &offset));
   CHECK(vitamips_guest_ram_span(0x01fffff0u) == 16u);
   CHECK(vitamips_guest_ram_span(0x03ffffffu) == 1u);
   CHECK(vitamips_cdram_range_valid(0u, VITAMIPS_CDRAM_SIZE));

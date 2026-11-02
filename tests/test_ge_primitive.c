@@ -561,9 +561,26 @@ static void test_antialias_line(void)
   assert(vitamips_ge_antialias_line(&a, &a, out, 16u) == 0u);
 }
 
+/* An overlapping transfer shifted right by four bytes, from the model PPSSPP
+   fitted on a PSP: the first group copies forward, and the second reads the slots
+   it left behind. */
+static void test_transfer_overlap_row(void)
+{
+  static uint8_t bytes[256] __attribute__((aligned(16)));
+  uint32_t i;
+  for (i = 0u; i < 256u; i++)
+    bytes[i] = (uint8_t)i;
+  vitamips_ge_transfer_overlap_row(bytes + 36, bytes + 32, 96u);
+  assert(bytes[35] == 35u && bytes[36] == 32u && bytes[99] == 95u);
+  assert(bytes[100] == 92u && bytes[103] == 95u);
+  assert(bytes[104] == 32u && bytes[115] == 43u);
+  assert(bytes[116] == 112u && bytes[131] == 127u && bytes[132] == 132u);
+}
+
 int main(void)
 {
   test_antialias_line();
+  test_transfer_overlap_row();
   {
     VitaMipsGeVertex in[4];
     VitaMipsGeVertex out[6];

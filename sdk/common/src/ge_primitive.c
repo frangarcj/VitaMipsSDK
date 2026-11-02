@@ -176,6 +176,69 @@ static int32_t floor_pixel(int32_t subpixel)
   return subpixel >= 0 ? subpixel / 16 : -((15 - subpixel) / 16);
 }
 
+/* The GE reads the source in aligned 16-byte blocks, four at a time, into four
+   16-byte slots picked by destination address. Reading a block a slot is tagged
+   with takes the slot's bytes, stale ones included, so a right shift under 64 bytes
+   reads some of what it just wrote. Fitted on a PSP by PPSSPP (exp219, exp220). */
+typedef struct {
+  uintptr_t block;
+  uint16_t written;
+  uint8_t used;
+  uint8_t data[16];
+} OverlapSlot;
+
+static void overlap_slot_flush(const OverlapSlot *slot)
+{
+  uint8_t *out = (uint8_t *)(slot->block << 4);
+  uint32_t k;
+  if (slot->used && slot->written)
+    for (k = 0u; k < 16u; k++)
+      if (slot->written & (1u << k))
+        out[k] = slot->data[k];
+}
+
+void vitamips_ge_transfer_overlap_row(uint8_t *destination, const uint8_t *source,
+                                      uint32_t bytes)
+{
+  OverlapSlot slots[4];
+  uintptr_t start = (uintptr_t)source;
+  uintptr_t delta = (uintptr_t)destination - start;
+  uintptr_t first = start >> 4;
+  uintptr_t last = (start + bytes - 1u) >> 4;
+  uintptr_t group;
+  uint32_t index;
+  memset(slots, 0, sizeof(slots));
+  for (group = first; group <= last; group += 4u) {
+    uint8_t read[4][16];
+    uint32_t count = last - group + 1u < 4u ? (uint32_t)(last - group + 1u) : 4u;
+    for (index = 0u; index < count; index++) {
+      uintptr_t block = group + index;
+      const OverlapSlot *slot = &slots[block & 3u];
+      memcpy(read[index], slot->used && slot->block == block && slot->written ?
+             slot->data : (const uint8_t *)(block << 4), 16u);
+    }
+    for (index = 0u; index < count; index++) {
+      uint32_t k;
+      for (k = 0u; k < 16u; k++) {
+        uintptr_t address = ((group + index) << 4) + k;
+        uintptr_t out = address + delta;
+        OverlapSlot *slot = &slots[(out >> 4) & 3u];
+        if (!slot->used || slot->block != out >> 4) {
+          overlap_slot_flush(slot);
+          slot->used = 1u;
+          slot->block = out >> 4;
+          slot->written = 0u;
+        }
+        slot->data[out & 15u] = read[index][k];
+        if (address - start < bytes)
+          slot->written |= (uint16_t)(1u << (out & 15u));
+      }
+    }
+  }
+  for (index = 0u; index < 4u; index++)
+    overlap_slot_flush(&slots[index]);
+}
+
 uint32_t vitamips_ge_antialias_line(const VitaMipsGeVertex *start,
                                     const VitaMipsGeVertex *end,
                                     VitaMipsGeVertex *output,

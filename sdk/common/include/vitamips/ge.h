@@ -24,6 +24,19 @@
    framebuffer (0x08200000+0x88000) and the payload window (0x08600000). */
 #define VITAMIPS_GE_EDRAM_PSP_ADDR   0x08300000u
 #define VITAMIPS_GE_EDRAM_SIZE       0x00200000u
+/* The GE's own view of eDRAM, 0x04000000 and its mirrors up to 0x047fffff. Depth is
+   linear here, which is what the 0x04200000 and 0x04600000 mirrors show on a PSP. */
+#define VITAMIPS_GE_EDRAM_WINDOW     0x04000000u
+#define VITAMIPS_GE_EDRAM_WINDOW_END 0x04800000u
+
+static inline uint32_t vitamips_ge_edram_address(uint32_t address)
+{
+  uint32_t physical = address & 0x1fffffffu;
+  if (physical >= VITAMIPS_GE_EDRAM_WINDOW &&
+      physical < VITAMIPS_GE_EDRAM_WINDOW_END)
+    return VITAMIPS_GE_EDRAM_PSP_ADDR + (physical & (VITAMIPS_GE_EDRAM_SIZE - 1u));
+  return address;
+}
 
 /* The GE core has exactly two return-address registers (RADR1/RADR2 at
    0xBD400110/0xBD400114); deeper nesting requires the driver's software
@@ -308,8 +321,6 @@ enum VitaMipsGeDecodeResult {
   VITAMIPS_GE_DECODE_ADDRESS_OVERFLOW = -3,
   VITAMIPS_GE_DECODE_DRAW_FAILED = -4,
   VITAMIPS_GE_DECODE_BAD_FLOW_TARGET = -5,
-  VITAMIPS_GE_DECODE_CALL_OVERFLOW = -6,
-  VITAMIPS_GE_DECODE_CALL_UNDERFLOW = -7,
   VITAMIPS_GE_DECODE_BAD_SIGNAL = -8,
   VITAMIPS_GE_DECODE_SOFT_STACK = -9
 };

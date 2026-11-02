@@ -239,7 +239,7 @@ int main(void)
     0x0c000000u,
     0x0b000000u
   };
-  static const uint32_t ret_underflow[] = { 0x0b000000u };
+  static const uint32_t ret_underflow[] = { 0x0b000000u, 0x0c000000u };
   static const uint32_t signal_continue[] = {
     0x0e0200bbu, 0x0c000000u, 0x0f000000u, 0x0c000000u
   };
@@ -725,17 +725,22 @@ int main(void)
   CHECK(vitamips_ge_signal_id(state.signal_events[0]) == 0xaau);
   CHECK(state.saw_finish && state.saw_end && state.words_consumed == 10u);
 
-  /* The hardware stack is RADR1/RADR2: a third nested CALL must fail. */
+  /* The hardware stack is RADR1/RADR2: a third nested CALL does nothing and the
+     list carries on after it, up to the END at index 6. */
   vitamips_ge_state_init(&state);
   state.list_address = 0x08040000u;
   CHECK(vitamips_ge_decode(
             &state, call_overflow,
             (uint32_t)(sizeof(call_overflow) / sizeof(call_overflow[0])),
-            0, 0) == VITAMIPS_GE_DECODE_CALL_OVERFLOW);
+            0, 0) == VITAMIPS_GE_DECODE_OK);
+  /* BASE, three CALLs and END. */
+  CHECK(state.call_depth == 2u && state.saw_end && state.words_consumed == 5u);
+  /* A RET with nothing to return to does nothing either. */
   vitamips_ge_state_init(&state);
   state.list_address = 0x08040000u;
-  CHECK(vitamips_ge_decode(&state, ret_underflow, 1u, 0, 0) ==
-        VITAMIPS_GE_DECODE_CALL_UNDERFLOW);
+  CHECK(vitamips_ge_decode(&state, ret_underflow, 2u, 0, 0) ==
+        VITAMIPS_GE_DECODE_OK);
+  CHECK(state.call_depth == 0u && state.saw_end && state.words_consumed == 2u);
 
   /* SIGNAL pairs: CONTINUE is recorded, execution continues to FINISH/END. */
   vitamips_ge_state_init(&state);

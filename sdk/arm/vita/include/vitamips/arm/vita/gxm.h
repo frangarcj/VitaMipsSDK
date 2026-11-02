@@ -104,6 +104,8 @@ void vitamips_vita_gxm_ge_sync_stencil_for_read(VitaMipsVitaGxm *gxm,
                                                 uint32_t bytes);
 /* End the open GE scene and wait until the GPU has retired it. */
 void vitamips_vita_gxm_ge_finish_gpu(VitaMipsVitaGxm *gxm);
+/* Everything before a CPU copy of framebuffer memory: alpha current, GPU done. */
+void vitamips_vita_gxm_ge_transfer_begin(VitaMipsVitaGxm *gxm);
 /* GE block transfer, ordered with the draws around it. Takes GPU and uncached
    views of each side: DMA when it can, otherwise an uncached copy. */
 int vitamips_vita_gxm_ge_transfer(VitaMipsVitaGxm *gxm, const void *gpu_source,

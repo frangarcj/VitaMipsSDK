@@ -13,6 +13,16 @@
 extern int sceClibPrintf(const char *format, ...)
     __attribute__((format(printf, 1, 2)));
 
+/* FBP, ZBP and transfers may be bare offsets as libpspgu passes them, or the GE's
+   own eDRAM addresses with any mirror bits. Anything higher is a full address. */
+static uint32_t edram_relative(uint32_t address)
+{
+  uint32_t physical = address & 0x1fffffffu;
+  if (physical < VITAMIPS_GE_EDRAM_WINDOW_END)
+    return VITAMIPS_GE_EDRAM_PSP_ADDR + (physical & (VITAMIPS_GE_EDRAM_SIZE - 1u));
+  return address;
+}
+
 /* Resolve the draw-target framebuffer published by FBP/FBW: eDRAM offsets
    (libpspgu passes them relative to sceGeEdramGetAddr's window) rebase onto
    the emulated eDRAM; full PSP addresses map directly. */
@@ -25,9 +35,7 @@ static void *map_frame_target(VitaMipsVitaGeGxm *backend,
   void *pixels;
   if (stride == 0u || stride > 1024u || raster->frame_format > 3u)
     return NULL;
-  if (address < 0x04200000u)
-    address = VITAMIPS_GE_EDRAM_PSP_ADDR +
-              (address & (VITAMIPS_GE_EDRAM_SIZE - 1u));
+  address = edram_relative(address);
   bytes = stride * vitamips_vita_gxm_ge_target_height(raster) *
           (raster->frame_format == 3u ? 4u : 2u);
   /* GPU-write/GPU-read target: the ARM CPU never touches these bytes, so
@@ -52,9 +60,7 @@ static void *map_depth_target(VitaMipsVitaGeGxm *backend,
   uint32_t bytes;
   if (stride == 0u || stride > 1024u)
     return NULL;
-  if (address < 0x04200000u)
-    address = VITAMIPS_GE_EDRAM_PSP_ADDR +
-              (address & (VITAMIPS_GE_EDRAM_SIZE - 1u));
+  address = edram_relative(address);
   bytes = stride * height * 2u;
   return vitamips_vita_map_mips(backend->platform, address, bytes);
 }
@@ -580,10 +586,73 @@ static uint32_t transfer_address(uint32_t low, uint32_t width)
 {
   uint32_t address = ((width & 0x00ff0000u) << 8) | (low & 0x00ffffffu);
   /* libpspgu passes eDRAM relative to its window, as for FBP. */
-  if (address < 0x04200000u)
-    address = VITAMIPS_GE_EDRAM_PSP_ADDR +
-              (address & (VITAMIPS_GE_EDRAM_SIZE - 1u));
+  address = edram_relative(address);
   return address;
+}
+
+/* The bytes of one transfer row that runs past the end of eDRAM continue at its
+   start, so a copy cannot walk into the guest RAM after it. */
+static void wrapped_row(uint8_t *edram, uint32_t offset, uint8_t *row,
+                        uint32_t bytes, int write)
+{
+  uint32_t first;
+  offset &= VITAMIPS_GE_EDRAM_SIZE - 1u;
+  first = VITAMIPS_GE_EDRAM_SIZE - offset;
+  if (first > bytes)
+    first = bytes;
+  if (write) {
+    memcpy(edram + offset, row, first);
+    memcpy(edram, row + first, bytes - first);
+  } else {
+    memcpy(row, edram + offset, first);
+    memcpy(row + first, edram, bytes - first);
+  }
+}
+
+static int edram_overrun(uint32_t address, uint32_t bytes)
+{
+  uint32_t physical = address & 0x1fffffffu;
+  return physical >= VITAMIPS_GE_EDRAM_PSP_ADDR &&
+      physical < VITAMIPS_GE_EDRAM_PSP_ADDR + VITAMIPS_GE_EDRAM_SIZE &&
+      bytes > VITAMIPS_GE_EDRAM_PSP_ADDR + VITAMIPS_GE_EDRAM_SIZE - physical;
+}
+
+static int run_transfer_wrapped(VitaMipsVitaGeGxm *backend, uint32_t src_address,
+                                uint32_t src_stride, uint32_t src_x,
+                                uint32_t src_y, uint32_t dst_address,
+                                uint32_t dst_stride, uint32_t dst_x,
+                                uint32_t dst_y, uint32_t width, uint32_t height,
+                                uint32_t bpp)
+{
+  static uint8_t row[1024u * 4u];
+  uint32_t bytes = width * bpp;
+  uint32_t src_bytes = (src_y + height) * src_stride;
+  uint32_t dst_bytes = (dst_y + height) * dst_stride;
+  int src_wraps = edram_overrun(src_address, src_bytes);
+  int dst_wraps = edram_overrun(dst_address, dst_bytes);
+  uint8_t *edram = vitamips_vita_map_mips_uncached(
+      backend->platform, VITAMIPS_GE_EDRAM_PSP_ADDR, VITAMIPS_GE_EDRAM_SIZE);
+  uint8_t *source = src_wraps ? NULL : vitamips_vita_map_mips_uncached(
+      backend->platform, src_address, src_bytes);
+  uint8_t *destination = dst_wraps ? NULL : vitamips_vita_map_mips_uncached(
+      backend->platform, dst_address, dst_bytes);
+  uint32_t y;
+  if (!edram || (!src_wraps && !source) || (!dst_wraps && !destination))
+    return -1;
+  vitamips_vita_gxm_ge_transfer_begin(backend->gxm);
+  for (y = 0u; y < height; y++) {
+    uint32_t in = (src_y + y) * src_stride + src_x * bpp;
+    uint32_t out = (dst_y + y) * dst_stride + dst_x * bpp;
+    if (src_wraps)
+      wrapped_row(edram, (src_address & 0x1fffffffu) + in, row, bytes, 0);
+    else
+      memcpy(row, source + in, bytes);
+    if (dst_wraps)
+      wrapped_row(edram, (dst_address & 0x1fffffffu) + out, row, bytes, 1);
+    else
+      memcpy(destination + out, row, bytes);
+  }
+  return 0;
 }
 
 static int run_transfer(VitaMipsVitaGeGxm *backend,
@@ -611,6 +680,14 @@ static int run_transfer(VitaMipsVitaGeGxm *backend,
     return reject_draw(state, primitive, __LINE__);
   src_bytes = (src_y + height) * src_stride;
   dst_bytes = (dst_y + height) * dst_stride;
+  if (edram_overrun(src_address, src_bytes) ||
+      edram_overrun(dst_address, dst_bytes)) {
+    if (run_transfer_wrapped(backend, src_address, src_stride, src_x, src_y,
+                             dst_address, dst_stride, dst_x, dst_y, width, height,
+                             bpp) < 0)
+      return reject_draw(state, primitive, __LINE__);
+    return 0;
+  }
   source = vitamips_vita_map_mips_uncached(backend->platform, src_address,
                                            src_bytes);
   destination = vitamips_vita_map_mips_uncached(backend->platform, dst_address,

@@ -60,6 +60,10 @@ static void on_signal(int id)
 static uint32_t words[64] __attribute__((aligned(64)));
 static PspGeContext context __attribute__((aligned(64)));
 static uint32_t pixels[32 * 32] __attribute__((aligned(64)));
+/* Called lists live in the arena too: libpspgu makes a list's address uncached. */
+#define LEVEL_ONE ((void *)(uintptr_t)(VITAMIPS_GE_LIST_ARENA_ADDR + 0x60000u))
+#define LEVEL_TWO ((void *)(uintptr_t)(VITAMIPS_GE_LIST_ARENA_ADDR + 0x61000u))
+#define LEVEL_THREE ((void *)(uintptr_t)(VITAMIPS_GE_LIST_ARENA_ADDR + 0x62000u))
 
 int main(void)
 {
@@ -227,6 +231,87 @@ int main(void)
   expect("bbox-kept", 198, 18, 0xffffffu);
   expect("signal-call", 228, 18, 0x00ff00u);
   expect("after-signal-ret", 258, 18, 0x00ffffu);
+
+  /* The GE has two return registers: the third CALL does nothing and its list
+     carries on, as does a RET with nothing to return to. */
+  sceGuStart(GU_CALL, LEVEL_THREE);
+  flat_sprite(10.0f, 200.0f, 0xff0000ffu);
+  sceGuFinish();
+  sceGuStart(GU_CALL, LEVEL_TWO);
+  sceGuCallList(LEVEL_THREE);
+  flat_sprite(40.0f, 200.0f, 0xff00ff00u);
+  sceGuFinish();
+  sceGuStart(GU_CALL, LEVEL_ONE);
+  sceGuCallList(LEVEL_TWO);
+  sceGuFinish();
+  sceKernelDcacheWritebackAll();
+  sceGuStart(GU_DIRECT, list);
+  sceGuCallList(LEVEL_ONE);
+  sceGuSendCommandi(0x0b, 0);
+  flat_sprite(70.0f, 200.0f, 0xffff0000u);
+  /* eDRAM through the mirrors the GE's pointers can carry: as a target, as a
+     texture and as a transfer. */
+  sceGuDrawBuffer(GU_PSM_8888, (void *)0x04200000u, STRIDE);
+  flat_sprite(100.0f, 200.0f, 0xffffff00u);
+  sceGuDrawBuffer(GU_PSM_8888, (void *)0, STRIDE);
+  sceGuCopyImage(GU_PSM_8888, 0, 0, 16, 16, 32, pixels, 130, 200, STRIDE,
+                 (void *)0x04600000u);
+  sceGuTexMode(GU_PSM_8888, 0, 0, GU_FALSE);
+  sceGuTexImage(0, 512, 256, STRIDE, (void *)(0x44400000u + 200u * STRIDE * 4u));
+  sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGB);
+  sceGuTexFilter(GU_NEAREST, GU_NEAREST);
+  sceGuEnable(GU_TEXTURE_2D);
+  {
+    struct { float u, v, x, y, z; } *v = sceGuGetMemory(2u * sizeof(*v));
+    v[0].u = 100.0f;
+    v[0].v = 0.0f;
+    v[0].x = 160.0f;
+    v[0].y = 200.0f;
+    v[0].z = 0.0f;
+    v[1].u = 116.0f;
+    v[1].v = 16.0f;
+    v[1].x = 176.0f;
+    v[1].y = 216.0f;
+    v[1].z = 0.0f;
+    sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_VERTEX_32BITF |
+                   GU_TRANSFORM_2D, 2, NULL, v);
+  }
+  sceGuDisable(GU_TEXTURE_2D);
+  /* A row shifted right by one pixel over 24: the second group of blocks reads the
+     slots the first left behind. */
+  {
+    volatile uint32_t *row = (volatile uint32_t *)(0xa0000000u |
+        (uint32_t)(uintptr_t)edram);
+    for (index = 0u; index < 40u; index++)
+      row[230u * STRIDE + index] = index;
+    sceGuCopyImage(GU_PSM_8888, 8, 230, 24, 1, STRIDE, edram, 9, 230, STRIDE, edram);
+  }
+  sceGuFinish();
+  sync = sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
+  expect("third-call-skipped", 18, 208, BACK);
+  expect("second-call-runs", 48, 208, 0x00ff00u);
+  expect("bare-ret-continues", 78, 208, 0xff0000u);
+  expect("mirror-target", 108, 208, 0xffff00u);
+  expect("mirror-transfer", 138, 208, pixels[8u * 32u + 8u] & 0x00ffffffu);
+  expect("mirror-texture", 168, 208, 0xffff00u);
+  expect("overlap-forward", 24, 230, 23u);
+  expect("overlap-stale-copy", 25, 230, 23u);
+  expect("overlap-stale-first", 26, 230, 8u);
+  expect("overlap-stale-last", 28, 230, 10u);
+  expect("overlap-after-slots", 29, 230, 28u);
+  expect("overlap-end", 32, 230, 31u);
+  expect("overlap-untouched", 33, 230, 33u);
+  {
+    int first = sceGeEdramSetAddrTranslation(0x200);
+    int second = sceGeEdramSetAddrTranslation(0x400);
+    int invalid = sceGeEdramSetAddrTranslation(0x300);
+    int size = sceGeEdramSetSize(1);
+    if (first != 0x400 || second != 0x200 || invalid != (int)0x800001feu ||
+        size != (int)0x80000104u)
+      failed++;
+    printf("flow edram translation=%x,%x invalid=%x size=%x\n", first, second,
+           (unsigned)invalid, (unsigned)size);
+  }
 
   /* State queries against what the list just set. */
   {

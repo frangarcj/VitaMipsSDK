@@ -1209,10 +1209,10 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
       almacenamiento reclamable protegido por fences, con fallback explícito
       en vez de degradarse definitivamente al agotarse.
 - [ ] Inventario GE (cruzado con uofw): los 233 comandos decodificados
-      (`ge_audit.py`), que no es lo mismo que emulados: `PCE` y
-      `sceGeEdramSetAddrTranslation` solo se guardan, porque su efecto no está medido y
-      medirlo requiere una PSP real (`ps2/superpsx/tests/edram_interleave` lo hace para
-      la traducción). El resto, validado en Vita 2026-11-02 con `64-gu-fragment-ops`,
+      (`ge_audit.py`), que no es lo mismo que emulados. `PCE` solo se guarda, porque su
+      efecto no está medido. `sceGeEdramSetAddrTranslation` solo guarda su valor porque
+      la profundidad es lineal, como en los renderers GPU de PPSSPP; ver "Known limits"
+      en `docs/ge.md`. Revalidando contra PPSSPP actual (2026-11-02). El resto, validado en Vita 2026-11-02 con `64-gu-fragment-ops`,
       `65-ge-flow-transfer`, `66-gu-texture-modes` y `67-ge-stencil-alpha`, los 31
       verificadores de frame y los samples 57-63. gpSP se mantiene en 57-60/60 y
       SuperMips en ~60 fps. Límites conocidos en `docs/ge.md`.
