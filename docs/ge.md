@@ -117,7 +117,7 @@ The rules that make this hold:
   also makes the sample a plain one, which needs no dependent read.
 
 Games cost the worker more than the GPU. In Crash Bandicoot's first level on SuperPSX, a list of about
-1300 draws takes about 39 ms of ARM time, some 30 µs per draw, against an estimated 7 ms of GPU, so the
+1300 draws takes about 64 ms of ARM time, some 50 µs per draw, against an estimated 7 ms of GPU, so the
 guest waits for the worker. A lighter phase, at 37 vertices per draw, spent 52 µs on each draw and 16 µs on
 each palette load. A
 `sceGuTexImage` flushes the texture cache, so every palette draw misses it and hashes its CLUT:

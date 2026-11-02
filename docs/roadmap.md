@@ -1323,9 +1323,12 @@ redefinen como etapas del port:
         y la imagen se ve bien. Se colgaba a los 14 s: `vpool_buf[1]` de SuperPSX caía sobre el estado de
         display en `0x08101000`, dentro de la sección GE-visible, y dejaba `vblank_sequence` impar para
         siempre; el estado está ahora en `0xA803F000`. El negro tras la intro era el juego esperando un botón.
-        Velocidad: logos e intro 83-98 %, carga 35 %, **nivel 22 %**. En el nivel el frame son ~59 ms: ~31 ms de
-        MIPS y ~28 ms esperando a que el worker ARM acabe la lista anterior (1296 draws, ~39 ms de lista). La GPU
-        solo gasta ~7 ms estimados. El siguiente paso es bajar el coste del worker por draw, o agrupar draws.
+        Velocidad: logos e intro 83-98 %, carga 35 %, **nivel 22 %**. En el nivel las listas se alternan: pesada
+        (~1300 draws, ~64 ms de worker ARM, ~50 µs por draw) y ligera (0,16 ms). Cada ciclo de dos vblanks son
+        ~150 ms: ~94 ms de MIPS (JIT ~28, primitivas de SuperPSX ~39) y ~56 ms esperando a la lista pesada. La GPU
+        solo gasta ~7 ms estimados. Encolar sin bloquear no ayuda aquí: SuperPSX reutiliza el búfer de esa lista
+        al frame siguiente. Sin tocar el guest, el tope es ~35 % con coste cero de worker; bajar el coste por draw
+        es lo que queda en el SDK, y el resto es CPU del emulador.
   - [x] Pruebas desatendidas: `VITAMIPS_RUN_SECONDS` mantiene la consola
         despierta con PowerLock y `sceKernelPowerTick`, y sale limpia al acabar.
 - [ ] Etapa 3: SPU por el servicio de audio (bloques 512, pacing upstream
