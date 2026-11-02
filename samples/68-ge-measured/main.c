@@ -103,7 +103,7 @@ static void plain_quad(float x, float y, float z, float unused)
 
 /* 64 pixels wide, z 0 at the left and -1.5 at the right, so it crosses z/w = -1 two
    thirds of the way along. */
-static void near_crossing(float x, float y, uint32_t color)
+static void near_crossing(float x, float y, float far_z, uint32_t color)
 {
   VitaMipsGeVertexBasic2D *v = sceGuGetMemory(6u * sizeof(*v));
   float x0 = (x - 240.0f) / 240.0f;
@@ -112,10 +112,10 @@ static void near_crossing(float x, float y, uint32_t color)
   float y1 = (136.0f - y - 16.0f) / 136.0f;
   v[0] = (VitaMipsGeVertexBasic2D){color, x0, y0, 0.0f};
   v[1] = (VitaMipsGeVertexBasic2D){color, x0, y1, 0.0f};
-  v[2] = (VitaMipsGeVertexBasic2D){color, x1, y0, -1.5f};
-  v[3] = (VitaMipsGeVertexBasic2D){color, x1, y0, -1.5f};
+  v[2] = (VitaMipsGeVertexBasic2D){color, x1, y0, far_z};
+  v[3] = (VitaMipsGeVertexBasic2D){color, x1, y0, far_z};
   v[4] = (VitaMipsGeVertexBasic2D){color, x0, y1, 0.0f};
-  v[5] = (VitaMipsGeVertexBasic2D){color, x1, y1, -1.5f};
+  v[5] = (VitaMipsGeVertexBasic2D){color, x1, y1, far_z};
   sceGuDrawArray(GU_TRIANGLES, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D,
                  6, NULL, v);
 }
@@ -346,11 +346,13 @@ int main(void)
     sceGuDrawArray(GU_LINES, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 2,
                    NULL, v);
   }
-  /* The near plane clips with the flag on; off, the GE draws past it. */
+  /* The near plane clips with the flag on. Off, nothing is clipped and a triangle with a
+     vertex outside the depth range goes whole, as Sony's path does under Adrenaline. */
   sceGuEnable(GU_CLIP_PLANES);
-  near_crossing(300.0f, 80.0f, 0xff00ff00u);
+  near_crossing(300.0f, 80.0f, -1.5f, 0xff00ff00u);
   sceGuDisable(GU_CLIP_PLANES);
-  near_crossing(300.0f, 110.0f, 0xff00ffffu);
+  near_crossing(300.0f, 110.0f, -1.5f, 0xff00ffffu);
+  near_crossing(300.0f, 140.0f, -1.0f, 0xff00ffffu);
   sceGuEnable(GU_CLIP_PLANES);
   /* The pixel mask applies to clears: keep everything but red. */
   flat(370.0f, 10.0f, 0xff404040u);
@@ -383,7 +385,9 @@ int main(void)
   }
   expect("near-clip-front", 305, 88, 0x00ff00u);
   expect("near-clip-past-plane", 345, 88, BACK);
-  expect("no-clip-past-plane", 345, 118, 0x00ffffu);
+  expect("no-clip-past-range", 305, 118, BACK);
+  expect("no-clip-past-plane", 345, 118, BACK);
+  expect("no-clip-edge-of-range", 345, 148, 0x00ffffu);
   expect("clear-masked", 378, 18, 0x4040ffu);
 
   printf("ge-measured failed=%u sync=%d %s\n", (unsigned)failed, sync,

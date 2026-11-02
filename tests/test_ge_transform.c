@@ -162,6 +162,47 @@ static void test_negative_w_point_is_culled(void)
   assert(count == 0u);
 }
 
+/* Identity transform: z +-1 in clip space is the edge of the depth range. Clip flag off. */
+static void test_triangles_out_of_range_drop_whole(void)
+{
+  VitaMipsGeState state;
+  VitaMipsGeVertex input[5] = {
+    {0xffffffffu, 0.0f, 0.0f, 0.0f, 0, 0, 0, 0, 1},
+    {0xffffffffu, 0.1f, 0.0f, 0.0f, 0, 0, 0, 0, 1},
+    {0xffffffffu, 0.0f, 0.1f, -1.0f, 0, 0, 0, 0, 1},
+    {0xffffffffu, 0.1f, 0.1f, 0.0f, 0, 0, 0, 0, 1},
+    {0xffffffffu, 0.2f, 0.1f, -1.5f, 0, 0, 0, 0, 1}
+  };
+  VitaMipsGeVertex output[9];
+  uint32_t count;
+  vitamips_ge_state_init(&state);
+  state.raster.viewport_x_center = 2048.0f;
+  state.raster.viewport_y_center = 2048.0f;
+  state.raster.viewport_x_scale = 240.0f;
+  state.raster.viewport_y_scale = -136.0f;
+  state.raster.viewport_z_center = 32767.5f;
+  state.raster.viewport_z_scale = -32767.5f;
+  /* -1.0 is still inside, so the first triangle stays. */
+  assert(vitamips_ge_keep_triangles_in_range(
+             &state, VITAMIPS_GE_PRIMITIVE_TRIANGLES, input, 3u, output, 9u,
+             &count) == 0);
+  assert(count == 3u);
+  /* A strip of three: the second stays, swapped to keep its facing, and the last goes. */
+  assert(vitamips_ge_keep_triangles_in_range(
+             &state, VITAMIPS_GE_PRIMITIVE_TRIANGLE_STRIP, input, 5u, output, 9u,
+             &count) == 0);
+  assert(count == 6u);
+  assert(close_enough(output[3].x, 0.0f) && close_enough(output[3].y, 0.1f));
+  assert(close_enough(output[4].x, 0.1f) && close_enough(output[4].y, 0.0f));
+  assert(close_enough(output[5].x, 0.1f) && close_enough(output[5].y, 0.1f));
+  /* A fan: the blade with the out-of-range vertex goes, and the first keeps the hub. */
+  assert(vitamips_ge_keep_triangles_in_range(
+             &state, VITAMIPS_GE_PRIMITIVE_TRIANGLE_FAN, input, 5u, output, 9u,
+             &count) == 0);
+  assert(count == 6u);
+  assert(close_enough(output[0].x, 0.0f) && close_enough(output[0].y, 0.0f));
+}
+
 static void test_fog_factor(void)
 {
   assert(close_enough(vitamips_ge_fog_factor(-20.0f, 9.0f, 1.0f / 6.0f,
@@ -184,6 +225,7 @@ int main(void)
   test_affine_and_perspective_divide();
   test_zero_w_rejected();
   test_negative_w_rejected();
+  test_triangles_out_of_range_drop_whole();
   test_homogeneous_point_clip();
   test_homogeneous_line_clip();
   test_homogeneous_line_strip_split();

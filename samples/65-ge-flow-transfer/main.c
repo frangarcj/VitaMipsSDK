@@ -269,7 +269,8 @@ int main(void)
   expect("end-in-inline-data", 198, 208, 0x00ff00u);
   sceGuStart(GU_DIRECT, list);
   /* eDRAM through the mirrors the GE's pointers can carry: as a target, as a
-     texture and as a transfer. */
+     texture and as a transfer. A PSP reorders that transfer into its depth layout, where
+     this SDK keeps depth linear and so reads it back in place; see docs/ge.md. */
   sceGuDrawBuffer(GU_PSM_8888, (void *)0x04200000u, STRIDE);
   flat_sprite(100.0f, 200.0f, 0xffffff00u);
   sceGuDrawBuffer(GU_PSM_8888, (void *)0, STRIDE);

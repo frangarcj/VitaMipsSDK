@@ -296,15 +296,16 @@ exceptions, with where the pixels really went:
 
 | Check | Sony's path | What it means |
 |---|---|---|
-| 68 `no-clip-past-plane` | Clipping off, a triangle with a vertex past z +-1 in clip space is dropped whole: -1.0 draws, -1.01 doesn't, +1.5 doesn't. Clipping on: clipped at -1, not clipped at +1.5 | Sample and backend are wrong: they draw it |
-| 65 `mirror-transfer` | A transfer through `0x04200000` or `0x04600000` lands reordered (first word `64200` and `64020` where plain is `64208`); all 256 words arrive | Sample and backend are wrong: they treat mirrors as plain |
+| 68 `no-clip-past-plane` | Clipping off, a triangle with a vertex past z +-1 in clip space is dropped whole: -1.0 draws, -1.01 doesn't, +1.5 doesn't. Clipping on: clipped at -1, not clipped at +1.5 | The backend drew it: fixed, on the CPU, only for draws with the flag off |
+| 65 `mirror-transfer` | A transfer through `0x04200000` or `0x04600000` lands reordered, all 256 words exactly at PPSSPP's depth layout offsets for the 16-bit and 32-bit layouts | Not a bug: the mirrors expose the depth layout, and the backend keeps depth linear. Known limit |
 | 65 `immediate-sprite` | Nothing is drawn, even after the primitive changes | Unexplained: the encoding may be wrong, as it was never checked against hardware |
 | 65 PAUSE | `sceGeContinue` returns 0 but the list stays at state 2 for at least 2 s, so a blocking sync never returns | Unexplained, and it hides the rest of sample 65 |
 
 **Questions the backend had left open:**
 
-- Depth: with translation `0x400` (the default) each value sits exactly at PPSSPP's formula's
-  offset, and reads back linearly through `0x04600000`. `0x04200000` does not undo it there.
+- Depth: with translation `0x400` (the default) and an 8888 target, each value sits exactly at
+  PPSSPP's formula's offset and reads back linearly through `0x04600000`. `0x04200000` shows the
+  16-bit layout, so it doesn't there.
 - `PCE` (`0x26`) changes nothing in a 4-way test with culling on and off. Patch facing doesn't
   affect culling either; only the control points' winding does.
 - eDRAM: `sceGeEdramGetHwSize` says 2 MiB, and `sceGeEdramSetSize(0x400000)` returns `0x80000104`,

@@ -166,7 +166,7 @@ static int project_clip_vertex(const VitaMipsGeState *state,
       0 : -1;
 }
 
-static int rectangle_vertex_in_range(const VitaMipsGeState *state,
+static int screen_vertex_in_range(const VitaMipsGeState *state,
                                      const VitaMipsGeClipVertex *input)
 {
   const VitaMipsGeRasterState *raster = &state->raster;
@@ -232,8 +232,8 @@ int vitamips_ge_clip_project_to_screen(
   if (primitive_type == VITAMIPS_GE_PRIMITIVE_SPRITES) {
     *output_type = VITAMIPS_GE_PRIMITIVE_SPRITES;
     for (index = 0u; index + 1u < input_count; index += 2u) {
-      if (!rectangle_vertex_in_range(state, &transformed[index]) ||
-          !rectangle_vertex_in_range(state, &transformed[index + 1u]))
+      if (!screen_vertex_in_range(state, &transformed[index]) ||
+          !screen_vertex_in_range(state, &transformed[index + 1u]))
         continue;
       if (output_capacity - emitted < 2u ||
           project_clip_vertex(state, &transformed[index], &output[emitted]) < 0 ||
@@ -259,6 +259,59 @@ int vitamips_ge_clip_project_to_screen(
                             &output[emitted + 1u]) < 0)
       return -1;
     emitted += 2u;
+  }
+  *output_count = emitted;
+  return 0;
+}
+
+int vitamips_ge_keep_triangles_in_range(
+    const VitaMipsGeState *state, uint32_t primitive_type,
+    const VitaMipsGeVertex *input, uint32_t input_count,
+    VitaMipsGeVertex *output, uint32_t output_capacity,
+    uint32_t *output_count)
+{
+  uint8_t in_range[VITAMIPS_GE_MAX_PRIMITIVE_VERTICES];
+  float model[16];
+  float view[16];
+  uint32_t triangles;
+  uint32_t index;
+  uint32_t emitted = 0u;
+  if (!state || !input || !output || !output_count ||
+      input_count > VITAMIPS_GE_MAX_PRIMITIVE_VERTICES)
+    return -1;
+  if (primitive_type != VITAMIPS_GE_PRIMITIVE_TRIANGLES &&
+      primitive_type != VITAMIPS_GE_PRIMITIVE_TRIANGLE_STRIP &&
+      primitive_type != VITAMIPS_GE_PRIMITIVE_TRIANGLE_FAN)
+    return -1;
+  expand_affine(model, state->model_matrix);
+  expand_affine(view, state->view_matrix);
+  for (index = 0u; index < input_count; index++) {
+    VitaMipsGeClipVertex clip;
+    if (transform_clip_vertex(model, view, state->projection_matrix,
+                              &input[index], &clip) < 0)
+      return -1;
+    in_range[index] = (uint8_t)screen_vertex_in_range(state, &clip);
+  }
+  triangles = primitive_type == VITAMIPS_GE_PRIMITIVE_TRIANGLES ? input_count / 3u :
+              input_count >= 3u ? input_count - 2u : 0u;
+  for (index = 0u; index < triangles; index++) {
+    uint32_t a = primitive_type == VITAMIPS_GE_PRIMITIVE_TRIANGLES ? index * 3u :
+                 primitive_type == VITAMIPS_GE_PRIMITIVE_TRIANGLE_FAN ? 0u : index;
+    uint32_t b = primitive_type == VITAMIPS_GE_PRIMITIVE_TRIANGLES ? a + 1u : index + 1u;
+    uint32_t c = b + 1u;
+    /* Odd strip triangles run backwards; swapping keeps their facing. */
+    if (primitive_type == VITAMIPS_GE_PRIMITIVE_TRIANGLE_STRIP && (index & 1u)) {
+      uint32_t swap = a;
+      a = b;
+      b = swap;
+    }
+    if (!in_range[a] || !in_range[b] || !in_range[c])
+      continue;
+    if (output_capacity - emitted < 3u)
+      return -1;
+    output[emitted++] = input[a];
+    output[emitted++] = input[b];
+    output[emitted++] = input[c];
   }
   *output_count = emitted;
   return 0;

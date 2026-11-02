@@ -21,6 +21,15 @@ int vitamips_ge_clip_project_to_screen(
     VitaMipsGeVertex *output, uint32_t output_capacity,
     uint32_t *output_type, uint32_t *output_count);
 
+/* With the clip flag off the GE doesn't clip triangles: one with a vertex outside the screen
+   range, depth included, is dropped whole (measured on Sony's path under Adrenaline). Writes
+   the triangles that stay, in order, as an independent list. */
+int vitamips_ge_keep_triangles_in_range(
+    const VitaMipsGeState *state, uint32_t primitive_type,
+    const VitaMipsGeVertex *input, uint32_t input_count,
+    VitaMipsGeVertex *output, uint32_t output_capacity,
+    uint32_t *output_count);
+
 /* PSP fog factor for a vertex in view space (forward points toward -Z). */
 /* For a 3D point, line or sprite, which the CPU expands: do on the model-space
    vertex what the 3D vertex shader does for triangles (lighting, UV generation

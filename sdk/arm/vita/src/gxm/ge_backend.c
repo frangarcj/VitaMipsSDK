@@ -422,6 +422,7 @@ static int draw_primitive(VitaMipsVitaGeGxm *backend,
       uint32_t local_primitive_type = primitive->type;
       uint32_t local;
       const VitaMipsGeVertex *render_vertices;
+      int already_lowered = 0;
 
       backend->chunk_count++;
       if (chunk.has_hub) {
@@ -472,6 +473,16 @@ static int draw_primitive(VitaMipsVitaGeGxm *backend,
           continue;
         lower_input = projected;
         local_count = projected_count;
+      } else if (!screen_primitive && !layout.transformed_2d &&
+                 !state->raster.depth_clamp_enabled) {
+        if (vitamips_ge_keep_triangles_in_range(
+                state, primitive->type, expanded, local_count, lowered,
+                VITAMIPS_GE_MAX_LOWERED_VERTICES, &lowered_count) < 0)
+          return reject_draw(state, primitive, __LINE__);
+        if (lowered_count == 0u)
+          continue;
+        lowered_type = VITAMIPS_GE_PRIMITIVE_TRIANGLES;
+        already_lowered = 1;
       }
       /* Lines are expanded to quads below, so they flatten before that;
          triangles flatten after, where the output fits. */
@@ -517,7 +528,8 @@ static int draw_primitive(VitaMipsVitaGeGxm *backend,
         }
         continue;
       }
-      if (vitamips_ge_primitive_lower(
+      if (!already_lowered &&
+          vitamips_ge_primitive_lower(
               local_primitive_type,
               screen_primitive || clear_project ? 1 : layout.transformed_2d,
               lower_input, local_count, lowered,
