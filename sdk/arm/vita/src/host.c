@@ -1,3 +1,4 @@
+#include <psp2/power.h>
 #include <psp2/ctrl.h>
 #include <psp2/display.h>
 #include <psp2/io/fcntl.h>
@@ -322,6 +323,11 @@ int vitamips_host_start(VitaMipsHost *host)
     return result;
   }
   host->platform_started = 1;
+  /* This process starts with the GPU at 41 MHz, four times too slow for a GE frame. */
+  scePowerSetArmClockFrequency(444);
+  scePowerSetBusClockFrequency(222);
+  scePowerSetGpuClockFrequency(222);
+  scePowerSetGpuXbarClockFrequency(166);
   result = vitamips_vita_gxm_create(&host->gxm);
   if (result < 0) {
     sceClibPrintf("[VitaMips] display init failed at %s: %d\n",
