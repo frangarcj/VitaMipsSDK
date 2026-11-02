@@ -98,8 +98,6 @@ int vitamips_vita_gxm_ge_wait_idle(VitaMipsVitaGxm *gxm);
    the scene and wait for the GPU, so earlier draws of the list are in it. */
 void vitamips_vita_gxm_ge_flush_for_read(VitaMipsVitaGxm *gxm,
                                          const void *pixels, uint32_t bytes);
-/* Tell GXM how to reach the guest's memory uncached, for CPU copies. */
-void vitamips_vita_gxm_set_uncached_delta(VitaMipsVitaGxm *gxm, intptr_t delta);
 void vitamips_vita_gxm_ge_sync_stencil_alpha(VitaMipsVitaGxm *gxm);
 void vitamips_vita_gxm_ge_sync_stencil_for_read(VitaMipsVitaGxm *gxm,
                                                 const void *pixels,

@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #include <vitamips/ge.h>
 
@@ -76,6 +77,30 @@ static void sprite_3d(uint32_t px, uint32_t py, float z, float nx, float ny,
   v[0] = (Vertex){0.0f, 0.0f, WHITE, nx, ny, nz, x0, y0, z};
   v[1] = (Vertex){1.0f, 1.0f, WHITE, nx, ny, nz, x1, y1, z};
   sceGuDrawArray(GU_SPRITES, type, 2, NULL, v);
+}
+
+/* A strip with its projected w set, so the mip level can depend on it. */
+static void quad_at_w(uint32_t px, uint32_t py, float w)
+{
+  ScePspFMatrix4 matrix;
+  Vertex *v = sceGuGetMemory(4u * sizeof(*v));
+  float x0 = ((float)px - 8.0f - 240.0f) / 240.0f * w;
+  float y0 = (136.0f - ((float)py - 8.0f)) / 136.0f * w;
+  float x1 = ((float)px + 8.0f - 240.0f) / 240.0f * w;
+  float y1 = (136.0f - ((float)py + 8.0f)) / 136.0f * w;
+  v[0] = (Vertex){0.0f, 0.0f, WHITE, 0.0f, 0.0f, 1.0f, x0, y0, 0.0f};
+  v[1] = (Vertex){1.0f, 0.0f, WHITE, 0.0f, 0.0f, 1.0f, x1, y0, 0.0f};
+  v[2] = (Vertex){0.0f, 1.0f, WHITE, 0.0f, 0.0f, 1.0f, x0, y1, 0.0f};
+  v[3] = (Vertex){1.0f, 1.0f, WHITE, 0.0f, 0.0f, 1.0f, x1, y1, 0.0f};
+  memset(&matrix, 0, sizeof(matrix));
+  matrix.x.x = matrix.y.y = matrix.z.z = 1.0f;
+  matrix.w.w = w;
+  sceGuSetMatrix(GU_PROJECTION, &matrix);
+  sceGuDrawArray(GU_TRIANGLE_STRIP,
+                 GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_NORMAL_32BITF |
+                 GU_VERTEX_32BITF | GU_TRANSFORM_3D, 4, NULL, v);
+  matrix.w.w = 1.0f;
+  sceGuSetMatrix(GU_PROJECTION, &matrix);
 }
 
 #define VERTEX_3D (GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_NORMAL_32BITF | \
@@ -170,6 +195,16 @@ int main(void)
   sprite_3d(80, 20, 0.0f, 0.0f, 0.0f, 1.0f, VERTEX_3D);
   sceGuTexLevelMode(GU_TEXTURE_AUTO, 1.0f);
   sprite_3d(110, 20, 0.0f, 0.0f, 0.0f, 1.0f, VERTEX_3D);
+  /* Half way between two levels, with a mip filter, mixes them. */
+  sceGuTexFilter(GU_LINEAR_MIPMAP_LINEAR, GU_NEAREST);
+  sceGuTexLevelMode(GU_TEXTURE_CONST, 0.5f);
+  sprite_3d(290, 20, 0.0f, 0.0f, 0.0f, 1.0f, VERTEX_3D);
+  /* SLOPE reads 1 + log2(slope) + log2(w): level 0 at w 1, level 1 at w 2. */
+  sceGuTexFilter(GU_NEAREST_MIPMAP_NEAREST, GU_NEAREST);
+  sceGuTexLevelMode(GU_TEXTURE_SLOPE, 0.0f);
+  sceGuTexSlope(0.5f);
+  quad_at_w(320, 20, 1.0f);
+  quad_at_w(350, 20, 2.0f);
   sceGuTexLevelMode(GU_TEXTURE_AUTO, 0.0f);
 
   /* Generated UVs: left half red, right half blue, clamped. */
@@ -201,6 +236,28 @@ int main(void)
   sceGuAmbient(0xff404040u);
   sceGuModelColor(0u, WHITE, 0u, 0u);
   sprite_3d(20, 50, 0.0f, 0.0f, 0.0f, 1.0f, VERTEX_3D);
+  sceGuDisable(GU_LIGHTING);
+
+  /* Flat with a point light above the last corner: that corner's colour fills the
+     triangle, where a shader would dim the far corners to about a third. */
+  sceGuEnable(GU_LIGHTING);
+  sceGuEnable(GU_LIGHT0);
+  sceGuAmbient(0xff000000u);
+  sceGuModelColor(0u, 0u, WHITE, 0u);
+  {
+    ScePspFVector3 above = {0.0f, -0.7f, 0.2f};
+    Vertex *v = sceGuGetMemory(3u * sizeof(*v));
+    sceGuLight(0, GU_POINTLIGHT, GU_DIFFUSE, &above);
+    sceGuLightColor(0, GU_DIFFUSE, WHITE);
+    sceGuLightAtt(0, 1.0f, 0.0f, 0.0f);
+    v[0] = (Vertex){0.0f, 0.0f, WHITE, 0.0f, 0.0f, 1.0f, -0.2f, -0.2f, 0.0f};
+    v[1] = (Vertex){0.0f, 0.0f, WHITE, 0.0f, 0.0f, 1.0f, 0.2f, -0.2f, 0.0f};
+    v[2] = (Vertex){0.0f, 0.0f, WHITE, 0.0f, 0.0f, 1.0f, 0.0f, -0.7f, 0.0f};
+    sceGuShadeModel(GU_FLAT);
+    sceGuDrawArray(GU_TRIANGLES, VERTEX_3D, 3, NULL, v);
+    sceGuShadeModel(GU_SMOOTH);
+  }
+  sceGuDisable(GU_LIGHT0);
   sceGuDisable(GU_LIGHTING);
 
   /* A fogged sprite: at eye z -0.5 with fog 0..1 it is half way to the colour. */
@@ -308,6 +365,11 @@ int main(void)
   expect("textured-sprite-right", 84, 50, 0xff0000u, 0u);
   expect("generic-clear", 120, 50, 0xff00ffu, 0u);
   expect("aa-line", 320, 60, 0x707070u, 3u);
+  expect("lod-const-mix", 290, 20, 0x008080u, 0x20u);
+  expect("lod-slope-w1", 320, 20, 0x0000ffu, 0u);
+  expect("lod-slope-w2", 350, 20, 0x00ff00u, 0u);
+  expect("flat-point-far", 200, 168, 0xffffffu, 2u);
+  expect("flat-point-near", 240, 220, 0xffffffu, 2u);
   expect("rtt-far-corner", 208, 48, 0x00ff00u, 0u);
   expect("rtt-background", 238, 48, 0xff0000u, 0u);
   expect("strided-linear", 268, 48, 0x808000u, 0x30u);

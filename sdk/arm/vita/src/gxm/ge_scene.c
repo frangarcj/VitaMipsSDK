@@ -324,35 +324,6 @@ static VitaMipsGxmGeTarget *ge_sized_target(VitaMipsVitaGxm *gxm, uint32_t width
    the exception: GXM exposes no combined D16+S8 format, so stencil draws keep
    the existing private S8D24 surface until framebuffer-alpha aliasing is
    implemented as a separate fidelity block. */
-/* Reads the framebuffer alpha a stencil scene starts from. 5650 has no alpha:
-   its stencil reads as zero and ge_apply_stencil drops the writes. */
-static void ge_stencil_load(VitaMipsVitaGxm *gxm)
-{
-  uint8_t *plane = gxm->ge_stencil_plane;
-  const uint8_t *frame = (const uint8_t *)gxm->ge_stencil_frame +
-      gxm->shared_uncached_delta;
-  uint32_t y;
-  for (y = 0u; y < gxm->ge_stencil_height; y++) {
-    uint8_t *row = plane + y * gxm->ge_stencil_plane_stride;
-    uint32_t x;
-    if (gxm->ge_stencil_format == 3u) {
-      const uint8_t *in = frame + y * gxm->ge_stencil_frame_stride * 4u + 3u;
-      for (x = 0u; x < gxm->ge_stencil_width; x++)
-        row[x] = in[x * 4u];
-    } else if (gxm->ge_stencil_format == 2u) {
-      const uint8_t *in = frame + y * gxm->ge_stencil_frame_stride * 2u + 1u;
-      for (x = 0u; x < gxm->ge_stencil_width; x++)
-        row[x] = (uint8_t)((in[x * 2u] & 0xf0u) | (in[x * 2u] >> 4));
-    } else if (gxm->ge_stencil_format == 1u) {
-      const uint8_t *in = frame + y * gxm->ge_stencil_frame_stride * 2u + 1u;
-      for (x = 0u; x < gxm->ge_stencil_width; x++)
-        row[x] = (in[x * 2u] & 0x80u) ? 0xffu : 0u;
-    } else {
-      memset(row, 0, gxm->ge_stencil_width);
-    }
-  }
-}
-
 /* A stencil scene owns the plane until something reads the alpha it stands for.
    The plane only mirrors one framebuffer, so another owner writes back first. */
 static void ge_stencil_acquire(VitaMipsVitaGxm *gxm, uint8_t *plane,
@@ -370,7 +341,6 @@ static void ge_stencil_acquire(VitaMipsVitaGxm *gxm, uint8_t *plane,
     gxm->ge_stencil_dirty = 1;
     return;
   }
-  vitamips_vita_gxm_ge_sync_stencil_alpha(gxm);
   gxm->ge_stencil_plane = plane;
   gxm->ge_stencil_plane_stride = plane_stride;
   gxm->ge_stencil_frame = frame_pixels;
@@ -378,11 +348,7 @@ static void ge_stencil_acquire(VitaMipsVitaGxm *gxm, uint8_t *plane,
   gxm->ge_stencil_format = frame_format;
   gxm->ge_stencil_width = width;
   gxm->ge_stencil_height = height;
-  if (!overwrite) {
-    gxm->last_stage = "GE stencil load";
-    vitamips_vita_gxm_ge_finish_gpu(gxm);
-    ge_stencil_load(gxm);
-  }
+  gxm->ge_stencil_load_pending = !overwrite;
   gxm->ge_stencil_valid = 1;
   gxm->ge_stencil_dirty = 1;
 }
@@ -410,6 +376,14 @@ int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
     sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm));
     gxm->ge_scene_active = 0;
   }
+  /* The plane mirrors one framebuffer, so its alpha goes home before another
+     takes it. This draws, so it has to come before this scene's surfaces. */
+  if (private_stencil && gxm->ge_stencil_dirty &&
+      (gxm->ge_stencil_frame != frame_pixels ||
+       gxm->ge_stencil_frame_stride != frame_stride ||
+       gxm->ge_stencil_format != frame_format ||
+       gxm->ge_stencil_height != target_height))
+    vitamips_vita_gxm_ge_sync_stencil_alpha(gxm);
   /* FBW exactly 960 signals the Vita-extended 960x544 mode, and a 512-wide
      surface inside 480x272 is a PSP screen. Anything else is an off-screen
      surface with its own size, such as the 1024x512 FBW 1024 means. */
@@ -523,6 +497,10 @@ int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
     gxm->ge_last_depth_address = depth_address;
     gxm->ge_depth_address_valid = 1;
   }
+  if (result >= 0 && gxm->ge_stencil_load_pending) {
+    gxm->ge_stencil_load_pending = 0;
+    result = ge_alpha_to_stencil(gxm);
+  }
   return result;
 }
 
@@ -605,38 +583,30 @@ void vitamips_vita_gxm_ge_finish_gpu(VitaMipsVitaGxm *gxm)
   }
 }
 
-/* On a PSP framebuffer alpha IS the stencil. GXM keeps the plane apart, so after
-   the GPU is done it is copied into the alpha bits it stands for. The plane and
-   the framebuffer are in memory the CPU reaches uncached through this delta. */
+/* On a PSP framebuffer alpha IS the stencil. GXM keeps the plane apart, so once
+   its scene is done a draw copies it into the alpha bits it stands for. */
 void vitamips_vita_gxm_ge_sync_stencil_alpha(VitaMipsVitaGxm *gxm)
 {
-  const uint8_t *plane = gxm->ge_stencil_plane;
-  uint8_t *frame;
-  uint32_t y;
-  if (!gxm->ge_stencil_dirty || !plane || !gxm->ge_stencil_frame ||
-      gxm->ge_stencil_format == 0u) {
-    gxm->ge_stencil_dirty = 0;
+  if (!gxm->ge_stencil_dirty)
     return;
+  gxm->ge_stencil_dirty = 0;
+  if (!gxm->ge_stencil_plane || !gxm->ge_stencil_frame ||
+      gxm->ge_stencil_format == 0u)
+    return;
+  if (gxm->ge_scene_active) {
+    gxm->last_stage = "GE endScene stencil";
+    sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm));
+    gxm->ge_scene_active = 0;
   }
-  vitamips_vita_gxm_ge_finish_gpu(gxm);
-  frame = (uint8_t *)gxm->ge_stencil_frame + gxm->shared_uncached_delta;
-  for (y = 0u; y < gxm->ge_stencil_height; y++) {
-    const uint8_t *row = plane + y * gxm->ge_stencil_plane_stride;
-    uint32_t x;
-    if (gxm->ge_stencil_format == 3u) {
-      uint8_t *out = frame + y * gxm->ge_stencil_frame_stride * 4u + 3u;
-      for (x = 0u; x < gxm->ge_stencil_width; x++)
-        out[x * 4u] = row[x];
-    } else if (gxm->ge_stencil_format == 2u) {
-      uint8_t *out = frame + y * gxm->ge_stencil_frame_stride * 2u + 1u;
-      for (x = 0u; x < gxm->ge_stencil_width; x++)
-        out[x * 2u] = (uint8_t)((out[x * 2u] & 0x0fu) | (row[x] & 0xf0u));
-    } else if (gxm->ge_stencil_format == 1u) {
-      uint8_t *out = frame + y * gxm->ge_stencil_frame_stride * 2u + 1u;
-      for (x = 0u; x < gxm->ge_stencil_width; x++)
-        out[x * 2u] = (uint8_t)((out[x * 2u] & 0x7fu) | (row[x] & 0x80u));
-    }
+  if (ge_begin_scene(gxm, gxm->ge_stencil_frame, gxm->ge_stencil_frame_stride,
+                     gxm->ge_stencil_format, NULL, 0u, 0u, 1,
+                     gxm->ge_stencil_height) >= 0) {
+    ge_stencil_to_alpha(gxm);
+    gxm->last_stage = "GE endScene stencil";
+    sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm));
+    gxm->ge_scene_active = 0;
   }
+  /* The scene above went through the same acquire as any other. */
   gxm->ge_stencil_dirty = 0;
 }
 
@@ -661,9 +631,9 @@ void vitamips_vita_gxm_ge_flush_for_read(VitaMipsVitaGxm *gxm,
   uintptr_t target = (uintptr_t)gxm->ge_frame_pixels;
   uint32_t target_bytes = (uint32_t)gxm->ge_frame_stride *
       gxm->ge_scene_height * (gxm->ge_frame_format == 3u ? 4u : 2u);
+  vitamips_vita_gxm_ge_sync_stencil_for_read(gxm, pixels, bytes);
   if (target != 0u && start < target + target_bytes && target < start + bytes)
     vitamips_vita_gxm_ge_finish_gpu(gxm);
-  vitamips_vita_gxm_ge_sync_stencil_for_read(gxm, pixels, bytes);
 }
 
 int vitamips_vita_gxm_ge_transfer(VitaMipsVitaGxm *gxm, const void *gpu_source,
@@ -676,14 +646,28 @@ int vitamips_vita_gxm_ge_transfer(VitaMipsVitaGxm *gxm, const void *gpu_source,
 {
   uint32_t src_bytes = (src_y + height) * src_stride;
   uint32_t dst_bytes = (dst_y + height) * dst_stride;
+  uint32_t row_bytes = width * bpp;
+  const uint8_t *src_start = source + src_y * src_stride + src_x * bpp;
+  const uint8_t *dst_start = destination + dst_y * dst_stride + dst_x * bpp;
   uint32_t row;
-  int overlap = source < destination + dst_bytes &&
-      destination < source + src_bytes;
-  /* In order with the draws before it, and before the ones after it. */
-  vitamips_vita_gxm_ge_finish_gpu(gxm);
+  int overlap = src_start < dst_start + (height - 1u) * dst_stride + row_bytes &&
+      dst_start < src_start + (height - 1u) * src_stride + row_bytes;
+  /* Same pitch, the usual scroll or sprite copy within a surface: the bytes
+     only collide if the rectangles do. */
+  if (overlap && src_stride == dst_stride) {
+    uint32_t distance = (uint32_t)(src_start < dst_start ? dst_start - src_start :
+                                                           src_start - dst_start);
+    uint32_t rows = distance / src_stride;
+    uint32_t columns = distance % src_stride;
+    overlap = rows < height &&
+        (columns < row_bytes ||
+         (rows + 1u < height && src_stride - columns < row_bytes));
+  }
   /* The copy reads the alpha it may overwrite, so the mirror goes both ways. */
   vitamips_vita_gxm_ge_sync_stencil_alpha(gxm);
   gxm->ge_stencil_valid = 0;
+  /* In order with the draws before it, and before the ones after it. */
+  vitamips_vita_gxm_ge_finish_gpu(gxm);
   if (!overlap && vitamips_vita_gxm_shared_contains(gxm, gpu_source, src_bytes) &&
       vitamips_vita_gxm_shared_contains(gxm, gpu_destination, dst_bytes)) {
     SceGxmTransferFormat format = bpp == 4u ?
@@ -699,12 +683,10 @@ int vitamips_vita_gxm_ge_transfer(VitaMipsVitaGxm *gxm, const void *gpu_source,
       return 0;
     }
   }
-  /* Overlap, or a range the GPU cannot reach: uncached copy in a safe order. */
-  for (row = 0u; row < height; row++) {
-    uint32_t y = source + src_y * src_stride < destination + dst_y * dst_stride ?
-        height - 1u - row : row;
-    memmove(destination + (dst_y + y) * dst_stride + dst_x * bpp,
-            source + (src_y + y) * src_stride + src_x * bpp, width * bpp);
-  }
+  /* True overlap has no GPU equivalent: the GE walks rows from the top, so a
+     copy down the same surface repeats what it just wrote. */
+  for (row = 0u; row < height; row++)
+    memmove(destination + (dst_y + row) * dst_stride + dst_x * bpp,
+            source + (src_y + row) * src_stride + src_x * bpp, row_bytes);
   return 0;
 }

@@ -25,6 +25,10 @@ int vitamips_ge_clip_project_to_screen(
 /* For a 3D point, line or sprite, which the CPU expands: do on the model-space
    vertex what the 3D vertex shader does for triangles (lighting, UV generation
    and fog). UVs come out in texels, as the 2D path expects. */
+/* Lights one vertex on the CPU, with specular folded into its colour. Flat
+   triangles need this: a shader would light each corner at its own position. */
+void vitamips_ge_light_vertex_color(const VitaMipsGeState *state,
+                                    VitaMipsGeVertex *vertex);
 void vitamips_ge_shade_screen_vertex(const VitaMipsGeState *state,
                                      VitaMipsGeVertex *vertex);
 /* Nonzero unless every model-space vertex is outside the same clip plane. */

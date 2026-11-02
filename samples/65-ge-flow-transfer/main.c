@@ -106,6 +106,18 @@ int main(void)
   sceGuCopyImage(GU_PSM_8888, 0, 0, 32, 32, 32, pixels, 70, 10, STRIDE, edram);
   flat_sprite(70.0f, 10.0f, 0xff0000ffu);
 
+  /* A copy onto itself, a few rows down: the GE walks rows from the top, so it
+     rereads what it just wrote and the first colour runs all the way down. */
+  flat_sprite(300.0f, 10.0f, 0xff00ff00u);
+  flat_sprite(300.0f, 14.0f, 0xffff0000u);
+  sceGuCopyImage(GU_PSM_8888, 300, 10, 16, 12, STRIDE, edram, 300, 14, STRIDE,
+                 edram);
+  /* And a copy beside itself within one surface, whose bytes interleave but
+     whose rectangles do not touch. */
+  flat_sprite(330.0f, 10.0f, 0xffffffffu);
+  sceGuCopyImage(GU_PSM_8888, 330, 10, 16, 16, STRIDE, edram, 350, 12, STRIDE,
+                 edram);
+
   /* Immediate vertices: through mode, 0x8000 origin, 1/16 pixel units. Two sprite
      corners, drawn when the primitive changes at the end of the list. */
   sceGuSendCommandi(0x12, 0x00800000);
@@ -205,6 +217,8 @@ int main(void)
   expect("copy-in-order", 48, 18, 0xff0000u);
   expect("copy-memory-under-draw", 90, 18, 0x00ff00u);
   expect("draw-over-copy", 78, 18, 0x0000ffu);
+  expect("copy-overlap-runs-down", 308, 24, 0x00ff00u);
+  expect("copy-beside-itself", 358, 20, 0xffffffu);
   expect("immediate-sprite", 138, 18, 0xff00ffu);
   /* Patch x: 240 + 240 * -0.35 = 156; y: 136 - 136 * 0.05 = 129. */
   expect("bezier", 156, 129, 0x00ffffu);

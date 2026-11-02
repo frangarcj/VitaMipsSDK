@@ -385,32 +385,6 @@ static void texture_cache_store(VitaMipsVitaGxm *gxm,
   vitamips_gpu_fence_tag_set(&entry->fence, gxm->ge_fence_next);
 }
 
-/* LOD CONST picks a fixed level. The GE can blend two; this samples the nearest,
-   which keeps the picture right and only loses that blend. */
-static int stage_constant_level(VitaMipsVitaGxm *gxm,
-                                const VitaMipsGeTextureState *state,
-                                const void *const pixels[8],
-                                const void *clut_pixels, SceGxmTexture *texture)
-{
-  VitaMipsGeTextureState selected = *state;
-  const void *selected_pixels[8] = {0};
-  int level = (state->level_bias_16 + 8) / 16;
-  if (level < 0)
-    level = 0;
-  if (level > state->max_mip_level)
-    level = state->max_mip_level;
-  selected.address[0] = state->address[level];
-  selected.buffer_width[0] = state->buffer_width[level];
-  selected.width[0] = state->width[level];
-  selected.height[0] = state->height[level];
-  selected.max_mip_level = 0u;
-  selected.level_mode = 0u;
-  selected.level_bias_16 = 0;
-  selected_pixels[0] = pixels[level];
-  return vitamips_vita_gxm_ge_stage_texture(gxm, &selected, selected_pixels,
-                                            clut_pixels, texture);
-}
-
 /* A chain GXM cannot sample as stored (CLUT, DXT or swizzled levels) is expanded
    to RGBA8888 in a store copy. */
 static int stage_expanded_chain(VitaMipsVitaGxm *gxm,
@@ -519,8 +493,6 @@ int vitamips_vita_gxm_ge_stage_texture(
     dxt_state.swizzled = 0u;
     state = &dxt_state;
   }
-  if (state->max_mip_level != 0u && state->level_mode == 1u)
-    return stage_constant_level(gxm, state, pixels, clut_pixels, texture);
   if (state->max_mip_level != 0u &&
       (state->pixel_format > 3u || state->swizzled))
     return stage_expanded_chain(gxm, state, pixels, clut_pixels, texture);
@@ -752,8 +724,8 @@ int vitamips_vita_gxm_ge_stage_texture(
            texture, state->wrap_v ? SCE_GXM_TEXTURE_ADDR_CLAMP :
                                    SCE_GXM_TEXTURE_ADDR_REPEAT)) < 0)
     return result;
-  if (state->max_mip_level != 0u && state->level_bias_16 != 0) {
-    /* LOD AUTO and SLOPE both go through the sampler's own selection. */
+  if (state->max_mip_level != 0u && state->level_mode == 0u &&
+      state->level_bias_16 != 0) {
     int bias = 31 + state->level_bias_16 / 2;
     bias = bias < 0 ? 0 : bias > 63 ? 63 : bias;
     sceGxmTextureSetLodBias(texture, (unsigned int)bias);

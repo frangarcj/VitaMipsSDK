@@ -454,6 +454,32 @@ static void texture_coordinates(const VitaMipsGeState *state, const float world[
   vertex->v = v * (float)texture->height[0];
 }
 
+void vitamips_ge_light_vertex_color(const VitaMipsGeState *state,
+                                    VitaMipsGeVertex *vertex)
+{
+  float position[3] = {vertex->x, vertex->y, vertex->z};
+  float model_normal[3] = {vertex->nx, vertex->ny, vertex->nz};
+  float world[3];
+  float normal[3];
+  uint32_t color;
+  uint32_t shift;
+  transform_affine(state->model_matrix, position, 1.0f, world);
+  transform_affine(state->model_matrix, model_normal, 0.0f, normal);
+  if (normalize3(normal) <= 0.0f) {
+    normal[0] = normal[1] = 0.0f;
+    normal[2] = 1.0f;
+  }
+  light_vertex(state, world, normal, vertex);
+  color = vertex->color & 0xff000000u;
+  for (shift = 0u; shift < 24u; shift += 8u) {
+    uint32_t sum = ((vertex->color >> shift) & 0xffu) +
+        ((vertex->specular >> shift) & 0xffu);
+    color |= (sum > 255u ? 255u : sum) << shift;
+  }
+  vertex->color = color;
+  vertex->specular = 0u;
+}
+
 void vitamips_ge_shade_screen_vertex(const VitaMipsGeState *state,
                                      VitaMipsGeVertex *vertex)
 {

@@ -182,6 +182,7 @@ static int draw_primitive(VitaMipsVitaGeGxm *backend,
   VitaMipsGeState draw_state;
   const VitaMipsGeVertex *lower_input;
   const VitaMipsGeState *render_state;
+  int flat_lit;
   VitaMipsGeVertexLayout layout;
   uint8_t *vertices;
   const void *indices;
@@ -339,6 +340,22 @@ static int draw_primitive(VitaMipsVitaGeGxm *backend,
   screen_primitive = primitive->type <= VITAMIPS_GE_PRIMITIVE_LINE_STRIP ||
                      primitive->type == VITAMIPS_GE_PRIMITIVE_SPRITES;
   projected_to_screen = screen_primitive && !layout.transformed_2d;
+  flat_lit = 0;
+  if (!screen_primitive && !layout.transformed_2d &&
+      !state->raster.shade_smooth && state->raster.lighting_enabled &&
+      !state->raster.clear_enabled) {
+    uint32_t light;
+    for (light = 0u; light < 4u; light++)
+      if (state->lighting.light[light].enabled &&
+          state->lighting.light[light].type != 0u)
+        flat_lit = 1;
+    if (flat_lit) {
+      if (render_state != &draw_state)
+        draw_state = *state;
+      draw_state.raster.lighting_enabled = 0u;
+      render_state = &draw_state;
+    }
+  }
   render_vertex_type = primitive->vertex_type;
   if (projected_to_screen)
     render_vertex_type |= VITAMIPS_GE_VTYPE_TRANSFORM_2D;
@@ -422,6 +439,11 @@ static int draw_primitive(VitaMipsVitaGeGxm *backend,
           return reject_draw(state, primitive, __LINE__);
       }
       lower_input = expanded;
+      if (flat_lit) {
+        uint32_t lit;
+        for (lit = 0u; lit < local_count; lit++)
+          vitamips_ge_light_vertex_color(state, &expanded[lit]);
+      }
       if (clear_project) {
         if (vitamips_ge_project_to_screen(state, expanded, local_count,
                                           projected) < 0)

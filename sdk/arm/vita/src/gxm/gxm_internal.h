@@ -97,6 +97,7 @@ typedef struct VitaMipsGxmSpecial {
   const SceGxmProgramParameter *alpha_mask_hi, *color_test, *color_mask;
   const SceGxmProgramParameter *src_f, *src_k, *dst_f, *dst_k, *blend_op;
   const SceGxmProgramParameter *dither[4], *depth_range, *sampler;
+  const SceGxmProgramParameter *lod;
 } VitaMipsGxmSpecial;
 
 typedef struct VitaMipsGxmBlendCacheEntry {
@@ -301,8 +302,15 @@ struct VitaMipsVitaGxm {
   int ge_stencil_valid;
   /* The next scene clears the whole plane, so loading it is wasted. */
   int ge_stencil_overwrite;
-  /* cached shared memory + delta = its uncached alias. */
-  intptr_t shared_uncached_delta;
+  /* The next scene starts by loading the plane from alpha. */
+  int ge_stencil_load_pending;
+  /* The two programs moving stencil and alpha, built on first use. */
+  SceGxmFragmentProgram *ge_stencil_alpha_program;
+  SceGxmFragmentProgram *ge_alpha_stencil_program;
+  const SceGxmProgramParameter *ge_stencil_alpha_scale;
+  const SceGxmProgramParameter *ge_stencil_alpha_sampler;
+  const SceGxmProgramParameter *ge_alpha_stencil_bit;
+  const SceGxmProgramParameter *ge_alpha_stencil_sampler;
   uint32_t ge_list_count;
   /* Highest vertex-arena cursor observed at a successful reservation: the
      most normalized vertices any single arena has held live at once, across

@@ -601,12 +601,6 @@ int vitamips_vita_gxm_map_shared_cdram(VitaMipsVitaGxm *gxm, void *base,
   return 0;
 }
 
-void vitamips_vita_gxm_set_uncached_delta(VitaMipsVitaGxm *gxm, intptr_t delta)
-{
-  if (gxm)
-    gxm->shared_uncached_delta = delta;
-}
-
 int vitamips_vita_gxm_map_shared_high(VitaMipsVitaGxm *gxm, void *base,
                                       uint32_t size)
 {

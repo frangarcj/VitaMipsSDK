@@ -38,8 +38,9 @@
 #define GE_TFX_UNIFORMS \
     "uniform float4 uTfxA, uniform float4 uTfxB, uniform float3 uTfxC, " \
     "uniform float3 uTexEnv"
-#define GE_TFX_BODY \
-    "float4 t = tex2D(uTexture, vTexCoord.xy / vTexCoord.z); " \
+#define GE_TFX_SAMPLE "float4 t = tex2D(uTexture, vTexCoord.xy / vTexCoord.z); "
+#define GE_TFX_BODY GE_TFX_SAMPLE GE_TFX_COMBINE
+#define GE_TFX_COMBINE \
     "float3 p = vColor.rgb; " \
     "float3 rgb = saturate((uTfxA.x*p + uTfxA.y*t.rgb + uTfxA.z*p*t.rgb + " \
     "uTfxA.w*(uTexEnv-p)*t.rgb + uTfxB.x*t.a*(t.rgb-p))*uTfxB.y + vSpecular); " \
@@ -53,6 +54,10 @@ int ge_special_bind(VitaMipsVitaGxm *gxm, uint32_t key,
                     const SceGxmTexture *texture);
 void ge_tfx_coefficients(const VitaMipsGeState *state, float a[4], float b[4],
                          float c[3], float env[3]);
+
+/* Both draw into the open scene of the framebuffer the plane mirrors. */
+int ge_stencil_to_alpha(VitaMipsVitaGxm *gxm);
+int ge_alpha_to_stencil(VitaMipsVitaGxm *gxm);
 
 /* ge_init.c */
 SceGxmProgram *ge_compile_shader(const char *source, shark_type type);

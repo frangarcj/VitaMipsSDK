@@ -242,6 +242,44 @@ int main(void)
   expect("5650-write-dropped", fb16[18u * STRIDE + 18u], 0x001fu);
   expect("5650-reads-zero", fb16[18u * STRIDE + 48u], 0x07e0u);
 
+  /* What a game pays when every list touches stencil: the plane loads from
+     alpha at the start and copies back at the end. */
+  {
+    uint32_t round;
+    uint32_t total = 0u;
+    for (round = 0u; round < 8u; round++) {
+      uint32_t start = sceKernelGetSystemTimeLow();
+      sceGuStart(GU_DIRECT, list);
+      target(GU_PSM_8888, 0);
+      write_stencil(10.0f, 10.0f, (int)round, 0xff000000u);
+      run(list, &sync);
+      total += sceKernelGetSystemTimeLow() - start;
+    }
+    printf("stencil list with load and copy-back: %u us\n",
+           (unsigned)(total / 8u));
+    for (round = 0u, total = 0u; round < 8u; round++) {
+      uint32_t start = sceKernelGetSystemTimeLow();
+      sceGuStart(GU_DIRECT, list);
+      target(GU_PSM_8888, 0);
+      sprite(10.0f, 10.0f, 0xff000000u);
+      run(list, &sync);
+      total += sceKernelGetSystemTimeLow() - start;
+    }
+    printf("plain list for comparison: %u us\n", (unsigned)(total / 8u));
+    /* The usual frame: a stencil clear at the start means nothing has to load. */
+    for (round = 0u, total = 0u; round < 8u; round++) {
+      uint32_t start = sceKernelGetSystemTimeLow();
+      sceGuStart(GU_DIRECT, list);
+      target(GU_PSM_8888, 0);
+      sceGuClearStencil(0);
+      sceGuClear(GU_STENCIL_BUFFER_BIT);
+      write_stencil(10.0f, 10.0f, (int)round, 0xff000000u);
+      run(list, &sync);
+      total += sceKernelGetSystemTimeLow() - start;
+    }
+    printf("stencil list after a clear: %u us\n", (unsigned)(total / 8u));
+  }
+
   printf("stencil-alpha failed=%u sync=%d %s\n", (unsigned)failed, sync,
          failed == 0u && sync == PSP_GE_LIST_DONE ? "PASS" : "FAIL");
   for (;;)
