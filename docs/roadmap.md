@@ -1234,9 +1234,13 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
 - [ ] Coste del stencil sin clear previo: cargar el plano desde alpha son ~6 ms por
       lista a 480x272, unos 25 ms a 960x544 según la proporción de píxeles. Con clear
       previo no hay carga. Medir con un juego real.
-- [ ] Un runner se colgó dos veces al salir, tras `Kermit trace` y antes de las líneas
-      de `transport route`. Sin causa conocida. `quit VITAMIPS0` (VitaCompanion 1.08)
-      libera `eboot.bin`, también tras un crash.
+- [ ] Alrededor de una salida de cada 14 se congela el proceso entero en el cierre (12
+      de 175 lanzamientos), normalmente dentro de `sceCompatStop`; un hilo vigilante de
+      prioridad alta tampoco llega a ejecutarse. Ya pasaba antes del lote GE (3 de 40 en
+      `91d5dd5`). No cambia con quiesce del lado MIPS ni parando antes el worker de
+      suspend, y la causa sigue sin conocerse. `quit VITAMIPS0` (VitaCompanion 1.08)
+      termina el proceso y libera `eboot.bin`, también tras un crash, y el siguiente
+      lanzamiento funciona. Sin parches en el árbol.
 - [ ] `~/Fun/flycast-vita-sync-lab/scripts/vita_remote.py` sigue enviando `destroy`,
       que VitaCompanion 1.08 ya no tiene.
 - [x] SuperMips a 960x544: la corrupción no venía de `ext_target` ni de las
