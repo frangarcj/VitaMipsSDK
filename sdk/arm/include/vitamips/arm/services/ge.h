@@ -12,7 +12,8 @@ typedef void (*VitaMipsArmGeInvalidate)(void *context, void *address,
                                         uint32_t size);
 typedef int (*VitaMipsArmGeListBoundary)(void *context);
 
-#define VITAMIPS_ARM_GE_MAX_CONTEXTS 8u
+/* One per queue id: the guest side hands out 64, and all of them can stall. */
+#define VITAMIPS_ARM_GE_MAX_CONTEXTS 64u
 
 /* Execution state of one stalled display list. The register file is shared
    by design (GE registers persist across lists); only flow position is

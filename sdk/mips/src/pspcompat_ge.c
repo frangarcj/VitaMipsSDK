@@ -630,13 +630,19 @@ static int gpu_wait_idle(void);
    slot, since its finish callback has not run. */
 static VitaMipsMipsGeQueue *free_queue(void)
 {
-  int index;
-  for (index = 0; index < VITAMIPS_GE_MAX_QUEUES; index++) {
+  /* Slots go in turn, like Sony's free list: a client syncing on the list before
+     its last one must not find its id already reissued to that last one. */
+  static int next;
+  int offset;
+  for (offset = 0; offset < VITAMIPS_GE_MAX_QUEUES; offset++) {
+    int index = (next + offset) % VITAMIPS_GE_MAX_QUEUES;
     VitaMipsMipsGeQueue *queue = &g_queues[index];
     if (!queue->retire_pending &&
         (queue->id == 0 || queue->submitted ||
-         queue->state == PSP_GE_LIST_CANCEL_DONE))
+         queue->state == PSP_GE_LIST_CANCEL_DONE)) {
+      next = index + 1;
       return queue;
+    }
   }
   return 0;
 }
@@ -828,17 +834,22 @@ int sceGeListSync(int qid, int sync_type)
     span_drain();
     return queue->state;
   }
-  result = submit_queue(queue, 1);
-  if (result < 0)
-    return result;
+  /* A submitted list has its fence already, and the span in flight belongs to a
+     later one: nothing here needs to wait for ARM to finish decoding that. */
+  if (!queue->submitted) {
+    result = submit_queue(queue, 1);
+    if (result < 0)
+      return result;
+  }
   /* This list's own fence, not the latest: a client checking that an older list is
      done should not wait for the frame it has just submitted. */
   if (queue->retire_pending && wait_for_fence(queue->gpu_fence)) {
     retire_lists(0);
     return queue->state;
   }
-  if ((queue->retire_pending || queue->state == PSP_GE_LIST_DONE) &&
-      (result = gpu_wait_idle()) < 0)
+  /* A list already retired is done with the GPU; only one with no fence to go by
+     has to wait for everything. */
+  if (queue->retire_pending && (result = gpu_wait_idle()) < 0)
     return result;
   return queue->state;
 }

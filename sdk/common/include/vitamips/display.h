@@ -12,7 +12,9 @@
 #define VITAMIPS_DISPLAY_HCOUNT 286u
 #define VITAMIPS_DISPLAY_VBLANK_LINES 14u
 #define VITAMIPS_DISPLAY_FRAME_US 16683u
-#define VITAMIPS_DISPLAY_STATE_ADDR 0xA8101000u
+/* The page below the GE list arena: a guest's GE-visible statics take everything
+   from 0x080c0000 to the debug framebuffer, and their contents would overwrite this. */
+#define VITAMIPS_DISPLAY_STATE_ADDR 0xA803F000u
 #define VITAMIPS_DEBUG_FB_ADDR 0xA8200000u
 
 /* Power-on / inherited-state latch. Real PSP display hardware has no "no
