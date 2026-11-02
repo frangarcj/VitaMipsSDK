@@ -32,16 +32,6 @@ expect_pixel()
 
 # Half of 255 is 127.5, on the edge between two 5-bit values, so which one lands
 # depends on shader rounding: both are this mix.
-expect_half()
-{
-  actual=$(pixel "$2" "$3")
-  if [ "$actual" != "$4" ] && [ "$actual" != "$5" ]; then
-    echo "Specular frame FAIL: $1 at ($2,$3) expected $4 or $5, got $actual" >&2
-    exit 1
-  fi
-  echo "Specular frame: $1 ($2,$3)=$actual"
-}
-
 expect_pixel background 10 10 081018
 # N.H 0.7071 squared is 0.457 with the GE's piecewise pow, not 0.5.
 expect_pixel untextured-half-power 250 272 730000

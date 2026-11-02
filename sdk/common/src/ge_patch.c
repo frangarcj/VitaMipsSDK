@@ -109,9 +109,11 @@ int vitamips_ge_patch_grid(const VitaMipsGeVertex *control, uint32_t points_u,
   uint32_t patches_v;
   uint32_t iu;
   uint32_t iv;
-  if (!control || !output || !nu || !nv || points_u < 4u || points_v < 4u ||
-      tess_u == 0u || tess_v == 0u)
+  if (!control || !output || !nu || !nv || points_u < 4u || points_v < 4u)
     return -1;
+  /* A division of zero draws like one. */
+  tess_u = tess_u ? tess_u : 1u;
+  tess_v = tess_v ? tess_v : 1u;
   patches_u = spline ? points_u - 3u : (points_u - 1u) / 3u;
   patches_v = spline ? points_v - 3u : (points_v - 1u) / 3u;
   *nu = patches_u * tess_u + 1u;

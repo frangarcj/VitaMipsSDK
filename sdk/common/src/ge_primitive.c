@@ -65,8 +65,14 @@ static void emit_line(const VitaMipsGeVertex *first,
     emit_point(first, output);
     return;
   }
-  x_offset = -vertical / length;
-  y_offset = horizontal / length;
+  /* One pixel per step along the major axis, not one pixel across the line. */
+  if (fabsf(horizontal) >= fabsf(vertical)) {
+    x_offset = 0.0f;
+    y_offset = horizontal > 0.0f ? 1.0f : -1.0f;
+  } else {
+    x_offset = vertical > 0.0f ? -1.0f : 1.0f;
+    y_offset = 0.0f;
+  }
   offset_bottom = *bottom_left;
   offset_bottom.x += x_offset;
   offset_bottom.y += y_offset;

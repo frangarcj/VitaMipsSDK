@@ -32,19 +32,10 @@ expect_pixel()
 
 # Half of 255 is 127.5, on the edge between two 5-bit values, so which one lands
 # depends on shader rounding: both are this mix.
-expect_half()
-{
-  actual=$(pixel "$2" "$3")
-  if [ "$actual" != "$4" ] && [ "$actual" != "$5" ]; then
-    echo "Fog frame FAIL: $1 at ($2,$3) expected $4 or $5, got $actual" >&2
-    exit 1
-  fi
-  echo "Fog frame: $1 ($2,$3)=$actual"
-}
-
 expect_pixel background 40 40 081018
 expect_pixel near-white 240 272 ffffff
-expect_half midpoint-mix 480 272 8482ff 7b7dff
+# The GE quantises fog per vertex: floor(256 * 0.49999) = 127, never a tie.
+expect_pixel midpoint-mix 480 272 7b7dff
 expect_pixel far-blue 720 272 0000ff
 expect_pixel between-panels 300 272 081018
 echo "GUM linear fog framebuffer PASS"

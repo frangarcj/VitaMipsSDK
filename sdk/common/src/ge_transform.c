@@ -505,8 +505,9 @@ static void texture_coordinates(const VitaMipsGeState *state, const float world[
         normalize3(source);
     }
     transform_affine(state->texture_matrix, source, w, out);
-    u = out[2] != 0.0f ? out[0] * texture->scale_u / out[2] : 0.0f;
-    v = out[2] != 0.0f ? out[1] * texture->scale_v / out[2] : 0.0f;
+    /* The GE does not divide by q <= 0: it samples the last texel. */
+    u = out[2] > 0.0f ? out[0] * texture->scale_u / out[2] : 0.99998474f;
+    v = out[2] > 0.0f ? out[1] * texture->scale_v / out[2] : 0.99998474f;
   } else {
     uint32_t axis;
     float coordinates[2];

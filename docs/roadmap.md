@@ -1212,7 +1212,10 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
       (`ge_audit.py`), que no es lo mismo que emulados. `PCE` solo se guarda, porque su
       efecto no está medido. `sceGeEdramSetAddrTranslation` solo guarda su valor porque
       la profundidad es lineal, como en los renderers GPU de PPSSPP; ver "Known limits"
-      en `docs/ge.md`. Revalidando contra PPSSPP actual (2026-11-02). El resto, validado en Vita 2026-11-02 con `64-gu-fragment-ops`,
+      en `docs/ge.md`. Revalidado contra PPSSPP actual (2026-11-02) con
+      `68-ge-measured`: profundidad de CALL, espejos, pow de la luz, visor, normal cero,
+      rectángulos, blend FIX, niebla, stencil por pasos, q <= 0, CLUT por mipmap y
+      `TSIZE`, que tenía ancho y alto cambiados desde julio. El resto, validado en Vita 2026-11-02 con `64-gu-fragment-ops`,
       `65-ge-flow-transfer`, `66-gu-texture-modes` y `67-ge-stencil-alpha`, los 31
       verificadores de frame y los samples 57-63. gpSP se mantiene en 57-60/60 y
       SuperMips en ~60 fps. Límites conocidos en `docs/ge.md`.

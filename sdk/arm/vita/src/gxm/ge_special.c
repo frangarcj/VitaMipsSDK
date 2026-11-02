@@ -26,6 +26,7 @@ extern int sceClibPrintf(const char *format, ...)
 #define KEY_LOGIC (1u << 6)
 #define KEY_LOD (1u << 7)
 #define KEY_LOD_SLOPE (1u << 12)
+#define KEY_PROJECT (1u << 13)
 #define KEY_LOGIC_SHIFT 8u
 
 static const char *const logic_expressions[16] = {
@@ -62,9 +63,12 @@ uint32_t ge_special_key(const VitaMipsGeState *state)
   /* AUTO is the sampler's own selection; the others name a level themselves. */
   int lod = raster->texture_enabled && state->texture.max_mip_level != 0u &&
       state->texture.level_mode != 0u;
+  /* A projected texture can have q <= 0, which the GE does not divide by. */
+  int project = raster->texture_enabled && state->texture.map_mode == 1u &&
+      (state->vertex_type & VITAMIPS_GE_VTYPE_TRANSFORM_2D) == 0u;
   uint32_t key;
   if (!color_test && !logic && raster->mask_rgb == 0u && !dither &&
-      !depth_range && !lod &&
+      !depth_range && !lod && !project &&
       (!raster->blend_enabled || blend_representable(raster)))
     return 0u;
   key = KEY_BLEND * (blend != 0);
@@ -82,6 +86,8 @@ uint32_t ge_special_key(const VitaMipsGeState *state)
     key |= KEY_LOD;
   if (lod && state->texture.level_mode == 2u)
     key |= KEY_LOD_SLOPE;
+  if (project)
+    key |= KEY_PROJECT;
   if (logic)
     key |= KEY_LOGIC | ((uint32_t)raster->logic_op << KEY_LOGIC_SHIFT);
   /* Nonzero even for a plain pixel mask. */
@@ -105,6 +111,7 @@ static void build_source(uint32_t key, char *b, size_t n)
                "float4 vColor : COLOR, float vFog : TEXCOORD1, "
                "float3 vFogColor : TEXCOORD2, "
                "__regformat unsigned char4 fb : FRAGCOLOR, "
+               "float2 vClipZW : TEXCOORD4, "
                "uniform float3 uQuant, uniform float4 uPixelMask");
   if (key & KEY_TEXTURE)
     append(b, n, ", float3 vTexCoord : TEXCOORD0, "
@@ -126,24 +133,27 @@ static void build_source(uint32_t key, char *b, size_t n)
                  "uniform float4 uDither2, uniform float4 uDither3");
   if (key & KEY_DEPTH_RANGE)
     append(b, n, ", uniform float4 uDepthRange");
-  if (key & KEY_DEPTH_RANGE)
-    append(b, n, ", float2 vClipZW : TEXCOORD4");
   if (key & KEY_LOD_SLOPE)
     append(b, n, ", float vW : TEXCOORD5");
   if (key & KEY_LOD)
     append(b, n, ", uniform float3 uLod");
   append(b, n, ") : COLOR { float4 c; ");
+  if (key & KEY_PROJECT)
+    append(b, n, "float2 uv = vTexCoord.z > 0.0f ? vTexCoord.xy / vTexCoord.z : "
+                 "float2(0.99998474f, 0.99998474f); ");
+  else if (key & KEY_TEXTURE)
+    append(b, n, "float2 uv = vTexCoord.xy / vTexCoord.z; ");
   if (key & KEY_LOD) {
     append(b, n, "float lod = uLod.x; ");
     if (key & KEY_LOD_SLOPE)
       append(b, n, "lod += log2(abs(vW)) * uLod.z; ");
     /* Without a mip filter the level rounds up from its half. */
     append(b, n, "if (uLod.y > 0.5f) lod = floor(lod + 0.5f); "
-                 "float4 t = tex2Dlod(uTexture, float4(vTexCoord.xy / vTexCoord.z, "
-                 "0.0f, max(lod, 0.0f))); "
+                 "float4 t = tex2Dlod(uTexture, float4(uv, 0.0f, max(lod, 0.0f))); "
                  GE_TFX_COMBINE "c = float4(rgb, alpha); ");
   } else if (key & KEY_TEXTURE) {
-    append(b, n, GE_TFX_BODY "c = float4(rgb, alpha); ");
+    append(b, n, "float4 t = tex2D(uTexture, uv); " GE_TFX_COMBINE
+                 "c = float4(rgb, alpha); ");
   }
   if (!(key & KEY_TEXTURE))
     append(b, n, "c = vColor; ");
@@ -153,6 +163,8 @@ static void build_source(uint32_t key, char *b, size_t n)
   if (key & KEY_ALPHA_TEST)
     append(b, n, "if (geAlphaPass(c.a,uAlphaTest,uAlphaMaskLo,uAlphaMaskHi)"
                  "<0.5f) discard; ");
+  /* Fog comes before the colour test. */
+  append(b, n, GE_FOG("c.rgb"));
   if (key & KEY_COLOR_TEST)
     append(b, n, "{ unsigned char4 ct = (unsigned char4)"
                  "float4(floor(saturate(c.rgb)*255.0f+0.5f), 0.0f); "
@@ -164,22 +176,28 @@ static void build_source(uint32_t key, char *b, size_t n)
                  "1.0f : 0.0f; "
                  "if (uColorTest.x < 2.5f ? same < 0.5f : same > 0.5f) "
                  "discard; } ");
-  append(b, n, "{ float f = saturate(vFog); "
-               "c.rgb = vFogColor*(1.0f-f)+c.rgb*f; } ");
   if (key & KEY_BLEND)
     append(b, n, "{ float4 dst = float4(fb)/255.0f; "
                  "float3 sf = uSrcF.x*dst.rgb + uSrcF.y*c.rgb + "
                  "(uSrcF.z*c.a + uSrcF.w*dst.a) + uSrcK; "
                  "float3 df = uDstF.x*dst.rgb + uDstF.y*c.rgb + "
                  "(uDstF.z*c.a + uDstF.w*dst.a) + uDstK; "
-                 "float3 sv = c.rgb*sf; float3 dv = dst.rgb*df; "
+                 /* Each term is floor((2c+1)(2f+1)/1024), which truncates, so
+                    a chain of fixed blends does not creep up a level per pass. */
+                 "float3 c8 = floor(saturate(c.rgb)*255.0f+0.5f); "
+                 "float3 d8 = floor(dst.rgb*255.0f+0.5f); "
+                 "float3 sv = floor((2.0f*c8+1.0f)*(2.0f*floor(sf*255.0f+0.5f)+1.0f)"
+                 "/1024.0f); "
+                 "float3 dv = floor((2.0f*d8+1.0f)*(2.0f*floor(df*255.0f+0.5f)+1.0f)"
+                 "/1024.0f); "
                  "float3 r; "
                  "if (uBlendOp < 0.5f) r = sv+dv; "
                  "else if (uBlendOp < 1.5f) r = sv-dv; "
                  "else if (uBlendOp < 2.5f) r = dv-sv; "
-                 "else if (uBlendOp < 3.5f) r = min(c.rgb, dst.rgb); "
-                 "else if (uBlendOp < 4.5f) r = max(c.rgb, dst.rgb); "
-                 "else r = abs(c.rgb-dst.rgb); "
+                 "else if (uBlendOp < 3.5f) r = min(c8, d8); "
+                 "else if (uBlendOp < 4.5f) r = max(c8, d8); "
+                 "else r = abs(c8-d8); "
+                 "r /= 255.0f; "
                  "c.rgb = saturate(r); } ");
   append(b, n, "float3 v = floor(saturate(c.rgb)*255.0f+0.5f); ");
   if (key & KEY_DITHER)
@@ -260,6 +278,19 @@ static const char ge_stencil_alpha_cg[] =
     "float v = floor(tex2D(uPlane, vTexCoord.xy).r * 255.0f + 0.5f); "
     "return float4(0.0f, 0.0f, 0.0f, floor(v / uScale.x) * uScale.y); }";
 
+/* INCR and DECR step the stored bits, not the byte, and the plane reloads before each
+   such draw: it holds 0 or 255, or a doubled nibble, plus or minus one. Apart from the
+   other program because this one runs over the whole surface. */
+static const char ge_stencil_alpha_stepped_cg[] =
+    "float4 main(float3 vTexCoord : TEXCOORD0, uniform sampler2D uPlane, "
+    "uniform float2 uScale) : COLOR { "
+    "float v = floor(tex2D(uPlane, vTexCoord.xy).r * 255.0f + 0.5f); "
+    "if (uScale.x > 64.0f) v = v > 254.5f || (v > 0.5f && v < 127.5f) ? 128.0f : 0.0f; "
+    "else { float n = floor(v / 17.0f); "
+    "if (v - 17.0f*n > 0.5f && v - 17.0f*n < 1.5f) n = min(n + 1.0f, 15.0f); "
+    "v = n * 16.0f; } "
+    "return float4(0.0f, 0.0f, 0.0f, floor(v / uScale.x) * uScale.y); }";
+
 static SceGxmFragmentProgram *plane_program(VitaMipsVitaGxm *gxm,
                                             const char *name, const char *source,
                                             uint8_t color_mask, SceGxmProgram **gxp)
@@ -297,6 +328,15 @@ static int plane_program_ready(VitaMipsVitaGxm *gxm)
       return 0;
     gxm->ge_stencil_alpha_scale = FIND(gxp, "uScale");
     gxm->ge_stencil_alpha_sampler = FIND(gxp, "uPlane");
+  }
+  if (gxm->ge_stencil_stepped && !gxm->ge_stencil_stepped_program) {
+    gxm->ge_stencil_stepped_program = plane_program(
+        gxm, "ge_stencil_stepped", ge_stencil_alpha_stepped_cg, SCE_GXM_COLOR_MASK_A,
+        &gxp);
+    if (!gxm->ge_stencil_stepped_program)
+      return 0;
+    gxm->ge_stencil_stepped_scale = FIND(gxp, "uScale");
+    gxm->ge_stencil_stepped_sampler = FIND(gxp, "uPlane");
   }
   return 1;
 }
@@ -378,8 +418,13 @@ int ge_stencil_to_alpha(VitaMipsVitaGxm *gxm)
                            SCE_GXM_STENCIL_OP_KEEP, 0xffu, 0u);
   sceGxmSetFragmentTexture(
       gxm->context,
-      sceGxmProgramParameterGetResourceIndex(gxm->ge_stencil_alpha_sampler),
+      sceGxmProgramParameterGetResourceIndex(
+          gxm->ge_stencil_stepped ? gxm->ge_stencil_stepped_sampler :
+                                    gxm->ge_stencil_alpha_sampler),
       &texture);
+  if (gxm->ge_stencil_stepped)
+    return plane_pass(gxm, gxm->ge_stencil_stepped_program,
+                      gxm->ge_stencil_stepped_scale, scale);
   return plane_pass(gxm, gxm->ge_stencil_alpha_program,
                     gxm->ge_stencil_alpha_scale, scale);
 }
@@ -696,8 +741,8 @@ int ge_special_bind(VitaMipsVitaGxm *gxm, uint32_t key,
     /* SLOPE: the GE adds a level to log2(slope) and log2(w), from probes. */
     values[0] = (float)state->texture.level_bias_16 / 16.0f;
     if (key & KEY_LOD_SLOPE)
-      values[0] += 1.0f + log2f(state->texture.level_slope > 0.0f ?
-                                state->texture.level_slope : 1e-6f);
+      values[0] += 1.0f + log2f(fabsf(state->texture.level_slope) > 0.0f ?
+                                fabsf(state->texture.level_slope) : 1e-6f);
     values[1] = state->texture.min_filter >= 6u ? 0.0f : 1.0f;
     /* w itself interpolates correctly in the 3D shader. Screen-space primitives
        have no perspective left, so theirs carry 1/w, which is linear on screen. */

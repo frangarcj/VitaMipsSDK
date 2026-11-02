@@ -85,7 +85,7 @@ static void ge_apply_stencil(VitaMipsVitaGxm *gxm,
   SceGxmStencilOp depth_pass = clear ? SCE_GXM_STENCIL_OP_REPLACE :
                                             SCE_GXM_STENCIL_OP_KEEP;
   uint8_t compare_mask = 0xffu;
-  uint8_t write_mask = clear ? 0xffu : 0u;
+  uint8_t write_mask = clear ? (uint8_t)~raster->mask_alpha : 0u;
   if (!clear && raster->stencil_test_enabled) {
     function = ge_stencil_func(raster->stencil_func);
     fail = ge_stencil_op(raster->stencil_fail);

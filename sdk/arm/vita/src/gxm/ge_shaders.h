@@ -16,7 +16,7 @@ static const char ge_vertex_cg[] =
     "1.0f - aPosition.y * uInvHalf.y, "
     "aPosition.z * (2.0f / 65535.0f) - 1.0f, 1.0f); "
     "vClipZW = float2(aPosition.z * (2.0f / 65535.0f) - 1.0f, 1.0f); "
-    "vColor = aColor; vFog = aFog; vFogColor = uFogColor2D; }";
+    "vColor = aColor; vFog = min(floor(aFog*256.0f), 255.0f); vFogColor = uFogColor2D; }";
 
 static const char ge_vertex_3d_cg[] =
     "float gePow(float x, float e) { "
@@ -89,8 +89,8 @@ static const char ge_vertex_3d_cg[] =
     "float4 p = float4(aPosition, 1.0f); "
     "float4 world = mul(p, uModel); float4 eye = mul(world, uView); "
     "vPosition = mul(eye, uProjection); "
-    "if (uDepthClamp > 0.5f) "
-    "vPosition.z = clamp(vPosition.z, -vPosition.w, vPosition.w); "
+    "vPosition.z = uDepthClamp > 0.5f ? min(vPosition.z, vPosition.w) : "
+    "clamp(vPosition.z, -vPosition.w, vPosition.w); "
     "vClipZW = vPosition.zw; "
     "float3 normal = mul(float4(aNormal, 0.0f), uModel).xyz; "
     "float normalLength = length(normal); "
@@ -129,25 +129,28 @@ static const char ge_vertex_3d_cg[] =
     "(1.0f-uMaterialAmbient.w)*uLightingAlpha.y); "
     "vColor = float4(litColor, litAlpha)*lightingEnabled + "
     "aColor*(1.0f-lightingEnabled); "
-    "vFog = saturate((uFogParams.x + eye.z) * uFogParams.y) * "
-    "uFogParams.z + (1.0f-uFogParams.z); "
+    "vFog = min(floor((saturate((uFogParams.x + eye.z) * uFogParams.y) * "
+    "uFogParams.z + (1.0f-uFogParams.z))*256.0f), 255.0f)*vPosition.w; "
     "vFogColor = uFogColor; }";
 
 static const char ge_fragment_cg[] =
     "float4 main(float4 vColor : COLOR, float vFog : TEXCOORD1, "
-    "float3 vFogColor : TEXCOORD2) : COLOR { "
-    "float f = saturate(vFog); "
-    "return float4(vFogColor*(1.0f-f)+vColor.rgb*f, vColor.a); }";
+    "float3 vFogColor : TEXCOORD2, float2 vClipZW : TEXCOORD4) : COLOR { "
+    "float3 rgb = vColor.rgb; "
+    GE_FOG("rgb")
+    "return float4(rgb, vColor.a); }";
 
 static const char ge_alpha_fragment_cg[] =
     GE_ALPHA_HELPERS
     "float4 main(float4 vColor : COLOR, float vFog : TEXCOORD1, "
-    "float3 vFogColor : TEXCOORD2, uniform float4 uAlphaTest, "
+    "float3 vFogColor : TEXCOORD2, float2 vClipZW : TEXCOORD4, "
+    "uniform float4 uAlphaTest, "
     "uniform float4 uAlphaMaskLo, uniform float4 uAlphaMaskHi) : COLOR { "
     "if (geAlphaPass(vColor.a,uAlphaTest,uAlphaMaskLo,uAlphaMaskHi)<0.5f) "
     "discard; "
-    "float f = saturate(vFog); "
-    "return float4(vFogColor*(1.0f-f)+vColor.rgb*f, vColor.a); }";
+    "float3 rgb = vColor.rgb; "
+    GE_FOG("rgb")
+    "return float4(rgb, vColor.a); }";
 
 static const char ge_texture_vertex_cg[] =
     "void main(float3 aPosition, float4 aColor, float2 aTexCoord, float aFog, "
@@ -162,7 +165,7 @@ static const char ge_texture_vertex_cg[] =
     "aPosition.z * (2.0f / 65535.0f) - 1.0f, 1.0f); "
     "vClipZW = float2(aPosition.z * (2.0f / 65535.0f) - 1.0f, 1.0f); "
     "vColor = aColor; vTexCoord = float3(aTexCoord, 1.0f); "
-    "vFog = aFog; vFogColor = uFogColor2D; "
+    "vFog = min(floor(aFog*256.0f), 255.0f); vFogColor = uFogColor2D; "
     "vSpecular = aSpecular.rgb; vW = 1.0f / aW; }";
 
 static const char ge_texture_vertex_3d_cg[] =
@@ -252,8 +255,8 @@ static const char ge_texture_vertex_3d_cg[] =
     "projected.xy *= uTextureScaleOffset.xy; "
     "float4 world = mul(p, uModel); float4 eye = mul(world, uView); "
     "vPosition = mul(eye, uProjection); "
-    "if (uDepthClamp > 0.5f) "
-    "vPosition.z = clamp(vPosition.z, -vPosition.w, vPosition.w); "
+    "vPosition.z = uDepthClamp > 0.5f ? min(vPosition.z, vPosition.w) : "
+    "clamp(vPosition.z, -vPosition.w, vPosition.w); "
     "vClipZW = vPosition.zw; "
     "float3 normal = mul(float4(aNormal, 0.0f), uModel).xyz; "
     "float normalLength = length(normal); "
@@ -306,24 +309,26 @@ static const char ge_texture_vertex_3d_cg[] =
     "(dot(envV,normal)+1.0f)*0.5f, 1.0f); "
     "} else if (uTextureMatrixMode > 0.5f) vTexCoord = projected; "
     "else vTexCoord = direct; "
-    "vFog = saturate((uFogParams.x + eye.z) * uFogParams.y) * "
-    "uFogParams.z + (1.0f-uFogParams.z); "
+    "vFog = min(floor((saturate((uFogParams.x + eye.z) * uFogParams.y) * "
+    "uFogParams.z + (1.0f-uFogParams.z))*256.0f), 255.0f)*vPosition.w; "
     "vFogColor = uFogColor; }";
 
 static const char ge_texture_fragment_cg[] =
     "float4 main(float4 vColor : COLOR, float3 vTexCoord : TEXCOORD0, "
     "float vFog : TEXCOORD1, float3 vFogColor : TEXCOORD2, "
     "float3 vSpecular : TEXCOORD3, "
+    "float2 vClipZW : TEXCOORD4, "
     "uniform sampler2D uTexture, " GE_TFX_UNIFORMS ") : COLOR { "
     GE_TFX_BODY
-    "float f = saturate(vFog); "
-    "return float4(vFogColor*(1.0f-f)+rgb*f, alpha); }";
+    GE_FOG("rgb")
+    "return float4(rgb, alpha); }";
 
 static const char ge_texture_alpha_fragment_cg[] =
     GE_ALPHA_HELPERS
     "float4 main(float4 vColor : COLOR, float3 vTexCoord : TEXCOORD0, "
     "float vFog : TEXCOORD1, float3 vFogColor : TEXCOORD2, "
     "float3 vSpecular : TEXCOORD3, "
+    "float2 vClipZW : TEXCOORD4, "
     "uniform sampler2D uTexture, " GE_TFX_UNIFORMS ", "
     "uniform float4 uAlphaTest, "
     "uniform float4 uAlphaMaskLo, uniform float4 uAlphaMaskHi) : COLOR { "
@@ -331,8 +336,8 @@ static const char ge_texture_alpha_fragment_cg[] =
     "float4 result = float4(rgb, alpha); "
     "if (geAlphaPass(result.a,uAlphaTest,uAlphaMaskLo,uAlphaMaskHi)<0.5f) "
     "discard; "
-    "float f = saturate(vFog); "
-    "return float4(vFogColor*(1.0f-f)+result.rgb*f, result.a); }";
+    GE_FOG("result.rgb")
+    "return result; }";
 
 
 

@@ -742,6 +742,14 @@ int main(void)
         VITAMIPS_GE_DECODE_OK);
   CHECK(state.call_depth == 0u && state.saw_end && state.words_consumed == 2u);
 
+  /* TSIZE keeps the width in its low nibble and the height above it. */
+  {
+    static const uint32_t size_list[] = { 0xb8000809u, 0x0c000000u };
+    vitamips_ge_state_init(&state);
+    CHECK(vitamips_ge_decode(&state, size_list, 2u, 0, 0) == VITAMIPS_GE_DECODE_OK);
+    CHECK(state.texture.width[0] == 512u && state.texture.height[0] == 256u);
+  }
+
   /* SIGNAL pairs: CONTINUE is recorded, execution continues to FINISH/END. */
   vitamips_ge_state_init(&state);
   CHECK(vitamips_ge_decode(

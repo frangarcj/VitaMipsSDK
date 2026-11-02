@@ -545,8 +545,8 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
     if (command >= VITAMIPS_GE_CMD_TEXTURE_SIZE_0 &&
         command < VITAMIPS_GE_CMD_TEXTURE_SIZE_0 + 8u) {
       uint32_t level = command - VITAMIPS_GE_CMD_TEXTURE_SIZE_0;
-      uint32_t width_log2 = (argument >> 8) & 0x0fu;
-      uint32_t height_log2 = argument & 0x0fu;
+      uint32_t width_log2 = argument & 0x0fu;
+      uint32_t height_log2 = (argument >> 8) & 0x0fu;
       state->texture.width[level] = (uint16_t)(1u << width_log2);
       state->texture.height[level] = (uint16_t)(1u << height_log2);
       pc++;

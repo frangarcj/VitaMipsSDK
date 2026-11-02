@@ -225,9 +225,9 @@ static uint32_t direct_texel_bytes(uint32_t psp_format)
   return psp_format == 3u ? 4u : 2u;
 }
 
-/* GE textures sampled straight from shared CDRAM run in GPU order: they
-   see every earlier draw of the same list, as on the GE. Copied textures
-   are read by the CPU at decode time, before queued draws have run. */
+/* GE textures sampled straight from shared CDRAM run in GPU order, once a scene
+   drawing on them has ended. Copied textures are read by the CPU at decode time,
+   before queued draws have run. */
 static int shared_texture_usable(const VitaMipsVitaGxm *gxm,
                                  const VitaMipsGeTextureState *state,
                                  const void *pixels, uint32_t bytes)
@@ -553,8 +553,10 @@ int vitamips_vita_gxm_ge_stage_texture(
   direct = state->max_mip_level == 0u &&
       shared_texture_usable(gxm, state, pixels[0], bytes);
   /* The GPU samples in order, but stencil only reaches alpha by copy. */
-  if (direct)
+  if (direct) {
     vitamips_vita_gxm_ge_sync_stencil_for_read(gxm, pixels[0], bytes);
+    vitamips_vita_gxm_ge_break_for_self_texture(gxm, pixels[0], bytes);
+  }
   palette_entries = state->pixel_format == 4u ? 16u :
       (state->pixel_format >= 5u && state->pixel_format <= 7u ? 256u : 0u);
   palette_bytes = palette_entries * 4u;

@@ -102,6 +102,9 @@ void vitamips_vita_gxm_ge_sync_stencil_alpha(VitaMipsVitaGxm *gxm);
 void vitamips_vita_gxm_ge_sync_stencil_for_read(VitaMipsVitaGxm *gxm,
                                                 const void *pixels,
                                                 uint32_t bytes);
+/* End the open GE scene if it drew on the texture about to be sampled. */
+void vitamips_vita_gxm_ge_break_for_self_texture(VitaMipsVitaGxm *gxm,
+                                                 const void *pixels, uint32_t bytes);
 /* End the open GE scene and wait until the GPU has retired it. */
 void vitamips_vita_gxm_ge_finish_gpu(VitaMipsVitaGxm *gxm);
 /* Everything before a CPU copy of framebuffer memory: alpha current, GPU done. */

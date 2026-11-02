@@ -94,7 +94,9 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
     gxm->indices[index] = (uint16_t)index;
 
   clear = state->raster.clear_enabled != 0u;
-  special_key = clear ? 0u : ge_special_key(state);
+  /* A masked clear needs the destination; see the sprite path in the clear below. */
+  special_key = clear ? (state->raster.mask_rgb != 0u ? 1u << 31 : 0u) :
+      ge_special_key(state);
   fragment_program = NULL;
   if (clear) {
     fragment_program = ge_clear_program(gxm, state->raster.clear_flags);
@@ -133,6 +135,11 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
     vitamips_vita_gxm_ge_sync_stencil_alpha(gxm);
     gxm->ge_stencil_valid = 0;
   }
+  if (state->raster.stencil_test_enabled)
+    gxm->ge_stencil_stepped =
+        (state->raster.frame_format == 1u || state->raster.frame_format == 2u) &&
+        (state->raster.stencil_fail >= 4u || state->raster.stencil_zfail >= 4u ||
+         state->raster.stencil_zpass >= 4u);
   if ((result = ge_begin_scene(gxm, frame_pixels,
                                state->raster.frame_stride,
                                state->raster.frame_format,
@@ -229,6 +236,7 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
            state->raster.fog_color)) < 0)
     return result;
   sceGxmSetVertexStream(gxm->context, 0, destination);
+  gxm->ge_scene_drawn = 1;
   gxm->last_stage = "GE draw primitive";
   if ((result = sceGxmDraw(gxm->context, gxm_primitive,
                            SCE_GXM_INDEX_FORMAT_U16, gxm->indices,
@@ -334,9 +342,20 @@ int vitamips_vita_gxm_ge_clear(VitaMipsVitaGxm *gxm,
     if ((result = ge_set_inv_half(gxm, gxm->ge_inv_half_parameter,
                                   gxm->ge_fog_color_2d_parameter, 0u)) < 0)
       return result;
-    sceGxmSetFragmentProgram(gxm->context,
-                             ge_clear_program(gxm, pass_raster.clear_flags));
+    /* The pixel mask applies to clears too, and only a program reading the
+       destination can honour it bit by bit. */
+    if ((pass_raster.clear_flags & VITAMIPS_GE_CLEAR_COLOR) != 0u &&
+        pass_raster.mask_rgb != 0u) {
+      static VitaMipsGeState masked;
+      masked.raster = pass_raster;
+      if ((result = ge_special_bind(gxm, 1u << 31, &masked, 1, NULL)) < 0)
+        return result;
+    } else {
+      sceGxmSetFragmentProgram(gxm->context,
+                               ge_clear_program(gxm, pass_raster.clear_flags));
+    }
     sceGxmSetVertexStream(gxm->context, 0, destination);
+    gxm->ge_scene_drawn = 1;
     gxm->last_stage = "GE clear draw";
     if ((result = sceGxmDraw(gxm->context, SCE_GXM_PRIMITIVE_TRIANGLES,
                              SCE_GXM_INDEX_FORMAT_U16, gxm->indices, 3)) < 0)

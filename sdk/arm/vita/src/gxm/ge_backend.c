@@ -380,7 +380,9 @@ static int draw_primitive(VitaMipsVitaGeGxm *backend,
     draw_state.raster.color_test_enabled = 0u;
     draw_state.raster.logic_enabled = 0u;
     draw_state.raster.dither_enabled = 0u;
-    draw_state.raster.mask_rgb = 0u;
+    /* The pixel mask stays for a clear that writes colour. */
+    if ((state->raster.clear_flags & VITAMIPS_GE_CLEAR_COLOR) == 0u)
+      draw_state.raster.mask_rgb = 0u;
     draw_state.raster.cull_enabled = 0u;
     render_state = &draw_state;
     render_vertex_type |= VITAMIPS_GE_VTYPE_TRANSFORM_2D;
@@ -733,7 +735,7 @@ static int test_bounding_box(VitaMipsVitaGeGxm *backend,
 }
 
 /* Grid storage for one curve; only the GE thread draws. */
-#define PATCH_GRID_VERTICES 8192u
+#define PATCH_GRID_VERTICES 32768u
 #define PATCH_CONTROL_POINTS (256u * 256u)
 static VitaMipsGeVertex g_patch_grid[PATCH_GRID_VERTICES];
 static VitaMipsGeVertex g_patch_row[2u * 1024u];

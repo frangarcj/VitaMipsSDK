@@ -1053,6 +1053,10 @@ backend moves values between them with draws:
   reads back doubled, so stencil draws in those formats reload before comparing.
 - 5650 has no alpha: the test still runs against zero and writes are dropped.
 
+INCR and DECR step the bits a format keeps: 5551 saturates to 0 or 255, and 4444 moves
+by a nibble. Each such draw reloads the plane first, so a dedicated program can read the
+step back from it.
+
 Measured on a Vita in 8888 with sample 67, as time per list:
 
 | Surface | Plain list | Stencil after a clear | Stencil with a load |
@@ -1081,8 +1085,25 @@ Every GE command is decoded. These still differ from a PSP:
   buffer shows through those mirrors what a PSP shows. What differs is anything that
   reads depth memory without a mirror, or draws colour over it to fill depth, such as
   the player's shadow in Silent Hill: Origins.
-- Antialiased textured lines use their normal UVs. PPSSPP's model for them is
-  marked as a guess, so it was not copied.
+- Antialiased textured lines use their normal UVs. PPSSPP's own code calls its model
+  for them wrong, so it was not copied. Plain 3D textured lines interpolate UVs linearly
+  on screen, where the GE is perspective correct.
+- Lines light one pixel per major-axis step, but their end pixels do not follow the GE's
+  diamond rule exactly.
+- A texture over the render target sees earlier draws, through a scene break. PPSSPP
+  measured two things this does not reproduce: a texture within the GE's 8 KB cache keeps
+  what it first read until TEXFLUSH, and a primitive reads its target as it was before it.
+- Only fixed blends and other special programs compute the GE's truncating terms. Blends
+  GXM does natively round as GXM does, up to a level off. Signed blend factors can differ in
+  the last bit.
+- Fixed-program lighting and fog follow the GE's formulas in float, so results can differ
+  by a level from its integer arithmetic. Spot directions with infinity or NaN are not
+  sanitised.
+- Dither is skipped on 8888 and in clear mode, where PPSSPP says the GE still applies it.
+- A morphed and weighted vertex reads its weights from the first frame. Formats without UVs
+  or normals take defaults, where the GE carries the last values, as PPSSPP's GPU renderers do.
+- Triangles past the 4096 guard band are clipped by GXM, where the GE would drop them.
+- A patch grid holds 32768 vertices; a bigger one costs that draw.
 - GXM samples strided textures with clamp and a single filter only. Repeat or
   different min and mag filters are staged as a copy, logged as
   `GE strided texture copied`.

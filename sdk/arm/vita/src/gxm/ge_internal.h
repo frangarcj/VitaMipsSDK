@@ -40,6 +40,12 @@
     "uniform float3 uTexEnv"
 #define GE_TFX_SAMPLE "float4 t = tex2D(uTexture, vTexCoord.xy / vTexCoord.z); "
 #define GE_TFX_BODY GE_TFX_SAMPLE GE_TFX_COMBINE
+/* The GE quantises fog per vertex and interpolates it linearly on screen, so vFog
+   carries it times w. Then (c*F + fog*(255-F) + 255) >> 8 in 8 bits. */
+#define GE_FOG(c) \
+    "{ float F = floor(vFog/vClipZW.y + 0.05f); " \
+    "if (F < 255.0f) " c " = floor((floor(saturate(" c ")*255.0f+0.5f)*F + " \
+    "floor(vFogColor*255.0f+0.5f)*(255.0f-F) + 255.0f)/256.0f)/255.0f; } "
 #define GE_TFX_COMBINE \
     "float3 p = vColor.rgb; " \
     "float3 rgb = saturate((uTfxA.x*p + uTfxA.y*t.rgb + uTfxA.z*p*t.rgb + " \

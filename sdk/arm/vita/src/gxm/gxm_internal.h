@@ -302,10 +302,17 @@ struct VitaMipsVitaGxm {
   int ge_stencil_valid;
   /* The next scene clears the whole plane, so loading it is wasted. */
   int ge_stencil_overwrite;
+  /* The draw since the last reload steps stencil with INCR or DECR in 5551 or 4444. */
+  int ge_stencil_stepped;
+  /* The open scene has drawn something a later texture read should see. */
+  int ge_scene_drawn;
   /* The program copying stencil to alpha, built on first use. */
   SceGxmFragmentProgram *ge_stencil_alpha_program;
   const SceGxmProgramParameter *ge_stencil_alpha_scale;
   const SceGxmProgramParameter *ge_stencil_alpha_sampler;
+  SceGxmFragmentProgram *ge_stencil_stepped_program;
+  const SceGxmProgramParameter *ge_stencil_stepped_scale;
+  const SceGxmProgramParameter *ge_stencil_stepped_sampler;
   /* And the one copying alpha to stencil, with the plane as its colour surface. */
   SceGxmFragmentProgram *ge_alpha_stencil_program;
   const SceGxmProgramParameter *ge_alpha_stencil_scale;

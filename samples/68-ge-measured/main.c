@@ -29,6 +29,8 @@ typedef struct {
 
 static uint32_t failed;
 static uint32_t texels[32 * 32] __attribute__((aligned(64)));
+static uint32_t palette[32] __attribute__((aligned(64)));
+static uint8_t indices[8 * 8] __attribute__((aligned(64)));
 
 static const float identity[16] = {
   1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
@@ -71,6 +73,53 @@ static void texel_sprite(float x0, float y0, float u0, float v0, float x1, float
                  2, NULL, v);
 }
 
+static void flat(float x, float y, uint32_t color)
+{
+  VitaMipsGeVertexBasic2D *v = sceGuGetMemory(2u * sizeof(*v));
+  v[0] = (VitaMipsGeVertexBasic2D){color, x, y, 0.0f};
+  v[1] = (VitaMipsGeVertexBasic2D){color, x + 16.0f, y + 16.0f, 0.0f};
+  sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D,
+                 2, NULL, v);
+}
+
+/* A quad at view z, under the identity projection. */
+static void plain_quad(float x, float y, float z, float unused)
+{
+  VitaMipsGeVertexBasic2D *v = sceGuGetMemory(6u * sizeof(*v));
+  float x0 = (x - 240.0f) / 240.0f;
+  float y0 = (136.0f - y) / 136.0f;
+  float x1 = (x + 16.0f - 240.0f) / 240.0f;
+  float y1 = (136.0f - y - 16.0f) / 136.0f;
+  (void)unused;
+  v[0] = (VitaMipsGeVertexBasic2D){0xff0000ffu, x0, y0, z};
+  v[1] = (VitaMipsGeVertexBasic2D){0xff0000ffu, x0, y1, z};
+  v[2] = (VitaMipsGeVertexBasic2D){0xff0000ffu, x1, y0, z};
+  v[3] = (VitaMipsGeVertexBasic2D){0xff0000ffu, x1, y0, z};
+  v[4] = (VitaMipsGeVertexBasic2D){0xff0000ffu, x0, y1, z};
+  v[5] = (VitaMipsGeVertexBasic2D){0xff0000ffu, x1, y1, z};
+  sceGuDrawArray(GU_TRIANGLES, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D,
+                 6, NULL, v);
+}
+
+/* 64 pixels wide, z 0 at the left and -1.5 at the right, so it crosses z/w = -1 two
+   thirds of the way along. */
+static void near_crossing(float x, float y, uint32_t color)
+{
+  VitaMipsGeVertexBasic2D *v = sceGuGetMemory(6u * sizeof(*v));
+  float x0 = (x - 240.0f) / 240.0f;
+  float y0 = (136.0f - y) / 136.0f;
+  float x1 = (x + 64.0f - 240.0f) / 240.0f;
+  float y1 = (136.0f - y - 16.0f) / 136.0f;
+  v[0] = (VitaMipsGeVertexBasic2D){color, x0, y0, 0.0f};
+  v[1] = (VitaMipsGeVertexBasic2D){color, x0, y1, 0.0f};
+  v[2] = (VitaMipsGeVertexBasic2D){color, x1, y0, -1.5f};
+  v[3] = (VitaMipsGeVertexBasic2D){color, x1, y0, -1.5f};
+  v[4] = (VitaMipsGeVertexBasic2D){color, x0, y1, 0.0f};
+  v[5] = (VitaMipsGeVertexBasic2D){color, x1, y1, -1.5f};
+  sceGuDrawArray(GU_TRIANGLES, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D,
+                 6, NULL, v);
+}
+
 /* A quad over the screen rectangle, in the clip space of an identity projection. */
 static void lit_quad(float x, float y, float nx, float ny, float nz)
 {
@@ -106,7 +155,11 @@ int main(void)
   for (y = 0u; y < 32u; y++)
     for (x = 0u; x < 32u; x++)
       texels[y * 32u + x] = 0xff000000u | (y << 11) | (x << 3);
+  for (x = 0u; x < 32u; x++)
+    palette[x] = x < 16u ? 0xff0000ffu : 0xff00ff00u;
   sceKernelDcacheWritebackRange(texels, sizeof(texels));
+  sceKernelDcacheWritebackRange(palette, sizeof(palette));
+  sceKernelDcacheWritebackRange(indices, sizeof(indices));
 
   sceGuStart(GU_DIRECT, list);
   sceGuDrawBuffer(GU_PSM_8888, (void *)0, STRIDE);
@@ -220,6 +273,118 @@ int main(void)
   expect("rectangle-in-range", 132, 142, 0x00ff00u);
   /* Would land around x = 240..336 if it were clipped and drawn. */
   expect("rectangle-behind-dropped", 250, 130, BACK);
+
+  /* Fragment and texture behaviour, second list. */
+  sceGuStart(GU_DIRECT, list);
+  sceGuDrawBuffer(GU_PSM_8888, (void *)0, STRIDE);
+  /* A draw sees earlier draws of its target, across the tile-based scene. */
+  flat(310.0f, 10.0f, 0xff0000ffu);
+  sceGuEnable(GU_TEXTURE_2D);
+  sceGuTexImage(0, 512, 256, STRIDE, sceGeEdramGetAddr());
+  texel_sprite(340.0f, 10.0f, 310.0f, 10.0f, 356.0f, 26.0f, 326.0f, 26.0f);
+  sceGuDisable(GU_TEXTURE_2D);
+  /* Fixed blends truncate each term: 200*100 twice is 156, not 157. d0baab56. */
+  flat(190.0f, 10.0f, 0xff0000c8u);
+  sceGuEnable(GU_BLEND);
+  sceGuBlendFunc(GU_ADD, GU_FIX, GU_FIX, 0x646464u, 0x646464u);
+  flat(190.0f, 10.0f, 0xff0000c8u);
+  sceGuDisable(GU_BLEND);
+  /* Fog comes before the colour test: a fully fogged draw is tested as fog colour. */
+  sceGuColor(0xff0000ffu);
+  sceGuFog(-2.0f, -1.0f, 0x00ff00u);
+  sceGuEnable(GU_FOG);
+  sceGuEnable(GU_COLOR_TEST);
+  sceGuColorFunc(GU_EQUAL, 0x00ff00u, 0xffffffu);
+  plain_quad(220.0f, 10.0f, 0.0f, 0.0f);
+  sceGuDisable(GU_COLOR_TEST);
+  sceGuDisable(GU_FOG);
+  /* The GE does not divide by q <= 0: it samples the last texel. gpu/texmtx/negq. */
+  {
+    static const float negative_q[16] = {
+      1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
+      0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, -1.0f, 1.0f
+    };
+    TexVertex *v = sceGuGetMemory(6u * sizeof(*v));
+    float x0 = (250.0f - 240.0f) / 240.0f;
+    float y0 = (136.0f - 10.0f) / 136.0f;
+    float x1 = (266.0f - 240.0f) / 240.0f;
+    float y1 = (136.0f - 26.0f) / 136.0f;
+    v[0] = (TexVertex){0.25f, 0.25f, x0, y0, 0.0f};
+    v[1] = (TexVertex){0.25f, 0.25f, x0, y1, 0.0f};
+    v[2] = (TexVertex){0.25f, 0.25f, x1, y0, 0.0f};
+    v[3] = (TexVertex){0.25f, 0.25f, x1, y0, 0.0f};
+    v[4] = (TexVertex){0.25f, 0.25f, x0, y1, 0.0f};
+    v[5] = (TexVertex){0.25f, 0.25f, x1, y1, 0.0f};
+    sceGuSetMatrix(GU_TEXTURE, (const ScePspFMatrix4 *)negative_q);
+    sceGuTexMode(GU_PSM_8888, 0, 0, GU_FALSE);
+    sceGuTexImage(0, 32, 32, 32, texels);
+    sceGuTexProjMapMode(GU_UV);
+    sceGuTexMapMode(GU_TEXTURE_MATRIX, 0, 0);
+    sceGuEnable(GU_TEXTURE_2D);
+    sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_VERTEX_32BITF |
+                   GU_TRANSFORM_3D, 6, NULL, v);
+    sceGuTexMapMode(GU_TEXTURE_COORDS, 0, 0);
+  }
+  /* The separate-CLUT bit: mip level n adds n * 16 to a CLUT4 index. exp90. */
+  sceGuClutMode(GU_PSM_8888, 0, 0xff, 0);
+  sceGuClutLoad(4, palette);
+  sceGuTexMode(GU_PSM_T4, 1, 1, GU_FALSE);
+  sceGuTexImage(0, 8, 8, 8, indices);
+  sceGuTexImage(1, 4, 4, 4, indices);
+  sceGuTexLevelMode(GU_TEXTURE_CONST, 1.0f);
+  sceGuTexFilter(GU_NEAREST_MIPMAP_NEAREST, GU_NEAREST);
+  texel_sprite(280.0f, 10.0f, 0.0f, 0.0f, 296.0f, 26.0f, 4.0f, 4.0f);
+  sceGuTexLevelMode(GU_TEXTURE_AUTO, 0.0f);
+  sceGuTexMode(GU_PSM_8888, 0, 0, GU_FALSE);
+  sceGuTexFilter(GU_NEAREST, GU_NEAREST);
+  sceGuDisable(GU_TEXTURE_2D);
+  /* A 45 degree line lights one pixel per column. */
+  {
+    VitaMipsGeVertexBasic2D *v = sceGuGetMemory(2u * sizeof(*v));
+    v[0] = (VitaMipsGeVertexBasic2D){0xffffffffu, 200.0f, 80.0f, 0.0f};
+    v[1] = (VitaMipsGeVertexBasic2D){0xffffffffu, 240.0f, 120.0f, 0.0f};
+    sceGuDrawArray(GU_LINES, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 2,
+                   NULL, v);
+  }
+  /* The near plane clips with the flag on; off, the GE draws past it. */
+  sceGuEnable(GU_CLIP_PLANES);
+  near_crossing(300.0f, 80.0f, 0xff00ff00u);
+  sceGuDisable(GU_CLIP_PLANES);
+  near_crossing(300.0f, 110.0f, 0xff00ffffu);
+  sceGuEnable(GU_CLIP_PLANES);
+  /* The pixel mask applies to clears: keep everything but red. */
+  flat(370.0f, 10.0f, 0xff404040u);
+  sceGuEnable(GU_SCISSOR_TEST);
+  sceGuScissor(370, 10, 386, 26);
+  sceGuPixelMask(0x00ffff00u);
+  sceGuClearColor(0xffffffffu);
+  sceGuClear(GU_COLOR_BUFFER_BIT);
+  sceGuPixelMask(0u);
+  sceGuScissor(0, 0, 480, 272);
+  sceGuFinish();
+  sync |= sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
+
+  expect_red("fixed-blend-truncates", 198, 18, 156u, 156u);
+  expect("fog-before-color-test", 228, 18, 0x00ff00u);
+  expect("q-negative-last-texel", 258, 18, (31u << 11) | (31u << 3));
+  expect("mip-clut-separate", 288, 18, 0x00ff00u);
+  expect("self-texture-source", 318, 18, 0x0000ffu);
+  expect("self-texture-sees-draw", 348, 18, 0x0000ffu);
+  {
+    uint32_t row;
+    uint32_t lit = 0u;
+    for (row = 90u; row < 130u; row++)
+      if (read_pixel(220u, row) == 0xffffffu)
+        lit++;
+    if (lit != 1u)
+      failed++;
+    printf("measured line-one-per-column lit=%u %s\n", (unsigned)lit,
+           lit == 1u ? "ok" : "BAD");
+  }
+  expect("near-clip-front", 305, 88, 0x00ff00u);
+  expect("near-clip-past-plane", 345, 88, BACK);
+  expect("no-clip-past-plane", 345, 118, 0x00ffffu);
+  expect("clear-masked", 378, 18, 0x4040ffu);
 
   printf("ge-measured failed=%u sync=%d %s\n", (unsigned)failed, sync,
          failed == 0u && sync == PSP_GE_LIST_DONE ? "PASS" : "FAIL");

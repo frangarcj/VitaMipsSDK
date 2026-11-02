@@ -16,14 +16,24 @@ Build route A, with the game running natively under Adrenaline and GE lists rend
 our backend on ARM. Reach it in stages that keep the game running at every step:
 
 1. Run our samples under stock Adrenaline as a reference.
-2. Copy the game's lists to ARM while Sony's path keeps drawing, and compare frames.
-3. Take over the game's lists by patching `sceGe_user` syscalls, as GePatch does.
-4. Replace `ge.prx` only if that proves necessary.
+2. Copy the game's lists to ARM while Sony's path keeps drawing, and compare frames. This
+   needs Sony's driver alive, so here the module loads as a plugin and patches syscalls.
+3. Replace `ge.prx` for games, and keep Sony's for the XMB and POPS, gated on application
+   type like the `ge_2.prx` swap.
 
-This differs from the original idea in one way. A syscall takeover leaves Sony's driver
-in place for `kermit_display`, POPS and `mpeg`, which import it directly, so they keep
-working untouched. Full replacement would have to cover all of them, and POPS writes GE
-registers itself.
+The replacement is the target, because every GE client then goes through one path:
+
+- Kernel callers such as `mpeg` and `kermit_display` stay in order with the game's lists.
+  With a syscall hook they would drive the other GE, and nothing orders the two.
+- No route can be missed. The lazy stall path in usersystemlib is an example.
+- It needs no plugin hook, and it owns the interrupt and suspend handling.
+
+The cost is implementing all 52 exports, and `kermit_display`'s own GE lists, with no Sony
+path left to fall back on. Hence the plugin stage first: same module code, loaded differently.
+
+The syscall hook is the only thing this shares with GePatch, and only as scaffolding. GePatch
+rewrites the game's lists and memory on the game's CPU and leaves drawing to Sony's path. This
+design edits nothing and draws with our own backend on ARM.
 
 2X is the hard part of any route, not rendering. At 2X the framebuffer memory stops
 being the true copy, and the CPU's reads of it cannot be trapped.
@@ -38,15 +48,16 @@ being the true copy, and the CPU's reads of it cannot be trapped.
 | Colour at 2X | 8888 | 8888 | 8888 | 565 only: 2 MiB of VRAM holds 960x544 colour and depth only that way (read) |
 | Effects | Shaders, filters, higher scales | Same | Same | None it can add |
 | Firmware | Sony's, via Adrenaline | Needs a MIPS-side kernel, or it becomes A | Sony's | Sony's |
-| Licence | Our choice inside GPLv3 Adrenaline | GPLv2+ applies to all of it | Ideas only, or GPL | GPLv3 forks |
+| Licence | GPLv3 | GPLv3, taking PPSSPP under its "or later" | GPLv3 | GPLv3 forks |
 | First playable | Far | Furthest | Far | Already plays some games |
 
 **B** is the weakest. PPSSPP's kernel emulation, timing and memory map own the CPU in
 its design. Removing them to run the real MIPS leaves a GPU layer plus a new kernel, or
 route A with a much larger GPU layer. Your instinct against it holds.
 
-**C** is realistic only as ideas reimplemented in our code, with PPSSPP as the
-behavioural reference. That is what this design does in the 2X section.
+**C** is realistic as ideas reimplemented in our code, with PPSSPP as the behavioural
+reference. That is what this design does in the 2X section. Its thin3d-bound code would not
+move as it stands, so reimplementing is the practical choice, not a licence one.
 
 **D** works today for some games and is the baseline to beat. Its problems are
 structural:
@@ -57,6 +68,16 @@ structural:
 - It runs on the game's CPU.
 - Nothing is gated by title, and its authors report crashes, black screens and missing
   cutscenes.
+
+D's colour limit comes from VRAM. Slim PSPs have 4 MiB of eDRAM, 2 MiB of it on by
+default (`sceGeEdramSetSize(0x400000)`, gated on the Tachyon version in uOFW). At 960x544,
+8888 with 16-bit depth needs 2.99 MiB, so 4 MiB would fit it, display copy aside; 565 would
+leave 2 MiB for textures, which D now reads slowly from RAM. Whether the Vita has it is
+**unknown**. Fevzy's fork carries a probe for it (`[gp-edram]`, `main.c:4138`), with no recorded
+result and the size put back to 2 MiB afterwards. `0x04200000` also maps to ARM `0x74000000`,
+where Sony's path writes its frame, so the upper half may not be free. Milestone 0 should run
+that probe. It would lift D's colour limit and leave its other limits. A does not need it,
+since its surfaces are not in VRAM.
 
 A also has real disadvantages against D: it is far more work, and it has no evidence yet
 of running a commercial game. D is worth keeping as a source of knowledge (see "What we
@@ -137,7 +158,7 @@ Modes 0-2 look unused (inferred, not confirmed).
 
 ### MIPS side: `ge_shim.prx`
 
-New code, kernel mode, loaded as a plugin at first and as `/kd/ge.prx` only if needed.
+New code, kernel mode, loaded as a plugin for the tap and then as `/kd/ge.prx`.
 
 - Lists are not copied or parsed. EnQueue and stall updates put a descriptor (list
   address, stall, context) in a ring and ring a doorbell. ARM reads the words from
@@ -247,18 +268,18 @@ Each one tests the riskiest thing left, and stops the project cheaply if the ans
 
 | # | Milestone | Answers | Stop if |
 |---|---|---|---|
-| 0 | Samples 64-68 as EBOOTs under stock Adrenaline, reading pixels back | Who renders; our semantics against Sony's path; `PCE`; depth layout | Nothing stops here; it improves everything after it |
+| 0 | Samples 64-68 as EBOOTs under stock Adrenaline, reading pixels back, plus the 4 MiB eDRAM probe | Who renders; our semantics against Sony's path; `PCE`; depth layout; whether 4 MiB exists | Nothing stops here; it improves everything after it |
 | 1 | ARM module in ScePspemu: own GXM context, draw a fixed list from PSP RAM into PSP RAM and VRAM, beside vita2d | Can GXM map PSP memory READ\|WRITE; VRAM visibility; baked shaders; context coexistence | No write mapping and no copy path at usable cost |
 | 2 | Tap: plugin copies game lists to ARM, Sony's path still draws, ARM decodes and renders off-screen, compare frames | Decode cost on ARM, channel latency, real list content, reject rate. No risk to the game | ARM cannot keep up at 1X |
-| 3 | Take over `sceGe_user`, 1X, one 2D game then one simple 3D game | Callbacks and sync with real games; frame time | Timing cannot be matched |
+| 3 | Replacement `ge.prx`, 1X, one 2D game then one simple 3D game | Callbacks and sync with real games; frame time | Timing cannot be matched |
 | 4 | Private 2X surface and resolve, in sample 67 first, then those games | Resolve cost, the checksum heuristic | Resolve cost does not fit a frame |
 | 5 | Effects-heavy games: DiRT 2, Burnout Dominator, Motorstorm, Danganronpa, plus one with video | Whether the fallback holds | Then keep 1X plus filters for those titles |
 
 ## Open decisions
 
-- **Licence.** The SDK has no `LICENSE` file. Adrenaline is GPLv3, and PPSSPP GPLv2+.
-  `vitamips_ge_transfer_overlap_row` follows PPSSPP's algorithm closely, so the SDK has a GPL
-  question already. Shipping in a fork of Adrenaline means GPLv3 for that part.
+- **Licence: decided.** GPLv3, the SDK included (2026-11-02). It fits Adrenaline, and PPSSPP
+  is GPLv2 or later, so `vitamips_ge_transfer_overlap_row` and any other logic that follows it
+  can stay.
 - **Upstream or fork.** Isage's fork moves actively. A separate plugin survives that better
   than a patched `adrenaline_user`.
 

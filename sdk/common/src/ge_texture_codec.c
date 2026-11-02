@@ -310,13 +310,18 @@ static uint32_t expand_16bit(uint32_t format, uint32_t packed)
   return r | (g << 8) | (b << 16) | (a << 24);
 }
 
+/* With the separate-CLUT bit, mip level n puts n above the index bits, wrapped to the
+   CLUT: CLUT4 adds n * 16, and CLUT8 adds n * 256, which only a 16-bit palette has. */
 static uint32_t clut_rgba(const VitaMipsGeTextureState *state,
-                          const uint8_t *clut, uint32_t raw)
+                          const uint8_t *clut, uint32_t raw, uint32_t level)
 {
   uint32_t mask = state->clut_format == 3u ? 0xffu : 0x1ffu;
   uint32_t index = vitamips_ge_clut_index(raw, state->clut_shift, state->clut_mask,
                                           state->clut_start,
-                                          state->clut_format) & mask;
+                                          state->clut_format);
+  if (state->shared_clut)
+    index += level << (state->pixel_format == 4u ? 4u : 8u);
+  index &= mask;
   if (state->clut_format == 3u) {
     uint32_t color;
     memcpy(&color, clut + index * 4u, sizeof(color));
@@ -442,9 +447,9 @@ int vitamips_ge_decode_level_rgba(const VitaMipsGeTextureState *state,
       uint32_t color;
       if (format == 4u) {
         uint32_t packed = level_byte(state, in, stride, x / 2u, y);
-        color = clut_rgba(state, clut, (x & 1u) ? packed >> 4 : packed & 15u);
+        color = clut_rgba(state, clut, (x & 1u) ? packed >> 4 : packed & 15u, level);
       } else if (format == 5u) {
-        color = clut_rgba(state, clut, level_byte(state, in, stride, x, y));
+        color = clut_rgba(state, clut, level_byte(state, in, stride, x, y), level);
       } else {
         uint32_t bytes = format == 3u || format == 7u ? 4u :
                          format == 6u || format <= 2u ? 2u : 1u;
@@ -453,7 +458,7 @@ int vitamips_ge_decode_level_rgba(const VitaMipsGeTextureState *state,
         for (byte = 0u; byte < bytes; byte++)
           raw |= (uint32_t)level_byte(state, in, stride, x * bytes + byte, y)
                  << (byte * 8u);
-        color = format >= 6u ? clut_rgba(state, clut, raw) :
+        color = format >= 6u ? clut_rgba(state, clut, raw, level) :
                 format == 3u ? raw : expand_16bit(format, raw);
       }
       memcpy(out + y * destination_stride + x * 4u, &color, sizeof(color));

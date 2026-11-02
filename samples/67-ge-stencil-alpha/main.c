@@ -251,6 +251,39 @@ int main(void)
   run(list, &sync);
   expect("4444-nibble", fb16[18u * STRIDE + 18u], 0xa0f0u);
 
+  /* INCR and DECR step the stored bits: 5551 saturates to 255 and to 0, and 4444
+     steps by a nibble. PPSSPP measured every function and op (exp120). */
+  {
+    static const struct { int format; int op; uint16_t want; uint16_t keep; const char *name; }
+    steps[] = {
+      {GU_PSM_5551, GU_INCR, 0x8000u, 0x8000u, "5551-incr"},
+      {GU_PSM_5551, GU_DECR, 0x0000u, 0x8000u, "5551-decr"},
+      {GU_PSM_4444, GU_INCR, 0x1000u, 0xf000u, "4444-incr"},
+      {GU_PSM_4444, GU_INCR, 0x2000u, 0xf000u, "4444-incr-again"},
+      {GU_PSM_4444, GU_DECR, 0x1000u, 0xf000u, "4444-decr"},
+    };
+    uint32_t step;
+    int last = -1;
+    for (step = 0u; step < sizeof(steps) / sizeof(steps[0]); step++) {
+      sceGuStart(GU_DIRECT, list);
+      target(steps[step].format, SECOND_OFFSET);
+      if (steps[step].format != last) {
+        sceGuClearColor(0u);
+        sceGuClearStencil(0u);
+        sceGuClear(GU_COLOR_BUFFER_BIT | GU_STENCIL_BUFFER_BIT);
+        last = steps[step].format;
+      }
+      sceGuEnable(GU_STENCIL_TEST);
+      sceGuStencilFunc(GU_ALWAYS, 0, 0xff);
+      sceGuStencilOp(steps[step].op, steps[step].op, steps[step].op);
+      sprite(10.0f, 10.0f, 0xff000000u);
+      sceGuDisable(GU_STENCIL_TEST);
+      run(list, &sync);
+      expect(steps[step].name, fb16[18u * STRIDE + 18u] & steps[step].keep,
+             steps[step].want);
+    }
+  }
+
   /* 5650 has no stencil: it reads zero and writes go nowhere. */
   sceGuStart(GU_DIRECT, list);
   target(GU_PSM_5650, SECOND_OFFSET);
