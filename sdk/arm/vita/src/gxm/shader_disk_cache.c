@@ -1,5 +1,6 @@
 #include "shader_disk_cache.h"
 
+#include <psp2/io/dirent.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
 #include <psp2/kernel/clib.h>
@@ -12,6 +13,8 @@
 
 #define SHADER_CACHE_ROOT "ux0:data/VitaMips"
 #define SHADER_CACHE_DIR SHADER_CACHE_ROOT "/shadercache"
+/* Shaders precompiled into the VPK, so a fresh install needs no libshacccg. */
+#define SHADER_CACHE_BUNDLE_DIR "app0:shadercache"
 /* Read-buffer cap for a cache file: header plus generous headroom for any
    of the fixed GE/scanout shaders (the largest, the textured alpha-test
    fragment shader, compiles to well under this). A file that does not
@@ -25,6 +28,11 @@ static void shader_cache_path(char *out, uint32_t out_size,
                               const char *name)
 {
   sceClibSnprintf(out, out_size, "%s/%s.gxpc", SHADER_CACHE_DIR, name);
+}
+
+static void shader_bundle_path(char *out, uint32_t out_size, const char *name)
+{
+  sceClibSnprintf(out, out_size, "%s/%s.gxpc", SHADER_CACHE_BUNDLE_DIR, name);
 }
 
 /* Reads up to cap bytes of fd into buffer. Returns the byte count read on
@@ -47,10 +55,9 @@ static int shader_cache_read_capped(SceUID fd, uint8_t *buffer,
   }
 }
 
-SceGxmProgram *vitamips_vita_shader_disk_cache_load(const char *name,
-                                                    const char *source)
+static SceGxmProgram *shader_cache_load_file(const char *path, const char *name,
+                                             const char *source)
 {
-  char path[96];
   uint8_t buffer[SHADER_CACHE_MAX_FILE_SIZE];
   SceUID fd;
   int read_bytes;
@@ -58,9 +65,6 @@ SceGxmProgram *vitamips_vita_shader_disk_cache_load(const char *name,
   uint32_t program_size;
   SceGxmProgram *copy;
 
-  if (!name || !source)
-    return NULL;
-  shader_cache_path(path, sizeof(path), name);
   fd = sceIoOpen(path, SCE_O_RDONLY, 0);
   if (fd < 0)
     return NULL;
@@ -86,6 +90,52 @@ SceGxmProgram *vitamips_vita_shader_disk_cache_load(const char *name,
   sceClibPrintf("[VitaMips] shader cache hit: %s (%u bytes)\n", name,
                 (unsigned)program_size);
   return copy;
+}
+
+SceGxmProgram *vitamips_vita_shader_disk_cache_load(const char *name,
+                                                    const char *source)
+{
+  char path[96];
+  SceGxmProgram *program;
+  if (!name || !source)
+    return NULL;
+  /* Each file is checked against the source, so a stale one is only a miss. */
+  shader_cache_path(path, sizeof(path), name);
+  program = shader_cache_load_file(path, name, source);
+  if (program)
+    return program;
+  shader_bundle_path(path, sizeof(path), name);
+  return shader_cache_load_file(path, name, source);
+}
+
+int vitamips_vita_shader_disk_cache_list(const char *prefix,
+                                         void (*found)(void *context, const char *name),
+                                         void *context)
+{
+  static const char *const directories[2] = {SHADER_CACHE_BUNDLE_DIR, SHADER_CACHE_DIR};
+  size_t prefix_length = strlen(prefix);
+  int count = 0;
+  uint32_t which;
+  for (which = 0u; which < 2u; which++) {
+    SceIoDirent entry;
+    SceUID dir = sceIoDopen(directories[which]);
+    if (dir < 0)
+      continue;
+    while (sceIoDread(dir, &entry) > 0) {
+      char name[64];
+      const char *dot = strrchr(entry.d_name, '.');
+      size_t length = dot ? (size_t)(dot - entry.d_name) : 0u;
+      if (!dot || strcmp(dot, ".gxpc") != 0 || length >= sizeof(name) ||
+          strncmp(entry.d_name, prefix, prefix_length) != 0)
+        continue;
+      memcpy(name, entry.d_name, length);
+      name[length] = '\0';
+      found(context, name);
+      count++;
+    }
+    sceIoDclose(dir);
+  }
+  return count;
 }
 
 void vitamips_vita_shader_disk_cache_store(const char *name,

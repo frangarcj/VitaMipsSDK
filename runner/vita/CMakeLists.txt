@@ -165,5 +165,14 @@ target_link_libraries(VitaMipsRunner
   m)
 
 vita_create_self(eboot.bin VitaMipsRunner UNSAFE)
+# Shaders precompiled on a console by tools/pull-shader-cache.sh.
+file(GLOB vitamips_bundled_shaders CONFIGURE_DEPENDS
+     ${CMAKE_CURRENT_SOURCE_DIR}/shadercache/*.gxpc)
+set(vitamips_vpk_files)
+foreach(shader ${vitamips_bundled_shaders})
+  get_filename_component(shader_name ${shader} NAME)
+  list(APPEND vitamips_vpk_files FILE ${shader} shadercache/${shader_name})
+endforeach()
 vita_create_vpk(VitaMips.vpk ${VITA_TITLEID} eboot.bin
-  VERSION 01.00 NAME ${VITA_APP_NAME})
+  VERSION 01.00 NAME ${VITA_APP_NAME}
+  ${vitamips_vpk_files})

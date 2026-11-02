@@ -249,6 +249,25 @@ int main(void)
   sceGuCallList(LEVEL_ONE);
   sceGuSendCommandi(0x0b, 0);
   flat_sprite(70.0f, 200.0f, 0xffff0000u);
+  /* Inline data whose words look like END, behind a JUMP as sceGuGetMemory puts it.
+     A list with no stall must not stop at it. */
+  sceGuFinish();
+  sync = sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
+  sceGuStart(GU_SEND, list);
+  {
+    uint32_t *data = sceGuGetMemory(4u * sizeof(*data));
+    data[0] = data[1] = data[2] = data[3] = 0x0c0c0c0cu;
+  }
+  flat_sprite(190.0f, 200.0f, 0xff00ff00u);
+  sceGuFinish();
+  sceKernelDcacheWritebackAll();
+  {
+    sceGuSendList(GU_TAIL, list, NULL);
+    if (sceGeDrawSync(0) != PSP_GE_LIST_DONE)
+      failed++;
+  }
+  expect("end-in-inline-data", 198, 208, 0x00ff00u);
+  sceGuStart(GU_DIRECT, list);
   /* eDRAM through the mirrors the GE's pointers can carry: as a target, as a
      texture and as a transfer. */
   sceGuDrawBuffer(GU_PSM_8888, (void *)0x04200000u, STRIDE);

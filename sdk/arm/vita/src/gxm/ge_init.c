@@ -1067,6 +1067,7 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
         &gxm->ext_depth_surface, SCE_GXM_DEPTH_STENCIL_FORCE_STORE_ENABLED);
   }
   gxm->ge_initialized = 1;
+  ge_special_preload(gxm);
   gxm->last_stage = "GE dynamic shader ready";
   return 0;
 

@@ -314,6 +314,7 @@ struct VitaMipsVitaGxm {
   int ge_dirty_y1;
   int ge_dirty_x2;
   int ge_dirty_y2;
+  int ge_special_preloading;
   /* The program copying stencil to alpha, built on first use. */
   SceGxmFragmentProgram *ge_stencil_alpha_program;
   const SceGxmProgramParameter *ge_stencil_alpha_scale;

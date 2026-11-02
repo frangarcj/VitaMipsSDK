@@ -46,4 +46,9 @@ void vitamips_vita_shader_disk_cache_store(const char *name,
                                            const char *source,
                                            const SceGxmProgram *program);
 
+/* Calls found with the name of every cached or bundled shader starting with prefix. */
+int vitamips_vita_shader_disk_cache_list(const char *prefix,
+                                         void (*found)(void *context, const char *name),
+                                         void *context);
+
 #endif

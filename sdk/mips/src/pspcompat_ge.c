@@ -442,6 +442,39 @@ static int span_drain(void)
   return result;
 }
 
+/* The length of a list with no stall: up to its first END the GE would reach. Data can
+   sit inline behind a JUMP, as with sceGuGetMemory, and any word of it can look like an
+   END, so the walk follows forward JUMPs within the list. A SIGNAL's END is its pair and
+   does not end the list. Zero if no END is found. */
+static uint32_t unstalled_list_words(const uint32_t *scan, uint32_t list_address,
+                                     uint32_t limit)
+{
+  uint32_t base = 0u;
+  uint32_t pc = 0u;
+  while (pc < limit) {
+    uint32_t word = scan[pc];
+    uint32_t command = word >> 24;
+    if (command == VITAMIPS_GE_CMD_END)
+      return pc + 1u;
+    if (command == VITAMIPS_GE_CMD_SIGNAL) {
+      pc += 2u;
+      continue;
+    }
+    if (command == VITAMIPS_GE_CMD_BASE)
+      base = (word << 8) & 0xff000000u;
+    if (command == VITAMIPS_GE_CMD_JUMP) {
+      uint32_t target = (base | (word & 0x00ffffffu)) & 0x0fffffffu;
+      uint32_t start = list_address & 0x0fffffffu;
+      if (target > start + pc * 4u && target < start + limit * 4u) {
+        pc = (target - start) / 4u;
+        continue;
+      }
+    }
+    pc++;
+  }
+  return 0u;
+}
+
 static int run_span(VitaMipsMipsGeQueue *queue, int wait)
 {
   uint32_t list_address;
@@ -470,16 +503,8 @@ static int run_span(VitaMipsMipsGeQueue *queue, int wait)
     if (limit > VITAMIPS_GE_MAX_LIST_WORDS)
       limit = VITAMIPS_GE_MAX_LIST_WORDS;
     scan = producer_list(queue->list);
-    for (words = 0; words < limit; words++)
-      if (scan[words] >> 24 == VITAMIPS_GE_CMD_END &&
-          (words == 0u ||
-           scan[words - 1u] >> 24 != VITAMIPS_GE_CMD_SIGNAL)) {
-        /* An END paired with a SIGNAL resumes execution; only a bare END
-           terminates the unstalled list. */
-        words++;
-        break;
-      }
-    if (words == limit && scan[words - 1u] >> 24 != VITAMIPS_GE_CMD_END)
+    words = unstalled_list_words(scan, list_address, limit);
+    if (words == 0u)
       return VITAMIPS_GE_ERROR_ARGUMENT;
   } else {
     if (stall_address < list_address ||

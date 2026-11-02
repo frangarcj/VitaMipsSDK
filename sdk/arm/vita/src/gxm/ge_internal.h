@@ -55,6 +55,7 @@
 /* ge_special.c */
 /* Zero when the fixed programs can honour this draw. */
 uint32_t ge_special_key(const VitaMipsGeState *state);
+void ge_special_preload(VitaMipsVitaGxm *gxm);
 int ge_special_bind(VitaMipsVitaGxm *gxm, uint32_t key,
                     const VitaMipsGeState *state, int transformed_2d,
                     const SceGxmTexture *texture);

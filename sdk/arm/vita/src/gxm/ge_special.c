@@ -239,6 +239,9 @@ static int compile_thread(SceSize size, void *argument)
   job->program = vitamips_vita_shader_disk_cache_load(job->name, job->source);
   if (job->program)
     return sceKernelExitThread(0);
+  /* Preloading only takes what is already compiled. */
+  if (job->gxm->ge_special_preloading)
+    return sceKernelExitThread(0);
   if (!job->gxm->shark_initialized) {
     int result = shark_init(NULL);
     if (result < 0)
@@ -437,6 +440,20 @@ static const char ge_alpha_stencil_cg[] =
     "uniform float2 uScale) : COLOR { "
     "return float4(tex2D(uFrame, vTexCoord.xy).a * uScale.x, 0.0f, 0.0f, 0.0f); }";
 
+static int alpha_stencil_ready(VitaMipsVitaGxm *gxm)
+{
+  if (!gxm->ge_alpha_stencil_program) {
+    SceGxmProgram *gxp;
+    gxm->ge_alpha_stencil_program = plane_program(
+        gxm, "ge_alpha_stencil", ge_alpha_stencil_cg, SCE_GXM_COLOR_MASK_ALL, &gxp);
+    if (!gxm->ge_alpha_stencil_program)
+      return 0;
+    gxm->ge_alpha_stencil_scale = FIND(gxp, "uScale");
+    gxm->ge_alpha_stencil_sampler = FIND(gxp, "uFrame");
+  }
+  return 1;
+}
+
 int ge_alpha_to_stencil(VitaMipsVitaGxm *gxm, void *frame, uint32_t frame_stride,
                         uint32_t frame_format)
 {
@@ -446,15 +463,8 @@ int ge_alpha_to_stencil(VitaMipsVitaGxm *gxm, void *frame, uint32_t frame_stride
   const float scale[2] = {frame_format == 0u ? 0.0f : 1.0f, 0.0f};
   SceGxmTexture texture;
   int result;
-  if (!gxm->ge_alpha_stencil_program) {
-    SceGxmProgram *gxp;
-    gxm->ge_alpha_stencil_program = plane_program(
-        gxm, "ge_alpha_stencil", ge_alpha_stencil_cg, SCE_GXM_COLOR_MASK_ALL, &gxp);
-    if (!gxm->ge_alpha_stencil_program)
-      return -1;
-    gxm->ge_alpha_stencil_scale = FIND(gxp, "uScale");
-    gxm->ge_alpha_stencil_sampler = FIND(gxp, "uFrame");
-  }
+  if (!alpha_stencil_ready(gxm))
+    return -1;
   gxm->last_stage = "GE alpha to stencil";
   if ((result = sceGxmTextureInitLinearStrided(
            &texture, frame, formats[frame_format], gxm->ge_scene_width,
@@ -496,7 +506,8 @@ static VitaMipsGxmSpecial *special_for_key(VitaMipsVitaGxm *gxm, uint32_t key)
   gxm->last_stage = "compile GE special Cg";
   entry->gxp = compile_special(gxm, name, source);
   if (!entry->gxp) {
-    sceClibPrintf("[VitaMips] GE special shader %08x failed\n", (unsigned)key);
+    if (!gxm->ge_special_preloading)
+      sceClibPrintf("[VitaMips] GE special shader %08x failed\n", (unsigned)key);
     return NULL;
   }
   if ((result = sceGxmShaderPatcherRegisterProgram(gxm->patcher, entry->gxp,
@@ -618,6 +629,27 @@ void ge_tfx_coefficients(const VitaMipsGeState *state, float a[4], float b[4],
     c[0] = 0.0f;
     c[2] = 1.0f;
   }
+}
+
+static void preload_special(void *context, const char *name)
+{
+  VitaMipsVitaGxm *gxm = context;
+  uint32_t key = (uint32_t)strtoul(name + 6, NULL, 16);
+  if (key & (1u << 31))
+    special_for_key(gxm, key);
+}
+
+/* Loads the variants earlier runs compiled, so a draw does not stall the GE worker
+   the first time it needs one, which a guest sees as dropped frames. */
+void ge_special_preload(VitaMipsVitaGxm *gxm)
+{
+  gxm->ge_special_preloading = 1;
+  gxm->ge_stencil_stepped = 1;
+  plane_program_ready(gxm);
+  gxm->ge_stencil_stepped = 0;
+  alpha_stencil_ready(gxm);
+  vitamips_vita_shader_disk_cache_list("ge_sp_", preload_special, gxm);
+  gxm->ge_special_preloading = 0;
 }
 
 int ge_special_bind(VitaMipsVitaGxm *gxm, uint32_t key,

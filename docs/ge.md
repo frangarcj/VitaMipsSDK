@@ -1104,6 +1104,8 @@ Every GE command is decoded. These still differ from a PSP:
   or normals take defaults, where the GE carries the last values, as PPSSPP's GPU renderers do.
 - Triangles past the 4096 guard band are clipped by GXM, where the GE would drop them.
 - A patch grid holds 32768 vertices; a bigger one costs that draw.
+- A list with no stall is measured by walking to its first END, following forward JUMPs
+  over inline data. A backward JUMP, or a CALL whose list holds the END, is not followed.
 - GXM samples strided textures with clamp and a single filter only. Repeat or
   different min and mag filters are staged as a copy, logged as
   `GE strided texture copied`.
@@ -1114,6 +1116,11 @@ Every GE command is decoded. These still differ from a PSP:
   to its start.
 - `sceGuTexImage` cannot express 1024: its mask turns it into a bad size. Sample a
   512 window of a wider surface instead.
+
+Shaders can ship precompiled: `tools/pull-shader-cache.sh` copies what the console has
+compiled into `runner/vita/shadercache`, the VPK carries it as `app0:shadercache`, and GE
+init preloads every variant found there or in the console's cache, so no draw stalls the
+worker on first use. A variant nobody has drawn yet still compiles at runtime.
 
 Probes: `64-gu-fragment-ops`, `65-ge-flow-transfer`, `66-gu-texture-modes` and
 `67-ge-stencil-alpha`.
