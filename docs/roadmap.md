@@ -1327,8 +1327,9 @@ redefinen como etapas del port:
         (~1300 draws, ~64 ms de worker ARM, ~50 µs por draw) y ligera (0,16 ms). Cada ciclo de dos vblanks son
         ~150 ms: ~94 ms de MIPS (JIT ~28, primitivas de SuperPSX ~39) y ~56 ms esperando a la lista pesada. La GPU
         solo gasta ~7 ms estimados. Encolar sin bloquear no ayuda aquí: SuperPSX reutiliza el búfer de esa lista
-        al frame siguiente. Sin tocar el guest, el tope es ~35 % con coste cero de worker; bajar el coste por draw
-        es lo que queda en el SDK, y el resto es CPU del emulador.
+        al frame siguiente. Agrupar draws tampoco: en un frame del nivel solo 11 de 1292 draws comparten estado con
+        el anterior (~5 vértices por draw y 215 combinaciones de textura y paleta). Sin tocar el guest, el tope es
+        ~35 % con coste cero de worker; el resto es CPU del emulador (JIT y primitivas de SuperPSX).
   - [x] Pruebas desatendidas: `VITAMIPS_RUN_SECONDS` mantiene la consola
         despierta con PowerLock y `sceKernelPowerTick`, y sale limpia al acabar.
 - [ ] Etapa 3: SPU por el servicio de audio (bloques 512, pacing upstream
