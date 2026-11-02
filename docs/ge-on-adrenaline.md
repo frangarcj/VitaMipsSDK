@@ -1,7 +1,7 @@
 # GE on Adrenaline: design
 
-Status: proposal, 2026-11-02. Nothing here has run yet. It is based on reading
-source and binaries, so every claim is marked:
+Status: proposal, 2026-11-02. Milestone 0 has partly run (see "Milestone 0 results"); the rest
+is based on reading source and binaries, so every claim is marked:
 
 - **Read**: seen in source or in a binary's import table.
 - **Reported**: another project states it, and we have not reproduced it.
@@ -274,6 +274,44 @@ Each one tests the riskiest thing left, and stops the project cheaply if the ans
 | 3 | Replacement `ge.prx`, 1X, one 2D game then one simple 3D game | Callbacks and sync with real games; frame time | Timing cannot be matched |
 | 4 | Private 2X surface and resolve, in sample 67 first, then those games | Resolve cost, the checksum heuristic | Resolve cost does not fit a frame |
 | 5 | Effects-heavy games: DiRT 2, Burnout Dominator, Motorstorm, Danganronpa, plus one with video | Whether the fallback holds | Then keep 1X plus filters for those titles |
+
+## Milestone 0 results
+
+Run 2026-11-02 on the console, with the probes and logs in the sibling `ge-prx` repository.
+
+**Samples on Sony's path.** 107 of 110 checks agree with what our backend draws:
+
+| Sample | Agree | Differ | End |
+|---|---|---|---|
+| 64 fragment ops | 18 | 0 | PASS |
+| 65 flow and transfer | 24 | 2 | Stops at `sceGeContinue` or the sync after it |
+| 66 texture modes | 25 | 0 | PASS |
+| 67 stencil and alpha | 20 | 0 | PASS |
+| 68 measured | 20 | 1 | FAIL |
+
+The differences are not yet explained. They could be our backend, the samples, or this path:
+
+- `immediate-sprite`: nothing is drawn (`got=404040`, want `ff00ff`).
+- `mirror-transfer`: a transfer through an eDRAM mirror doesn't land (`got=404040`, want `00ff00`).
+- `no-clip-past-plane`: nothing is drawn past the near plane with clipping off (`got=000000`, want `00ffff`).
+- Sample 65 reaches PAUSE correctly (`state=4 signals=1`) and logs nothing after it.
+
+**Still open.** Who renders: a kernel probe reads the GE registers (all zero, idle) and freezes
+the whole PSP side, a higher-priority watchdog included, within a second of its own
+`sceGeListEnQueue` (a 1000-sprite list from a kernel thread). `sceGuInit` enqueues through the same
+call from user mode without trouble, so the fault may be in the probe. The eDRAM probe comes after
+that point and has not run. `PCE` and depth layout were not measured.
+
+**Corrections to the design above:**
+
+- The console runs TheOfficialFloW's Adrenaline (installed 2021, flash in `ux0:app/PSPEMUCFW/flash0`,
+  `ux0:pspemu/__ADRENALINE__` empty). The `ms0:/__ADRENALINE__/flash0` override read in isage's fork
+  does not apply unless we move to that fork or carry the mechanism ourselves.
+- Its "Autorun" recovery option is not acted on anywhere in its source: setting it did nothing.
+- An XMB plugin calling `sctrlKernelLoadExecVSHMs2` boots an EBOOT with no input. That is the
+  test loop now, and the first step towards booting without the XMB at all.
+- The bubble's first launch after a reboot only loads the kernel module and exits (read). The
+  run script launches twice.
 
 ## Open decisions
 
