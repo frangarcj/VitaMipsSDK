@@ -153,6 +153,7 @@ static int project_clip_vertex(const VitaMipsGeState *state,
     return -1;
   reciprocal_w = 1.0f / input->clip[3];
   *output = input->vertex;
+  output->w = input->clip[3];
   output->x = state->raster.viewport_x_center -
       (float)state->raster.offset_x / 16.0f +
       state->raster.viewport_x_scale * input->clip[0] * reciprocal_w;
@@ -470,6 +471,9 @@ void vitamips_ge_light_vertex_color(const VitaMipsGeState *state,
     normal[2] = 1.0f;
   }
   light_vertex(state, world, normal, vertex);
+  /* A texture modulates the colour only; the textured shaders add this after. */
+  if (state->raster.texture_enabled)
+    return;
   color = vertex->color & 0xff000000u;
   for (shift = 0u; shift < 24u; shift += 8u) {
     uint32_t sum = ((vertex->color >> shift) & 0xffu) +

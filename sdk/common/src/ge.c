@@ -182,6 +182,7 @@ static void emit_immediate(VitaMipsGeState *state, uint32_t argument,
   vertex->color = (imm->color & 0x00ffffffu) | ((argument & 0xffu) << 24);
   vertex->nz = 1.0f;
   vertex->fog = 1.0f;
+  vertex->w = 1.0f;
 }
 
 void vitamips_ge_state_init(VitaMipsGeState *state)

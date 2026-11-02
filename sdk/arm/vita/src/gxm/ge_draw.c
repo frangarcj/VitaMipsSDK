@@ -94,7 +94,7 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
     gxm->indices[index] = (uint16_t)index;
 
   clear = state->raster.clear_enabled != 0u;
-  special_key = clear ? 0u : ge_special_key(state, transformed_2d);
+  special_key = clear ? 0u : ge_special_key(state);
   fragment_program = NULL;
   if (clear) {
     fragment_program = ge_clear_program(gxm, state->raster.clear_flags);

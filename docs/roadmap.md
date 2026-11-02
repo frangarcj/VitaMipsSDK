@@ -1208,8 +1208,10 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
 - [ ] Sustituir el crecimiento monotónico de la caché/arena de texturas por
       almacenamiento reclamable protegido por fences, con fallback explícito
       en vez de degradarse definitivamente al agotarse.
-- [x] Inventario GE (cruzado con uofw): los 233 comandos decodificados
-      (`ge_audit.py`). Validado en Vita 2026-11-02 con `64-gu-fragment-ops`,
+- [ ] Inventario GE (cruzado con uofw): los 233 comandos decodificados
+      (`ge_audit.py`), que no es lo mismo que emulados: `PCE` y
+      `sceGeEdramSetAddrTranslation` solo se guardan, porque su efecto no se conoce y
+      comprobarlo requiere una PSP real. El resto, validado en Vita 2026-11-02 con `64-gu-fragment-ops`,
       `65-ge-flow-transfer`, `66-gu-texture-modes` y `67-ge-stencil-alpha`, los 31
       verificadores de frame y los samples 57-63. gpSP se mantiene en 57-60/60 y
       SuperMips en ~60 fps. Límites conocidos en `docs/ge.md`.
@@ -1229,9 +1231,9 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
   - [x] Pesos, morph, `BEZIER`/`SPLINE`, vértices inmediatos, líneas antialias, sprites
         3D iluminados, con textura y niebla, y clears con cualquier primitiva.
   - [x] Targets de cualquier tamaño, 64 colas y señales sin límite por tramo.
-- [ ] Coste del stencil sin clear previo: cargar el plano desde alpha son ~21 ms por
-      lista a 480x272 (9 pasadas). Con clear previo son ~3 ms. Medir con un juego real
-      antes de optimizarlo.
+- [ ] Coste del stencil sin clear previo: cargar el plano desde alpha son ~6 ms por
+      lista a 480x272, unos 25 ms a 960x544 según la proporción de píxeles. Con clear
+      previo no hay carga. Medir con un juego real.
 - [ ] Un runner se colgó dos veces al salir, tras `Kermit trace` y antes de las líneas
       de `transport route`. Sin causa conocida. `quit VITAMIPS0` (VitaCompanion 1.08)
       libera `eboot.bin`, también tras un crash.

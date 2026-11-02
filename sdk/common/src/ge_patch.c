@@ -134,6 +134,7 @@ int vitamips_ge_patch_grid(const VitaMipsGeVertex *control, uint32_t points_u,
       curve_sample(spline, iu, tess_u, patches_u, type_u, &u);
       memset(out, 0, sizeof(*out));
       out->fog = 1.0f;
+      out->w = 1.0f;
       for (r = 0u; r < 4u; r++) {
         for (c = 0u; c < 4u; c++) {
           const VitaMipsGeVertex *point =

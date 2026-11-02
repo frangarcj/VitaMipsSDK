@@ -144,7 +144,8 @@ static const char ge_alpha_fragment_cg[] =
 
 static const char ge_texture_vertex_cg[] =
     "void main(float3 aPosition, float4 aColor, float2 aTexCoord, float aFog, "
-    "float4 aSpecular, uniform float2 uInvHalf, uniform float3 uFogColor2D, "
+    "float4 aSpecular, float aW, uniform float2 uInvHalf, "
+    "uniform float3 uFogColor2D, float out vW : TEXCOORD5, "
     "float4 out vPosition : POSITION, float4 out vColor : COLOR, "
     "float3 out vTexCoord : TEXCOORD0, float out vFog : TEXCOORD1, "
     "float3 out vFogColor : TEXCOORD2, "
@@ -155,7 +156,7 @@ static const char ge_texture_vertex_cg[] =
     "vClipZW = float2(aPosition.z * (2.0f / 65535.0f) - 1.0f, 1.0f); "
     "vColor = aColor; vTexCoord = float3(aTexCoord, 1.0f); "
     "vFog = aFog; vFogColor = uFogColor2D; "
-    "vSpecular = aSpecular.rgb; }";
+    "vSpecular = aSpecular.rgb; vW = aW; }";
 
 static const char ge_texture_vertex_3d_cg[] =
     "float3 geTextureLight(float3 normal, float3 eyePosition, "
@@ -225,6 +226,7 @@ static const char ge_texture_vertex_3d_cg[] =
     "float4 out vPosition : POSITION, float4 out vColor : COLOR, "
     "float3 out vTexCoord : TEXCOORD0, float out vFog : TEXCOORD1, "
     "float3 out vFogColor : TEXCOORD2, "
+    "float out vW : TEXCOORD5, float4 aSpecular, "
     "float3 out vSpecular : TEXCOORD3, float2 out vClipZW : TEXCOORD4) { "
     "float4 p = float4(aPosition, 1.0f); "
     "float4 source = p; "
@@ -279,7 +281,8 @@ static const char ge_texture_vertex_3d_cg[] =
     "vColor = float4(saturate(litBase + "
     "litSpecular*(1.0f-separateSpecular)), litAlpha)*lightingEnabled + "
     "aColor*(1.0f-lightingEnabled); "
-    "vSpecular = litSpecular*separateSpecular*lightingEnabled; "
+    "vSpecular = litSpecular*separateSpecular*lightingEnabled + aSpecular.rgb; "
+    "vW = vPosition.w; "
     "if (uTextureMatrixMode > 1.5f) { "
     "float3 envU = normalize(uEnvU.w > 0.5f ? uEnvU.xyz-world.xyz : uEnvU.xyz); "
     "float3 envV = normalize(uEnvV.w > 0.5f ? uEnvV.xyz-world.xyz : uEnvV.xyz); "

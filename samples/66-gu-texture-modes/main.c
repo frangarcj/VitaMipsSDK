@@ -205,6 +205,22 @@ int main(void)
   sceGuTexSlope(0.5f);
   quad_at_w(320, 20, 1.0f);
   quad_at_w(350, 20, 2.0f);
+  /* A sprite reaches the shader in screen space and still has to know its w. */
+  {
+    ScePspFMatrix4 matrix;
+    Vertex *v = sceGuGetMemory(2u * sizeof(*v));
+    v[0] = (Vertex){0.0f, 0.0f, WHITE, 0.0f, 0.0f, 1.0f,
+                    (372.0f - 240.0f) / 120.0f, (136.0f - 12.0f) / 68.0f, 0.0f};
+    v[1] = (Vertex){1.0f, 1.0f, WHITE, 0.0f, 0.0f, 1.0f,
+                    (388.0f - 240.0f) / 120.0f, (136.0f - 28.0f) / 68.0f, 0.0f};
+    memset(&matrix, 0, sizeof(matrix));
+    matrix.x.x = matrix.y.y = matrix.z.z = 1.0f;
+    matrix.w.w = 2.0f;
+    sceGuSetMatrix(GU_PROJECTION, &matrix);
+    sceGuDrawArray(GU_SPRITES, VERTEX_3D, 2, NULL, v);
+    matrix.w.w = 1.0f;
+    sceGuSetMatrix(GU_PROJECTION, &matrix);
+  }
   sceGuTexLevelMode(GU_TEXTURE_AUTO, 0.0f);
 
   /* Generated UVs: left half red, right half blue, clamped. */
@@ -346,6 +362,14 @@ int main(void)
     sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_VERTEX_32BITF |
                    GU_TRANSFORM_2D, 2, NULL, v);
     sceGuTexFilter(GU_NEAREST, GU_NEAREST);
+    /* GXM cannot repeat a strided texture, so this one takes the copy path. */
+    sceGuTexWrap(GU_REPEAT, GU_REPEAT);
+    v = sceGuGetMemory(2u * sizeof(*v));
+    v[0] = (TV){700.0f, 400.0f, 300.0f, 40.0f, 0.0f};
+    v[1] = (TV){716.0f, 416.0f, 316.0f, 56.0f, 0.0f};
+    sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_VERTEX_32BITF |
+                   GU_TRANSFORM_2D, 2, NULL, v);
+    sceGuTexWrap(GU_CLAMP, GU_CLAMP);
   }
 
   sceGuFinish();
@@ -368,11 +392,13 @@ int main(void)
   expect("lod-const-mix", 290, 20, 0x008080u, 0x20u);
   expect("lod-slope-w1", 320, 20, 0x0000ffu, 0u);
   expect("lod-slope-w2", 350, 20, 0x00ff00u, 0u);
+  expect("lod-slope-sprite-w2", 380, 20, 0x00ff00u, 0u);
   expect("flat-point-far", 200, 168, 0xffffffu, 2u);
   expect("flat-point-near", 240, 220, 0xffffffu, 2u);
   expect("rtt-far-corner", 208, 48, 0x00ff00u, 0u);
   expect("rtt-background", 238, 48, 0xff0000u, 0u);
   expect("strided-linear", 268, 48, 0x808000u, 0x30u);
+  expect("strided-repeat", 308, 48, 0x00ff00u, 0u);
 
   printf("texture-modes failed=%u sync=%d %s\n", (unsigned)failed, sync,
          failed == 0u && sync == PSP_GE_LIST_DONE ? "PASS" : "FAIL");

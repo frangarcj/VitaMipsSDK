@@ -49,7 +49,7 @@ static int blend_representable(const VitaMipsGeRasterState *raster)
   return 1;
 }
 
-uint32_t ge_special_key(const VitaMipsGeState *state, int transformed_2d)
+uint32_t ge_special_key(const VitaMipsGeState *state)
 {
   const VitaMipsGeRasterState *raster = &state->raster;
   int color_test = raster->color_test_enabled && raster->color_func != 1u;
@@ -126,15 +126,17 @@ static void build_source(uint32_t key, char *b, size_t n)
                  "uniform float4 uDither2, uniform float4 uDither3");
   if (key & KEY_DEPTH_RANGE)
     append(b, n, ", uniform float4 uDepthRange");
-  if (key & (KEY_DEPTH_RANGE | KEY_LOD_SLOPE))
+  if (key & KEY_DEPTH_RANGE)
     append(b, n, ", float2 vClipZW : TEXCOORD4");
+  if (key & KEY_LOD_SLOPE)
+    append(b, n, ", float vW : TEXCOORD5");
   if (key & KEY_LOD)
     append(b, n, ", uniform float2 uLod");
   append(b, n, ") : COLOR { float4 c; ");
   if (key & KEY_LOD) {
     append(b, n, "float lod = uLod.x; ");
     if (key & KEY_LOD_SLOPE)
-      append(b, n, "lod += log2(abs(vClipZW.y)); ");
+      append(b, n, "lod += log2(abs(vW)); ");
     /* Without a mip filter the level rounds up from its half. */
     append(b, n, "if (uLod.y > 0.5f) lod = floor(lod + 0.5f); "
                  "float4 t = tex2Dlod(uTexture, float4(vTexCoord.xy / vTexCoord.z, "
@@ -258,15 +260,6 @@ static const char ge_stencil_alpha_cg[] =
     "float v = floor(tex2D(uPlane, vTexCoord.xy).r * 255.0f + 0.5f); "
     "return float4(0.0f, 0.0f, 0.0f, floor(v / uScale.x) * uScale.y); }";
 
-/* A shader cannot write stencil, but it can decide which pixels a stencil write
-   reaches: one pass per bit keeps the pixels whose alpha has that bit set. */
-static const char ge_alpha_stencil_cg[] =
-    "float4 main(float3 vTexCoord : TEXCOORD0, uniform sampler2D uFrame, "
-    "uniform float uBit) : COLOR { "
-    "float v = floor(tex2D(uFrame, vTexCoord.xy).a * 255.0f + 0.5f); "
-    "if (uBit > 0.5f && fmod(floor(v / uBit), 2.0f) < 0.5f) discard; "
-    "return float4(0.0f); }";
-
 static SceGxmFragmentProgram *plane_program(VitaMipsVitaGxm *gxm,
                                             const char *name, const char *source,
                                             uint8_t color_mask, SceGxmProgram **gxp)
@@ -294,7 +287,7 @@ static SceGxmFragmentProgram *plane_program(VitaMipsVitaGxm *gxm,
   return program;
 }
 
-static int plane_programs_ready(VitaMipsVitaGxm *gxm)
+static int plane_program_ready(VitaMipsVitaGxm *gxm)
 {
   SceGxmProgram *gxp;
   if (!gxm->ge_stencil_alpha_program) {
@@ -305,18 +298,10 @@ static int plane_programs_ready(VitaMipsVitaGxm *gxm)
     gxm->ge_stencil_alpha_scale = FIND(gxp, "uScale");
     gxm->ge_stencil_alpha_sampler = FIND(gxp, "uPlane");
   }
-  if (!gxm->ge_alpha_stencil_program) {
-    gxm->ge_alpha_stencil_program = plane_program(
-        gxm, "ge_alpha_stencil", ge_alpha_stencil_cg, SCE_GXM_COLOR_MASK_NONE, &gxp);
-    if (!gxm->ge_alpha_stencil_program)
-      return 0;
-    gxm->ge_alpha_stencil_bit = FIND(gxp, "uBit");
-    gxm->ge_alpha_stencil_sampler = FIND(gxp, "uFrame");
-  }
   return 1;
 }
 
-/* Everything these passes rely on; the next draw pins its own state again. */
+/* Everything this pass relies on; the next draw pins its own state again. */
 static void plane_pass_state(VitaMipsVitaGxm *gxm)
 {
   sceGxmSetCullMode(gxm->context, SCE_GXM_CULL_NONE);
@@ -331,9 +316,7 @@ static void plane_pass_state(VitaMipsVitaGxm *gxm)
 }
 
 /* One triangle over the whole surface, with UVs running 0..1 across it. */
-static int plane_pass(VitaMipsVitaGxm *gxm, const SceGxmFragmentProgram *program,
-                      const SceGxmProgramParameter *parameter, uint32_t count,
-                      const float *values)
+static int plane_pass(VitaMipsVitaGxm *gxm, const float *scale)
 {
   VitaMipsGeVertex *v = ge_reserve_vertices_rotating(gxm, 3u);
   void *uniforms;
@@ -351,12 +334,13 @@ static int plane_pass(VitaMipsVitaGxm *gxm, const SceGxmFragmentProgram *program
   gxm->indices[0] = 0u;
   gxm->indices[1] = 1u;
   gxm->indices[2] = 2u;
-  sceGxmSetFragmentProgram(gxm->context, program);
+  sceGxmSetFragmentProgram(gxm->context, gxm->ge_stencil_alpha_program);
   if ((result = ge_set_inv_half(gxm, gxm->ge_texture_inv_half_parameter,
                                 gxm->ge_texture_fog_color_2d_parameter, 0u)) < 0 ||
       (result = sceGxmReserveFragmentDefaultUniformBuffer(gxm->context,
                                                           &uniforms)) < 0 ||
-      (result = sceGxmSetUniformDataF(uniforms, parameter, 0, count, values)) < 0)
+      (result = sceGxmSetUniformDataF(uniforms, gxm->ge_stencil_alpha_scale, 0, 2,
+                                      scale)) < 0)
     return result;
   sceGxmSetVertexStream(gxm->context, 0, v);
   return sceGxmDraw(gxm->context, SCE_GXM_PRIMITIVE_TRIANGLES,
@@ -369,7 +353,7 @@ int ge_stencil_to_alpha(VitaMipsVitaGxm *gxm)
   /* Bits dropped, then what one remaining step is worth. */
   float scale[2] = {1.0f, 1.0f / 255.0f};
   int result;
-  if (!plane_programs_ready(gxm))
+  if (!plane_program_ready(gxm))
     return -1;
   if (gxm->ge_stencil_format == 1u) {
     scale[0] = 128.0f;
@@ -395,60 +379,7 @@ int ge_stencil_to_alpha(VitaMipsVitaGxm *gxm)
       gxm->context,
       sceGxmProgramParameterGetResourceIndex(gxm->ge_stencil_alpha_sampler),
       &texture);
-  return plane_pass(gxm, gxm->ge_stencil_alpha_program,
-                    gxm->ge_stencil_alpha_scale, 2u, scale);
-}
-
-static void stencil_write(VitaMipsVitaGxm *gxm, uint8_t reference, uint8_t mask)
-{
-  sceGxmSetFrontStencilRef(gxm->context, reference);
-  sceGxmSetBackStencilRef(gxm->context, reference);
-  sceGxmSetFrontStencilFunc(gxm->context, SCE_GXM_STENCIL_FUNC_ALWAYS,
-                            SCE_GXM_STENCIL_OP_REPLACE, SCE_GXM_STENCIL_OP_REPLACE,
-                            SCE_GXM_STENCIL_OP_REPLACE, 0xffu, mask);
-  sceGxmSetBackStencilFunc(gxm->context, SCE_GXM_STENCIL_FUNC_ALWAYS,
-                           SCE_GXM_STENCIL_OP_REPLACE, SCE_GXM_STENCIL_OP_REPLACE,
-                           SCE_GXM_STENCIL_OP_REPLACE, 0xffu, mask);
-}
-
-int ge_alpha_to_stencil(VitaMipsVitaGxm *gxm)
-{
-  static const SceGxmTextureFormat formats[4] = {
-    SCE_GXM_TEXTURE_FORMAT_U5U6U5_BGR, SCE_GXM_TEXTURE_FORMAT_U1U5U5U5_ABGR,
-    SCE_GXM_TEXTURE_FORMAT_U4U4U4U4_ABGR, SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR
-  };
-  SceGxmTexture texture;
-  uint32_t bytes = gxm->ge_stencil_format == 3u ? 4u : 2u;
-  float bit = 0.0f;
-  uint32_t index;
-  int result;
-  if (!plane_programs_ready(gxm))
-    return -1;
-  gxm->last_stage = "GE alpha to stencil";
-  if ((result = sceGxmTextureInitLinearStrided(
-           &texture, gxm->ge_stencil_frame, formats[gxm->ge_stencil_format],
-           gxm->ge_stencil_width, gxm->ge_stencil_height,
-           gxm->ge_stencil_frame_stride * bytes)) < 0)
-    return result;
-  plane_pass_state(gxm);
-  sceGxmSetFragmentTexture(
-      gxm->context,
-      sceGxmProgramParameterGetResourceIndex(gxm->ge_alpha_stencil_sampler),
-      &texture);
-  /* Zero everywhere first; 5650 stops there, since it has no alpha to read. */
-  stencil_write(gxm, 0u, 0xffu);
-  if ((result = plane_pass(gxm, gxm->ge_alpha_stencil_program,
-                           gxm->ge_alpha_stencil_bit, 1u, &bit)) < 0 ||
-      gxm->ge_stencil_format == 0u)
-    return result;
-  for (index = 0u; index < 8u; index++) {
-    bit = (float)(1u << index);
-    stencil_write(gxm, 0xffu, (uint8_t)(1u << index));
-    if ((result = plane_pass(gxm, gxm->ge_alpha_stencil_program,
-                             gxm->ge_alpha_stencil_bit, 1u, &bit)) < 0)
-      return result;
-  }
-  return 0;
+  return plane_pass(gxm, scale);
 }
 
 static VitaMipsGxmSpecial *special_for_key(VitaMipsVitaGxm *gxm, uint32_t key)

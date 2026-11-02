@@ -48,16 +48,15 @@
 
 /* ge_special.c */
 /* Zero when the fixed programs can honour this draw. */
-uint32_t ge_special_key(const VitaMipsGeState *state, int transformed_2d);
+uint32_t ge_special_key(const VitaMipsGeState *state);
 int ge_special_bind(VitaMipsVitaGxm *gxm, uint32_t key,
                     const VitaMipsGeState *state, int transformed_2d,
                     const SceGxmTexture *texture);
 void ge_tfx_coefficients(const VitaMipsGeState *state, float a[4], float b[4],
                          float c[3], float env[3]);
 
-/* Both draw into the open scene of the framebuffer the plane mirrors. */
+/* Draws into the open scene of the framebuffer the plane mirrors. */
 int ge_stencil_to_alpha(VitaMipsVitaGxm *gxm);
-int ge_alpha_to_stencil(VitaMipsVitaGxm *gxm);
 
 /* ge_init.c */
 SceGxmProgram *ge_compile_shader(const char *source, shark_type type);

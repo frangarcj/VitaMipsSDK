@@ -216,8 +216,8 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
 {
   SceGxmVertexAttribute attributes[3];
   SceGxmVertexAttribute attributes_3d[3];
-  SceGxmVertexAttribute texture_attributes[5];
-  SceGxmVertexAttribute texture_attributes_3d[4];
+  SceGxmVertexAttribute texture_attributes[6];
+  SceGxmVertexAttribute texture_attributes_3d[5];
   SceGxmVertexStream stream;
   SceGxmBlendInfo rgb_only;
   SceGxmBlendInfo alpha_only;
@@ -789,8 +789,16 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
   texture_attributes[4].componentCount = 4;
   texture_attributes[4].regIndex = sceGxmProgramParameterGetResourceIndex(
       sceGxmProgramFindParameterByName(gxm->ge_texture_vertex_gxp, "aSpecular"));
+  texture_attributes[5] = texture_attributes[3];
+  texture_attributes[5].offset = offsetof(VitaMipsGeVertex, w);
+  texture_attributes[5].regIndex = sceGxmProgramParameterGetResourceIndex(
+      sceGxmProgramFindParameterByName(gxm->ge_texture_vertex_gxp, "aW"));
   memcpy(texture_attributes_3d, texture_attributes,
          sizeof(texture_attributes_3d));
+  texture_attributes_3d[4] = texture_attributes[4];
+  texture_attributes_3d[4].regIndex = sceGxmProgramParameterGetResourceIndex(
+      sceGxmProgramFindParameterByName(gxm->ge_texture_vertex_3d_gxp,
+                                       "aSpecular"));
   texture_attributes_3d[0].regIndex =
       sceGxmProgramParameterGetResourceIndex(texture_position_3d);
   texture_attributes_3d[1].regIndex =
@@ -835,13 +843,13 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
     goto fail;
   gxm->last_stage = "create GE texture vertex program";
   if ((result = sceGxmShaderPatcherCreateVertexProgram(
-           gxm->patcher, gxm->ge_texture_vertex_id, texture_attributes, 5,
+           gxm->patcher, gxm->ge_texture_vertex_id, texture_attributes, 6,
            &stream, 1, &gxm->ge_texture_vertex_program)) < 0)
     goto fail;
   gxm->last_stage = "create GE texture 3D vertex program";
   if ((result = sceGxmShaderPatcherCreateVertexProgram(
            gxm->patcher, gxm->ge_texture_vertex_3d_id,
-           texture_attributes_3d, 4, &stream, 1,
+           texture_attributes_3d, 5, &stream, 1,
            &gxm->ge_texture_vertex_3d_program)) < 0)
     goto fail;
   gxm->last_stage = "create GE 3D vertex program";

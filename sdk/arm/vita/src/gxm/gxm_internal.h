@@ -302,15 +302,10 @@ struct VitaMipsVitaGxm {
   int ge_stencil_valid;
   /* The next scene clears the whole plane, so loading it is wasted. */
   int ge_stencil_overwrite;
-  /* The next scene starts by loading the plane from alpha. */
-  int ge_stencil_load_pending;
-  /* The two programs moving stencil and alpha, built on first use. */
+  /* The program copying stencil to alpha, built on first use. */
   SceGxmFragmentProgram *ge_stencil_alpha_program;
-  SceGxmFragmentProgram *ge_alpha_stencil_program;
   const SceGxmProgramParameter *ge_stencil_alpha_scale;
   const SceGxmProgramParameter *ge_stencil_alpha_sampler;
-  const SceGxmProgramParameter *ge_alpha_stencil_bit;
-  const SceGxmProgramParameter *ge_alpha_stencil_sampler;
   uint32_t ge_list_count;
   /* Highest vertex-arena cursor observed at a successful reservation: the
      most normalized vertices any single arena has held live at once, across

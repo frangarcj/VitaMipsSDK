@@ -1044,28 +1044,28 @@ backend moves values between them with draws:
   at the end of a list and before anything reads that alpha: a blend using
   destination alpha, the framebuffer sampled as a texture, or a transfer.
 - Alpha to stencil runs when a stencil scene starts on a plane that does not hold
-  this framebuffer. A shader cannot write stencil, but it can choose which pixels
-  a stencil write reaches: one pass clears the plane, then one pass per bit keeps
-  the pixels whose alpha has that bit set. A full stencil clear skips the load.
+  this framebuffer, and a full stencil clear skips it. It is a CPU copy through the
+  cached alias of the framebuffer, because a shader cannot write stencil. One discard
+  pass per bit also works, but took about 18 ms against about 6 ms, and reading
+  through the uncached alias took 23 ms.
 - 5551 keeps the top bit and reads back as 0 or 255. 4444 keeps the top nibble and
   reads back doubled, so stencil draws in those formats reload before comparing.
 - 5650 has no alpha: the test still runs against zero and writes are dropped.
 
-Measured on a Vita at 480x272 in 8888 with sample 67: a plain list takes 2.7 ms, a
-list that clears stencil first 6 ms, and one that has to load it about 24 ms. The
-CPU copies this replaced took 20 to 24 ms in each direction.
+Measured on a Vita at 480x272 in 8888 with sample 67: a plain list takes 1.7 ms, a
+list that clears stencil first 6 ms, and one that has to load it 12 ms. A CPU copy
+from stencil to alpha took 20 ms, and more than 86 ms in 5551 and 4444.
 
 ## Known limits of the GE backend
 
 Every GE command is decoded. These still differ from a PSP:
 
-- `PCE` is stored and has no effect. PPSSPP stores it too, and nothing known reads it.
-- `sceGeEdramSetAddrTranslation` only stores its value, as PPSSPP does.
-- LOD `SLOPE` on 3D sprites and lines uses w 1: they reach the shader in screen space.
+- `PCE` is stored and has no effect. PPSSPP stores it too, and its behaviour is not
+  known. Settling it needs a real PSP, since the Vita has no GE to probe.
+- `sceGeEdramSetAddrTranslation` only stores its value, as PPSSPP does. The same applies.
+- LOD `SLOPE` on 3D lines interpolates w linearly across the screen between endpoints.
 - Antialiased textured lines use their normal UVs. PPSSPP's model for them is
   marked as a guess, so it was not copied.
-- Flat triangles with a positional light, specular and a texture fold specular into
-  the colour before the texture modulates it.
 - GXM samples strided textures with clamp and a single filter only. Repeat or
   different min and mag filters are staged as a copy, logged as
   `GE strided texture copied`.

@@ -492,6 +492,8 @@ struct VitaMipsGeVertex {
      fog factor (1 is no fog) and the separate specular colour. */
   float fog;
   uint32_t specular;
+  /* Screen-space primitives lose their clip w, which SLOPE mip selection reads. */
+  float w;
 };
 
 typedef struct VitaMipsGeSoftFrame {
@@ -761,7 +763,7 @@ uint32_t vitamips_ge_span_count(void);
 
 _Static_assert(sizeof(VitaMipsGeVertexBasic2D) == 16,
                "basic GE vertex layout");
-_Static_assert(sizeof(VitaMipsGeVertex) == 44,
+_Static_assert(sizeof(VitaMipsGeVertex) == 48,
                "canonical GE vertex layout");
 _Static_assert(sizeof(VitaMipsGeVertexClear2D) == 12,
                "PSPSDK GU clear vertex layout");
