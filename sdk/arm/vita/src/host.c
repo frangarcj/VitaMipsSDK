@@ -619,6 +619,11 @@ void vitamips_host_shutdown(VitaMipsHost *host)
      without). The cause is unknown, and it does not depend on the suspend worker
      or a quiet guest. The kernel reclaims Compat, GXM and the parked routes when
      the process ends, as it does for VitaCompanion's quit. */
+  /* GXM goes away with the process, so the GE worker must not be inside it by then. A
+     guest still submitting lists otherwise faults there, and the core dump holds the
+     last frame on screen, sometimes locking the console. */
+  if (host->gxm_created)
+    vitamips_vita_gxm_quiesce(host->gxm);
   vitamips_vita_platform_exit_to_liveboard(&host->platform);
   sceKernelExitProcess(0);
 }

@@ -104,7 +104,12 @@ void vitamips_vita_gxm_ge_sync_stencil_for_read(VitaMipsVitaGxm *gxm,
                                                 uint32_t bytes);
 /* End the open GE scene if it drew on the texture about to be sampled. */
 void vitamips_vita_gxm_ge_break_for_self_texture(VitaMipsVitaGxm *gxm,
-                                                 const void *pixels, uint32_t bytes);
+                                                 const void *pixels, uint32_t bytes,
+                                                 uint32_t row_bytes, uint32_t width,
+                                                 uint32_t height, uint32_t texel_bytes);
+/* For process exit: keeps the lock, so no other thread enters GXM again, and waits for
+   the GPU. Gives up on the lock after a second rather than hang the exit. */
+void vitamips_vita_gxm_quiesce(VitaMipsVitaGxm *gxm);
 /* End the open GE scene and wait until the GPU has retired it. */
 void vitamips_vita_gxm_ge_finish_gpu(VitaMipsVitaGxm *gxm);
 /* Everything before a CPU copy of framebuffer memory: alpha current, GPU done. */

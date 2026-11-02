@@ -381,6 +381,8 @@ int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
                    uint32_t target_height)
 {
   int result;
+  if (gxm->ge_stopping)
+    return -1;
   if (!gxm->ge_list_active || !frame_pixels || frame_stride == 0u ||
       frame_stride > VITAMIPS_GXM_PSP_MAX_STRIDE || frame_format > 3u)
     return -1;
@@ -644,19 +646,34 @@ void vitamips_vita_gxm_ge_sync_stencil_for_read(VitaMipsVitaGxm *gxm,
 /* A tile-based GPU writes a scene's pixels out when the scene ends, so a texture over
    the target would read what was there before the scene. The GE sees earlier draws. */
 void vitamips_vita_gxm_ge_break_for_self_texture(VitaMipsVitaGxm *gxm,
-                                                 const void *pixels,
-                                                 uint32_t bytes)
+                                                 const void *pixels, uint32_t bytes,
+                                                 uint32_t row_bytes, uint32_t width,
+                                                 uint32_t height, uint32_t texel_bytes)
 {
   uintptr_t start = (uintptr_t)pixels;
   uintptr_t target = (uintptr_t)gxm->ge_frame_pixels;
-  uint32_t target_bytes = (uint32_t)gxm->ge_frame_stride *
-      gxm->ge_scene_height * (gxm->ge_frame_format == 3u ? 4u : 2u);
-  if (gxm->ge_scene_active && gxm->ge_scene_drawn && start < target + target_bytes &&
-      target < start + bytes) {
-    gxm->last_stage = "GE endScene self-texture";
-    sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm));
-    gxm->ge_scene_active = 0;
+  uint32_t target_texel = gxm->ge_frame_format == 3u ? 4u : 2u;
+  uint32_t target_row = (uint32_t)gxm->ge_frame_stride * target_texel;
+  uintptr_t drawn_start;
+  uintptr_t drawn_end;
+  if (!gxm->ge_scene_active || !gxm->ge_scene_drawn)
+    return;
+  drawn_start = target + (uint32_t)gxm->ge_dirty_y1 * target_row;
+  drawn_end = target + ((uint32_t)gxm->ge_dirty_y2 + 1u) * target_row;
+  if (start >= drawn_end || drawn_start >= start + bytes)
+    return;
+  /* Laid out like the target, the texture is a rectangle of it. */
+  if (start >= target && row_bytes == target_row && texel_bytes == target_texel) {
+    uint32_t offset = (uint32_t)(start - target);
+    int x = (int)((offset % target_row) / target_texel);
+    int y = (int)(offset / target_row);
+    if (x + (int)width <= gxm->ge_dirty_x1 || x > gxm->ge_dirty_x2 ||
+        y + (int)height <= gxm->ge_dirty_y1 || y > gxm->ge_dirty_y2)
+      return;
   }
+  gxm->last_stage = "GE endScene self-texture";
+  sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm));
+  gxm->ge_scene_active = 0;
 }
 
 void vitamips_vita_gxm_ge_flush_for_read(VitaMipsVitaGxm *gxm,

@@ -685,6 +685,14 @@ int vitamips_vita_gxm_lock_timeout(VitaMipsVitaGxm *gxm, uint32_t timeout_us)
   return sceKernelLockMutex(gxm->mutex, 1, &timeout);
 }
 
+void vitamips_vita_gxm_quiesce(VitaMipsVitaGxm *gxm)
+{
+  /* A worker mid-list holds the lock, so it stops drawing first and the list ends. */
+  gxm->ge_stopping = 1;
+  if (vitamips_vita_gxm_lock_timeout(gxm, 1000000u) >= 0)
+    sceGxmFinish(gxm->context);
+}
+
 void vitamips_vita_gxm_unlock(VitaMipsVitaGxm *gxm)
 {
   if (gxm && gxm->mutex >= 0)

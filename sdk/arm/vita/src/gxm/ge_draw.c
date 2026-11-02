@@ -11,6 +11,51 @@ extern int sceClibPrintf(const char *format, ...)
     __attribute__((format(printf, 1, 2)));
 #include "ge_internal.h"
 
+/* Grow the open scene's drawn rectangle, by the vertices where they are in screen
+   space and by the scissor where they are not. */
+static void ge_mark_drawn(VitaMipsVitaGxm *gxm, const VitaMipsGeRasterState *raster,
+                          const VitaMipsGeVertex *vertices, uint32_t count)
+{
+  int x1 = raster->scissor_x1;
+  int y1 = raster->scissor_y1;
+  int x2 = raster->scissor_x2;
+  int y2 = raster->scissor_y2;
+  if (vertices && count != 0u) {
+    float left = vertices[0].x;
+    float right = vertices[0].x;
+    float top = vertices[0].y;
+    float bottom = vertices[0].y;
+    uint32_t index;
+    for (index = 1u; index < count; index++) {
+      left = vertices[index].x < left ? vertices[index].x : left;
+      right = vertices[index].x > right ? vertices[index].x : right;
+      top = vertices[index].y < top ? vertices[index].y : top;
+      bottom = vertices[index].y > bottom ? vertices[index].y : bottom;
+    }
+    /* One past on each side, for the pixels a point or line reaches. */
+    if (left - 1.0f > (float)x1)
+      x1 = (int)left - 1;
+    if (top - 1.0f > (float)y1)
+      y1 = (int)top - 1;
+    if (right + 1.0f < (float)x2)
+      x2 = (int)right + 1;
+    if (bottom + 1.0f < (float)y2)
+      y2 = (int)bottom + 1;
+  }
+  if (!gxm->ge_scene_drawn) {
+    gxm->ge_scene_drawn = 1;
+    gxm->ge_dirty_x1 = x1;
+    gxm->ge_dirty_y1 = y1;
+    gxm->ge_dirty_x2 = x2;
+    gxm->ge_dirty_y2 = y2;
+    return;
+  }
+  gxm->ge_dirty_x1 = x1 < gxm->ge_dirty_x1 ? x1 : gxm->ge_dirty_x1;
+  gxm->ge_dirty_y1 = y1 < gxm->ge_dirty_y1 ? y1 : gxm->ge_dirty_y1;
+  gxm->ge_dirty_x2 = x2 > gxm->ge_dirty_x2 ? x2 : gxm->ge_dirty_x2;
+  gxm->ge_dirty_y2 = y2 > gxm->ge_dirty_y2 ? y2 : gxm->ge_dirty_y2;
+}
+
 static SceGxmFragmentProgram *ge_clear_program(VitaMipsVitaGxm *gxm,
                                                uint8_t flags)
 {
@@ -131,15 +176,27 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
      back as 0 or 255 and 4444 as a doubled nibble. The plane holds whole bytes,
      so it round-trips through alpha before anything compares against it. */
   if (state->raster.stencil_test_enabled && gxm->ge_stencil_dirty &&
+      gxm->ge_stencil_unkept &&
       (state->raster.frame_format == 1u || state->raster.frame_format == 2u)) {
     vitamips_vita_gxm_ge_sync_stencil_alpha(gxm);
     gxm->ge_stencil_valid = 0;
   }
-  if (state->raster.stencil_test_enabled)
-    gxm->ge_stencil_stepped =
+  if (state->raster.stencil_test_enabled) {
+    int stepped =
         (state->raster.frame_format == 1u || state->raster.frame_format == 2u) &&
         (state->raster.stencil_fail >= 4u || state->raster.stencil_zfail >= 4u ||
          state->raster.stencil_zpass >= 4u);
+    /* REPLACE stores the reference, which 5551 keeps only as 0 or 255 and 4444 only
+       as a doubled nibble. Anything else needs the round trip before a compare. */
+    int replace = state->raster.stencil_fail == 2u ||
+        state->raster.stencil_zfail == 2u || state->raster.stencil_zpass == 2u;
+    uint8_t reference = state->raster.stencil_ref;
+    int kept = state->raster.frame_format == 1u ?
+        reference == 0u || reference == 255u :
+        (reference >> 4) * 17u == reference;
+    gxm->ge_stencil_stepped = stepped;
+    gxm->ge_stencil_unkept = stepped || (replace && !kept);
+  }
   if ((result = ge_begin_scene(gxm, frame_pixels,
                                state->raster.frame_stride,
                                state->raster.frame_format,
@@ -236,7 +293,8 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
            state->raster.fog_color)) < 0)
     return result;
   sceGxmSetVertexStream(gxm->context, 0, destination);
-  gxm->ge_scene_drawn = 1;
+  ge_mark_drawn(gxm, &state->raster, transformed_2d ? destination : NULL,
+                vertex_count);
   gxm->last_stage = "GE draw primitive";
   if ((result = sceGxmDraw(gxm->context, gxm_primitive,
                            SCE_GXM_INDEX_FORMAT_U16, gxm->indices,
@@ -315,6 +373,14 @@ int vitamips_vita_gxm_ge_clear(VitaMipsVitaGxm *gxm,
     private_stencil =
         (pass_raster.clear_flags & VITAMIPS_GE_CLEAR_STENCIL) != 0u &&
         pass_raster.frame_format != 0u;
+    /* A clear stores its value as is, kept or not. */
+    if (private_stencil) {
+      uint8_t reference = (uint8_t)(color >> 24);
+      gxm->ge_stencil_unkept = pass_raster.frame_format == 1u ?
+          reference != 0u && reference != 255u :
+          (reference >> 4) * 17u != reference;
+      gxm->ge_stencil_stepped = 0;
+    }
     if (private_stencil)
       gxm->ge_stencil_overwrite = x1 == 0u && y1 == 0u &&
           pass_raster.scissor_x1 == 0u && pass_raster.scissor_y1 == 0u &&
@@ -355,7 +421,7 @@ int vitamips_vita_gxm_ge_clear(VitaMipsVitaGxm *gxm,
                                ge_clear_program(gxm, pass_raster.clear_flags));
     }
     sceGxmSetVertexStream(gxm->context, 0, destination);
-    gxm->ge_scene_drawn = 1;
+    ge_mark_drawn(gxm, &pass_raster, NULL, 0u);
     gxm->last_stage = "GE clear draw";
     if ((result = sceGxmDraw(gxm->context, SCE_GXM_PRIMITIVE_TRIANGLES,
                              SCE_GXM_INDEX_FORMAT_U16, gxm->indices, 3)) < 0)

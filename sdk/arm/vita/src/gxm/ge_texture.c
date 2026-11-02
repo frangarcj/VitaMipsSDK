@@ -555,7 +555,10 @@ int vitamips_vita_gxm_ge_stage_texture(
   /* The GPU samples in order, but stencil only reaches alpha by copy. */
   if (direct) {
     vitamips_vita_gxm_ge_sync_stencil_for_read(gxm, pixels[0], bytes);
-    vitamips_vita_gxm_ge_break_for_self_texture(gxm, pixels[0], bytes);
+    vitamips_vita_gxm_ge_break_for_self_texture(
+        gxm, pixels[0], bytes,
+        state->buffer_width[0] * direct_texel_bytes(state->pixel_format),
+        state->width[0], state->height[0], direct_texel_bytes(state->pixel_format));
   }
   palette_entries = state->pixel_format == 4u ? 16u :
       (state->pixel_format >= 5u && state->pixel_format <= 7u ? 256u : 0u);

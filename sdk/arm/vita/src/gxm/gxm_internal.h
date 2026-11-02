@@ -115,6 +115,8 @@ struct VitaMipsVitaGxm {
   int vsh_initialized;
   int ge_initialized;
   int ge_list_active;
+  /* The process is on its way out: no more GXM from the GE worker. */
+  volatile int ge_stopping;
   int ge_scene_active;
   /* Set when a GE scene has rendered into framebuffers[back] since the last
      present, so a list whose final span carries no draws (scene closed at the
@@ -304,8 +306,14 @@ struct VitaMipsVitaGxm {
   int ge_stencil_overwrite;
   /* The draw since the last reload steps stencil with INCR or DECR in 5551 or 4444. */
   int ge_stencil_stepped;
-  /* The open scene has drawn something a later texture read should see. */
+  /* The draw since the last reload may have stored a value the format cannot keep. */
+  int ge_stencil_unkept;
+  /* The rectangle the open scene has drawn on, which a later texture read should see. */
   int ge_scene_drawn;
+  int ge_dirty_x1;
+  int ge_dirty_y1;
+  int ge_dirty_x2;
+  int ge_dirty_y2;
   /* The program copying stencil to alpha, built on first use. */
   SceGxmFragmentProgram *ge_stencil_alpha_program;
   const SceGxmProgramParameter *ge_stencil_alpha_scale;
