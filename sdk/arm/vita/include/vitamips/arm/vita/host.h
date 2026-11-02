@@ -103,10 +103,8 @@ int vitamips_host_start(VitaMipsHost *host);
    leave the loop (exit request, MIPS exception, resume failure). */
 int vitamips_host_tick(VitaMipsHost *host);
 /* Single ordered teardown; also safe after a failed start. It gates and
-   joins Compat producers around Stop/Uninit, then stops services in reverse
-   order and returns to LiveArea on a genuine user exit. If a bounded join
-   still times out, referenced services/GXM are retained for process-exit
-   cleanup instead of being freed below a live worker. */
+   returns to LiveArea and ends the process, which reclaims Compat, GXM and the
+   workers. It does not return, so release anything held across it first. */
 void vitamips_host_shutdown(VitaMipsHost *host);
 
 /* Shared monotonic process clock of the last tick. */

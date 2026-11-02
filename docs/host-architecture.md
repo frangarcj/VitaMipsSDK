@@ -41,7 +41,7 @@ vitamips_host_start(&host);                  /* platform -> gxm -> services
 while (vitamips_host_tick(&host)) {
     /* optional app ARM work */
 }
-vitamips_host_shutdown(&host);               /* single ordered teardown */
+vitamips_host_shutdown(&host);               /* ends the process; does not return */
 ```
 
 Internally an init stack (LIFO of teardown callbacks) replaces the duplicated

@@ -517,9 +517,10 @@ int main(void)
     vitamips_bsod_run(host.gxm, host.platform.shared);
   vitamips_vita_platform_unlock_ps_button();
   vitamips_harness_report(&harness, &host);
-  vitamips_host_shutdown(&host);
 #ifdef VITAMIPS_RUN_SECONDS
+  /* Shutdown does not return, and a process still holding this one never ends. */
   sceKernelPowerUnlock(SCE_KERNEL_POWER_TICK_DEFAULT);
 #endif
+  vitamips_host_shutdown(&host);
   return 0;
 }

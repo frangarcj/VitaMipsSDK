@@ -520,6 +520,8 @@ static void test_antialias_line(void)
   memset(&b, 0, sizeof(b));
   a.color = 0xff000000u;
   b.color = 0xff0000ffu;
+  a.w = 1.0f;
+  b.w = 1.0f;
   a.x = 10.0f;
   b.x = 14.0f;
   /* Through the pixel centres, half a pixel off them, and a quarter. */
@@ -546,6 +548,14 @@ static void test_antialias_line(void)
   count = vitamips_ge_antialias_line(&a, &b, out, 16u);
   assert(count == 3u && out[2].x == 12.0f && out[2].y == 12.0f);
   assert((out[1].color >> 24) == 128u);
+  /* w runs as 1/w: at t 0.4375 from 1 to 4 that is about 1.49, not 2.31. */
+  a.x = 10.0f;
+  b.x = 18.0f;
+  a.y = b.y = 20.5f;
+  b.w = 4.0f;
+  count = vitamips_ge_antialias_line(&a, &b, out, 16u);
+  assert(count == 8u && out[3].w > 1.4f && out[3].w < 1.6f);
+  b.w = 1.0f;
   /* Capacity bounds it, and a point of a line draws nothing. */
   assert(vitamips_ge_antialias_line(&a, &b, out, 1u) == 1u);
   assert(vitamips_ge_antialias_line(&a, &a, out, 16u) == 0u);

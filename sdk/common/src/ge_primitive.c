@@ -219,7 +219,8 @@ uint32_t vitamips_ge_antialias_line(const VitaMipsGeVertex *start,
     v->u = start->u + (end->u - start->u) * t;
     v->v = start->v + (end->v - start->v) * t;
     v->fog = start->fog + (end->fog - start->fog) * t;
-    v->w = start->w + (end->w - start->w) * t;
+    /* 1/w is what runs linearly across the screen. */
+    v->w = 1.0f / (1.0f / start->w + (1.0f / end->w - 1.0f / start->w) * t);
     /* Coverage replaces the vertex alpha, from 0 to 128. */
     v->color = (uint32_t)lerp_channel(start->color, end->color, 0u, t) |
         ((uint32_t)lerp_channel(start->color, end->color, 8u, t) << 8) |

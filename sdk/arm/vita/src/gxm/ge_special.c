@@ -131,12 +131,12 @@ static void build_source(uint32_t key, char *b, size_t n)
   if (key & KEY_LOD_SLOPE)
     append(b, n, ", float vW : TEXCOORD5");
   if (key & KEY_LOD)
-    append(b, n, ", uniform float2 uLod");
+    append(b, n, ", uniform float3 uLod");
   append(b, n, ") : COLOR { float4 c; ");
   if (key & KEY_LOD) {
     append(b, n, "float lod = uLod.x; ");
     if (key & KEY_LOD_SLOPE)
-      append(b, n, "lod += log2(abs(vW)); ");
+      append(b, n, "lod += log2(abs(vW)) * uLod.z; ");
     /* Without a mip filter the level rounds up from its half. */
     append(b, n, "if (uLod.y > 0.5f) lod = floor(lod + 0.5f); "
                  "float4 t = tex2Dlod(uTexture, float4(vTexCoord.xy / vTexCoord.z, "
@@ -650,7 +650,10 @@ int ge_special_bind(VitaMipsVitaGxm *gxm, uint32_t key,
       values[0] += 1.0f + log2f(state->texture.level_slope > 0.0f ?
                                 state->texture.level_slope : 1e-6f);
     values[1] = state->texture.min_filter >= 6u ? 0.0f : 1.0f;
-    if ((result = set_uniform(uniforms, entry->lod, 2u, values)) < 0)
+    /* w itself interpolates correctly in the 3D shader. Screen-space primitives
+       have no perspective left, so theirs carry 1/w, which is linear on screen. */
+    values[2] = transformed_2d ? -1.0f : 1.0f;
+    if ((result = set_uniform(uniforms, entry->lod, 3u, values)) < 0)
       return result;
   }
   if (key & KEY_DEPTH_RANGE) {

@@ -1210,8 +1210,9 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
       en vez de degradarse definitivamente al agotarse.
 - [ ] Inventario GE (cruzado con uofw): los 233 comandos decodificados
       (`ge_audit.py`), que no es lo mismo que emulados: `PCE` y
-      `sceGeEdramSetAddrTranslation` solo se guardan, porque su efecto no se conoce y
-      comprobarlo requiere una PSP real. El resto, validado en Vita 2026-11-02 con `64-gu-fragment-ops`,
+      `sceGeEdramSetAddrTranslation` solo se guardan, porque su efecto no está medido y
+      medirlo requiere una PSP real (`ps2/superpsx/tests/edram_interleave` lo hace para
+      la traducción). El resto, validado en Vita 2026-11-02 con `64-gu-fragment-ops`,
       `65-ge-flow-transfer`, `66-gu-texture-modes` y `67-ge-stencil-alpha`, los 31
       verificadores de frame y los samples 57-63. gpSP se mantiene en 57-60/60 y
       SuperMips en ~60 fps. Límites conocidos en `docs/ge.md`.
@@ -1234,13 +1235,12 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
 - [ ] Coste del stencil sin clear previo: cargar el plano desde alpha son ~6 ms por
       lista a 480x272, unos 25 ms a 960x544 según la proporción de píxeles. Con clear
       previo no hay carga. Medir con un juego real.
-- [ ] Alrededor de una salida de cada 14 se congela el proceso entero en el cierre (12
-      de 175 lanzamientos), normalmente dentro de `sceCompatStop`; un hilo vigilante de
-      prioridad alta tampoco llega a ejecutarse. Ya pasaba antes del lote GE (3 de 40 en
-      `91d5dd5`). No cambia con quiesce del lado MIPS ni parando antes el worker de
-      suspend, y la causa sigue sin conocerse. `quit VITAMIPS0` (VitaCompanion 1.08)
-      termina el proceso y libera `eboot.bin`, también tras un crash, y el siguiente
-      lanzamiento funciona. Sin parches en el árbol.
+- [x] Alrededor de una salida de cada 14 se congelaba el proceso entero dentro de
+      `sceCompatStop` y retenía `eboot.bin` (12 de 175 lanzamientos; ya pasaba en
+      `91d5dd5`, 3 de 40). No cambiaba con quiesce del lado MIPS ni parando antes el
+      worker de suspend. El cierre ya no llama a `sceCompatStop`: vuelve a LiveArea y
+      termina el proceso, y el kernel recoge el resto (0 de 80, y todos los siguientes
+      lanzamientos funcionan). La causa del congelado sigue sin conocerse.
 - [ ] `~/Fun/flycast-vita-sync-lab/scripts/vita_remote.py` sigue enviando `destroy`,
       que VitaCompanion 1.08 ya no tiene.
 - [x] SuperMips a 960x544: la corrupción no venía de `ext_target` ni de las

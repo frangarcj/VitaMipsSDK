@@ -221,6 +221,26 @@ int main(void)
     matrix.w.w = 1.0f;
     sceGuSetMatrix(GU_PROJECTION, &matrix);
   }
+  /* A line in depth, w 1 to 4, with its level just under one half at w 2^0.5: half
+     way across the screen w is 1.6 and the base level shows. Interpolating w
+     itself would give 2.5 and the next level. */
+  {
+    ScePspFMatrix4 matrix;
+    Vertex *v = sceGuGetMemory(2u * sizeof(*v));
+    float y = (136.0f - 70.5f) / 136.0f;
+    v[0] = (Vertex){0.5f, 0.5f, WHITE, 0.0f, 0.0f, 1.0f,
+                    (400.0f - 240.0f) / 240.0f, y, 0.0f};
+    v[1] = (Vertex){0.5f, 0.5f, WHITE, 0.0f, 0.0f, 1.0f,
+                    (460.0f - 240.0f) / 240.0f * 4.0f, y * 4.0f, 1.0f};
+    memset(&matrix, 0, sizeof(matrix));
+    matrix.x.x = matrix.y.y = matrix.z.z = matrix.w.w = 1.0f;
+    matrix.z.w = 3.0f;
+    sceGuTexSlope(0.3535534f);
+    sceGuSetMatrix(GU_PROJECTION, &matrix);
+    sceGuDrawArray(GU_LINES, VERTEX_3D, 2, NULL, v);
+    matrix.z.w = 0.0f;
+    sceGuSetMatrix(GU_PROJECTION, &matrix);
+  }
   sceGuTexLevelMode(GU_TEXTURE_AUTO, 0.0f);
 
   /* Generated UVs: left half red, right half blue, clamped. */
@@ -393,6 +413,7 @@ int main(void)
   expect("lod-slope-w1", 320, 20, 0x0000ffu, 0u);
   expect("lod-slope-w2", 350, 20, 0x00ff00u, 0u);
   expect("lod-slope-sprite-w2", 380, 20, 0x00ff00u, 0u);
+  expect("lod-slope-line", 430, 70, 0x0000ffu, 0u);
   expect("flat-point-far", 200, 168, 0xffffffu, 2u);
   expect("flat-point-near", 240, 220, 0xffffffu, 2u);
   expect("rtt-far-corner", 208, 48, 0x00ff00u, 0u);

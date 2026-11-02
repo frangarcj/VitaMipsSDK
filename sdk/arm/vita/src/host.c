@@ -608,20 +608,19 @@ int vitamips_host_tick(VitaMipsHost *host)
 
 void vitamips_host_shutdown(VitaMipsHost *host)
 {
-  int unwind_result;
   if (!host)
     return;
   if (!host->platform_started && !host->transport_started &&
       host->services_started == 0u && !host->gxm_created)
     return;
   vitamips_vita_platform_unlock_ps_button();
-  unwind_result = host_unwind(host);
-  if (unwind_result < 0)
-    sceClibPrintf("[VitaMips] shutdown incomplete; retaining live "
-                  "dependencies until process exit: %d\n", unwind_result);
-  /* ScePspemu always ends this way: route threads parked in Compat cannot be
-     woken, so nothing else releases the process and its eboot.bin. */
+  /* No sceCompatStop here, although ScePspemu calls it. With it, about one exit
+     in 14 froze the whole process and held eboot.bin (12 of 175 launches, 0 of 80
+     without). The cause is unknown, and it does not depend on the suspend worker
+     or a quiet guest. The kernel reclaims Compat, GXM and the parked routes when
+     the process ends, as it does for VitaCompanion's quit. */
   vitamips_vita_platform_exit_to_liveboard(&host->platform);
+  sceKernelExitProcess(0);
 }
 
 uint64_t vitamips_host_now(const VitaMipsHost *host)

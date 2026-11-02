@@ -156,7 +156,7 @@ static const char ge_texture_vertex_cg[] =
     "vClipZW = float2(aPosition.z * (2.0f / 65535.0f) - 1.0f, 1.0f); "
     "vColor = aColor; vTexCoord = float3(aTexCoord, 1.0f); "
     "vFog = aFog; vFogColor = uFogColor2D; "
-    "vSpecular = aSpecular.rgb; vW = aW; }";
+    "vSpecular = aSpecular.rgb; vW = 1.0f / aW; }";
 
 static const char ge_texture_vertex_3d_cg[] =
     "float3 geTextureLight(float3 normal, float3 eyePosition, "

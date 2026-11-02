@@ -1062,8 +1062,10 @@ Every GE command is decoded. These still differ from a PSP:
 
 - `PCE` is stored and has no effect. PPSSPP stores it too, and its behaviour is not
   known. Settling it needs a real PSP, since the Vita has no GE to probe.
-- `sceGeEdramSetAddrTranslation` only stores its value, as PPSSPP does. The same applies.
-- LOD `SLOPE` on 3D lines interpolates w linearly across the screen between endpoints.
+- `sceGeEdramSetAddrTranslation` only stores its value, as PPSSPP does. POPS calls it
+  with `0x200`, and `0x04200000` is an alternate window onto the same 2 MiB, but the
+  bank layout has not been measured. `ps2/superpsx/tests/edram_interleave` measures it
+  on a real PSP; its results would give this the formula it lacks.
 - Antialiased textured lines use their normal UVs. PPSSPP's model for them is
   marked as a guess, so it was not copied.
 - GXM samples strided textures with clamp and a single filter only. Repeat or
