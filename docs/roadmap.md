@@ -1232,10 +1232,10 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
   - [x] Pesos, morph, `BEZIER`/`SPLINE`, vértices inmediatos, líneas antialias, sprites
         3D iluminados, con textura y niebla, y clears con cualquier primitiva.
   - [x] Targets de cualquier tamaño, 64 colas y señales sin límite por tramo.
-- [ ] Coste del stencil por lista, medido con `67-ge-stencil-alpha`: 5,5 ms con clear
-      previo y 9,6 ms con carga a 480x272; 14 ms y 32 ms a 960x544. Esa carga a 960x544
-      no cabe en un frame. Los juegos PSP no usan esa superficie, pero importa para el
-      `ge.prx` a 2X, donde conviene que el plano no dependa de leer el alpha cada lista.
+- [x] Coste del stencil por lista, medido con `67-ge-stencil-alpha`: la carga desde el
+      alpha es una pasada de GPU con el plano como superficie de color `U8_R`, sin copia
+      por CPU. A 480x272 baja de 9,6 ms a 5,2 ms y a 960x544 de 32 ms a 9,6 ms, ya dentro
+      de un frame. Los 256 valores de alpha sobreviven la ida y la vuelta.
 - [x] Alrededor de una salida de cada 14 se congelaba el proceso entero dentro de
       `sceCompatStop` y retenía `eboot.bin` (12 de 175 lanzamientos; ya pasaba en
       `91d5dd5`, 3 de 40). No cambiaba con quiesce del lado MIPS ni parando antes el

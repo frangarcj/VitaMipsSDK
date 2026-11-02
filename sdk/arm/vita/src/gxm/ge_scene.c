@@ -1,7 +1,6 @@
 #include "gxm_internal.h"
 #include "shader_disk_cache.h"
 
-#include <arm_neon.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -328,8 +327,9 @@ static VitaMipsGxmGeTarget *ge_sized_target(VitaMipsVitaGxm *gxm, uint32_t width
    implemented as a separate fidelity block. */
 /* A stencil scene owns the plane until something reads the alpha it stands for.
    The plane only mirrors one framebuffer, so another owner writes back first. */
-static void ge_stencil_acquire(VitaMipsVitaGxm *gxm, uint8_t *plane,
-                               uint32_t plane_stride, void *frame_pixels,
+static void ge_stencil_acquire(VitaMipsVitaGxm *gxm, SceGxmRenderTarget *target,
+                               uint8_t *plane, uint32_t plane_stride,
+                               void *frame_pixels,
                                uint32_t frame_stride, uint32_t frame_format,
                                uint32_t width, uint32_t height)
 {
@@ -350,40 +350,25 @@ static void ge_stencil_acquire(VitaMipsVitaGxm *gxm, uint8_t *plane,
   gxm->ge_stencil_format = frame_format;
   gxm->ge_stencil_width = width;
   gxm->ge_stencil_height = height;
-  /* A shader cannot write stencil, so this is a CPU copy, through the cached alias
-     and NEON. At 480x272 uncached reads took 23 ms, and a GPU route with one discard
-     pass per bit about 18 ms. See docs/ge.md for what it costs now. */
   if (!overwrite) {
-    static uint8_t row[1024];
-    const uint8_t *frame = gxm->ge_stencil_frame;
-    uint32_t stride_bytes = frame_stride * (frame_format == 3u ? 4u : 2u);
-    uint32_t y;
+    const SceGxmValidRegion valid = {width - 1u, height - 1u};
+    int result;
     gxm->last_stage = "GE stencil load";
-    vitamips_vita_gxm_ge_finish_gpu(gxm);
-    vitamips_vita_cache_invalidate((void *)frame, stride_bytes * height);
-    for (y = 0u; y < height; y++) {
-      const uint8_t *in = frame + y * stride_bytes;
-      uint32_t x;
-      if (frame_format == 3u) {
-        /* vld4 is made for pulling one channel out of packed pixels. */
-        for (x = 0u; x + 16u <= width; x += 16u) {
-          __builtin_prefetch(in + x * 4u + 256u);
-          vst1q_u8(row + x, vld4q_u8(in + x * 4u).val[3]);
-        }
-        for (; x < width; x++)
-          row[x] = in[x * 4u + 3u];
-      } else if (frame_format == 2u)
-        for (x = 0u; x < width; x++) {
-          uint8_t a = in[x * 2u + 1u];
-          row[x] = (uint8_t)((a & 0xf0u) | (a >> 4));
-        }
-      else if (frame_format == 1u)
-        for (x = 0u; x < width; x++)
-          row[x] = (in[x * 2u + 1u] & 0x80u) ? 0xffu : 0u;
-      else
-        memset(row, 0, width);
-      memcpy(plane + y * plane_stride, row, width);
+    result = sceGxmColorSurfaceInit(
+        &gxm->ge_stencil_load_surface, SCE_GXM_COLOR_FORMAT_U8_R,
+        SCE_GXM_COLOR_SURFACE_LINEAR, SCE_GXM_COLOR_SURFACE_SCALE_NONE,
+        SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT, width, height, plane_stride, plane);
+    if (result >= 0)
+      result = sceGxmBeginScene(gxm->context, 0, target, &valid, NULL, NULL,
+                                &gxm->ge_stencil_load_surface, NULL);
+    if (result >= 0) {
+      gxm->ge_scene_width = width;
+      gxm->ge_scene_height = height;
+      result = ge_alpha_to_stencil(gxm, frame_pixels, frame_stride, frame_format);
+      sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm));
     }
+    if (result < 0)
+      sceClibPrintf("[VitaMips] GE stencil load failed: 0x%08x\n", result);
   }
   gxm->ge_stencil_valid = 1;
   gxm->ge_stencil_dirty = 1;
@@ -485,22 +470,21 @@ int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
     gxm->last_stage = "GE beginScene";
     {
       const SceGxmValidRegion valid = { width - 1u, height - 1u };
+      SceGxmRenderTarget *target =
+          extended ? gxm->ext_target : sized ? sized->target : gxm->psp_target;
       SceGxmDepthStencilSurface *depth_surface =
           psp_depth ? &gxm->ge_depth_surface :
           (extended ? &gxm->ext_depth_surface :
            sized ? &sized->depth_surface : &gxm->psp_depth_surface);
       if (private_stencil)
-        ge_stencil_acquire(gxm, depth_surface->stencilData,
+        ge_stencil_acquire(gxm, target, depth_surface->stencilData,
                            extended ? VITAMIPS_GXM_STRIDE :
                            sized ? sized->stencil_stride :
                                    VITAMIPS_GXM_PSP_WIDTH,
                            frame_pixels, frame_stride, frame_format, width,
                            height);
       result = sceGxmBeginScene(
-          gxm->context, 0,
-          extended ? gxm->ext_target :
-          sized ? sized->target : gxm->psp_target,
-          &valid,
+          gxm->context, 0, target, &valid,
           NULL, NULL, &gxm->ge_frame_surface,
           depth_surface);
     }

@@ -306,6 +306,11 @@ struct VitaMipsVitaGxm {
   SceGxmFragmentProgram *ge_stencil_alpha_program;
   const SceGxmProgramParameter *ge_stencil_alpha_scale;
   const SceGxmProgramParameter *ge_stencil_alpha_sampler;
+  /* And the one copying alpha to stencil, with the plane as its colour surface. */
+  SceGxmFragmentProgram *ge_alpha_stencil_program;
+  const SceGxmProgramParameter *ge_alpha_stencil_scale;
+  const SceGxmProgramParameter *ge_alpha_stencil_sampler;
+  SceGxmColorSurface ge_stencil_load_surface;
   uint32_t ge_list_count;
   /* Highest vertex-arena cursor observed at a successful reservation: the
      most normalized vertices any single arena has held live at once, across

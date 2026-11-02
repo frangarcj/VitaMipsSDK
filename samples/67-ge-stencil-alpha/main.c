@@ -140,6 +140,32 @@ int main(void)
   expect("cpu-alpha-passes", fb[50u * STRIDE + 50u] & 0xffffffu, 0x0000ffu);
   expect("cpu-alpha-rejects", fb[50u * STRIDE + 70u] & 0xffffffu, 0u);
 
+  /* Every value survives the load and the way back. */
+  {
+    uint32_t value;
+    uint32_t good = 0u;
+    for (value = 0u; value < 256u; value++)
+      fb[70u * STRIDE + value] = value << 24;
+    sceGuStart(GU_DIRECT, list);
+    target(GU_PSM_8888, 0);
+    sceGuEnable(GU_STENCIL_TEST);
+    sceGuStencilOp(GU_KEEP, GU_KEEP, GU_KEEP);
+    for (value = 0u; value < 256u; value++) {
+      VitaMipsGeVertexBasic2D *v = sceGuGetMemory(2u * sizeof(*v));
+      v[0] = (VitaMipsGeVertexBasic2D){0xff0000ffu, (float)value, 70.0f, 0.0f};
+      v[1] = (VitaMipsGeVertexBasic2D){0xff0000ffu, (float)value + 1.0f, 71.0f, 0.0f};
+      sceGuStencilFunc(GU_EQUAL, (int)value, 0xff);
+      sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D,
+                     2, NULL, v);
+    }
+    sceGuDisable(GU_STENCIL_TEST);
+    run(list, &sync);
+    for (value = 0u; value < 256u; value++)
+      if (fb[70u * STRIDE + value] == ((value << 24) | 0x0000ffu))
+        good++;
+    expect("all-values-round-trip", good, 256u);
+  }
+
   /* Destination alpha in a blend reads the stencil written just before it, in
      the same list, and the blend's own draw keeps it. */
   sceGuStart(GU_DIRECT, list);

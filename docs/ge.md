@@ -1044,10 +1044,11 @@ backend moves values between them with draws:
   at the end of a list and before anything reads that alpha: a blend using
   destination alpha, the framebuffer sampled as a texture, or a transfer.
 - Alpha to stencil runs when a stencil scene starts on a plane that does not hold
-  this framebuffer, and a full stencil clear skips it. It is a CPU copy through the
-  cached alias of the framebuffer with NEON, because a shader cannot write stencil.
-  One discard pass per bit also works, but cost more at 480x272: about 18 ms, against
-  23 ms for uncached reads and about 4 ms for this.
+  this framebuffer, and a full stencil clear skips it. A shader cannot write stencil,
+  but to the GPU the linear plane is only bytes, so one scene renders the alpha into
+  it as a `U8_R` colour surface. The CPU never waits or reads the framebuffer. Earlier
+  routes cost more at 480x272: one discard pass per bit about 18 ms, uncached reads
+  23 ms, and a cached NEON copy about 4 ms, which became 18 ms at 960x544.
 - 5551 keeps the top bit and reads back as 0 or 255. 4444 keeps the top nibble and
   reads back doubled, so stencil draws in those formats reload before comparing.
 - 5650 has no alpha: the test still runs against zero and writes are dropped.
@@ -1056,11 +1057,11 @@ Measured on a Vita in 8888 with sample 67, as time per list:
 
 | Surface | Plain list | Stencil after a clear | Stencil with a load |
 |---|---|---|---|
-| 480x272 | 1.2 ms | 5.5 ms | 9.6 ms |
-| 960x544 | 2.3 ms | 14 ms | 32 ms |
+| 480x272 | 1.2 ms | 5.2 ms | 5.2 ms |
+| 960x544 | 2.4 ms | 14.6 ms | 9.6 ms |
 
-A load at 960x544 does not fit a frame. It only happens without a stencil clear, and
-only on the extended surface, which PSP games do not use. `sceGuClear` stops at
+These times include a `sceGuSync` per list, so they are the worst case. At 960x544 a
+load now costs less than the clear sprite that would skip it. `sceGuClear` stops at
 480x272, so that surface takes a clear sprite in the same 16-bit vertex format, or
 the load is not skipped.
 

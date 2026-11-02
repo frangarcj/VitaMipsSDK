@@ -57,6 +57,9 @@ void ge_tfx_coefficients(const VitaMipsGeState *state, float a[4], float b[4],
 
 /* Draws into the open scene of the framebuffer the plane mirrors. */
 int ge_stencil_to_alpha(VitaMipsVitaGxm *gxm);
+/* Draws into an open scene whose colour surface is the plane. */
+int ge_alpha_to_stencil(VitaMipsVitaGxm *gxm, void *frame, uint32_t frame_stride,
+                        uint32_t frame_format);
 
 /* ge_init.c */
 SceGxmProgram *ge_compile_shader(const char *source, shark_type type);
