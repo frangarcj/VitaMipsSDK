@@ -1070,8 +1070,9 @@ the load is not skipped.
 Every GE command is decoded. These still differ from a PSP:
 
 - `PCE` is stored and has no effect. Current PPSSPP has no reader for it either, and
-  its behaviour is not known. Settling it needs a real PSP, since the Vita has no GE
-  to probe.
+  its behaviour is not known. Settling it needs a real PSP, or Sony's path under
+  Adrenaline if PSP mode turns out to have real GE hardware; see
+  `docs/ge-on-adrenaline.md`, milestone 0.
 - Depth is stored linearly, so `sceGeEdramSetAddrTranslation` only stores its value.
   On a PSP the value and the colour format pick where each depth pixel lands, and the
   `0x04200000` and `0x04600000` mirrors undo that. PPSSPP measured the layout
