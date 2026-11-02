@@ -1116,17 +1116,18 @@ the load is not skipped.
 
 Every GE command is decoded. These still differ from a PSP:
 
-- `PCE` is stored and has no effect. Current PPSSPP has no reader for it either, and
-  its behaviour is not known. Settling it needs a real PSP, or Sony's path under
-  Adrenaline if PSP mode turns out to have real GE hardware; see
-  `docs/ge-on-adrenaline.md`, milestone 0.
+- `PCE` is stored and has no effect, which matches Sony's path under Adrenaline in a 4-way
+  test with culling on and off; see `docs/ge-on-adrenaline.md`, milestone 0.
+- With clipping off, this backend draws a triangle past z +-1, where Sony's path drops it
+  whole. A transfer through the `0x04200000` or `0x04600000` mirror lands in plain order here
+  and reordered there. Samples 65 and 68 still expect this backend's behaviour.
 - Depth is stored linearly, so `sceGeEdramSetAddrTranslation` only stores its value.
   On a PSP the value and the colour format pick where each depth pixel lands, and the
-  `0x04200000` and `0x04600000` mirrors undo that. PPSSPP measured the layout
-  (`GPU/Common/DepthSwizzle.h`, exp8-10 and exp88) and applies it only in its software
-  renderer; its GPU renderers keep depth linear, like this backend. A linear depth
-  buffer shows through those mirrors what a PSP shows. What differs is anything that
-  reads depth memory without a mirror, or draws colour over it to fill depth, such as
+  `0x04600000` mirror undoes that for the default `0x400`; `0x04200000` does not (measured on
+  Sony's path). PPSSPP measured the layout (`GPU/Common/DepthSwizzle.h`, exp8-10 and exp88), and
+  the same path confirms its offsets; it applies it only in its software renderer, and its GPU
+  renderers keep depth linear, like this backend. A linear depth buffer shows through
+  `0x04600000` what a PSP shows. What differs is anything that reads depth memory without it, or draws colour over it to fill depth, such as
   the player's shadow in Silent Hill: Origins.
 - Antialiased textured lines use their normal UVs. PPSSPP's own code calls its model
   for them wrong, so it was not copied. Plain 3D textured lines interpolate UVs linearly

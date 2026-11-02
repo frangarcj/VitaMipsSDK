@@ -277,30 +277,46 @@ Each one tests the riskiest thing left, and stops the project cheaply if the ans
 
 ## Milestone 0 results
 
-Run 2026-11-02 on the console, with the probes and logs in the sibling `ge-prx` repository.
+Run 2026-11-02 on the console, with the probes and logs in the sibling `ge-prx` repository
+(`m0/`, `results/`). The kernel-only half of `tools/ge-psp-probe` could not work from an EBOOT, so
+those questions moved to a kernel module there.
 
-**Samples on Sony's path.** 107 of 110 checks agree with what our backend draws:
+**Who renders: the GE here behaves as real hardware.** Not a proof, but every sign agrees:
 
-| Sample | Agree | Differ | End |
-|---|---|---|---|
-| 64 fragment ops | 18 | 0 | PASS |
-| 65 flow and transfer | 24 | 2 | Stops at `sceGeContinue` or the sync after it |
-| 66 texture modes | 25 | 0 | PASS |
-| 67 stencil and alpha | 20 | 0 | PASS |
-| 68 measured | 20 | 1 | FAIL |
+- 1000 full-screen 8888 sprites take 393.6 ms, 331 Mpixel/s: 2 pixels per clock at 166 MHz.
+- During that list `HW_GE_LISTADDR` advances steadily and `HW_GE_EXEC` reads 1, on a driver with
+  no Kermit imports. Idle, every GE register reads the same stale value, which looks like a
+  gated clock (inferred).
+- eDRAM mirrors reorder real memory, at the addresses PPSSPP measured (below).
 
-The differences are not yet explained. They could be our backend, the samples, or this path:
+So this console is the reference we thought needed a real PSP. Samples can run on both paths.
 
-- `immediate-sprite`: nothing is drawn (`got=404040`, want `ff00ff`).
-- `mirror-transfer`: a transfer through an eDRAM mirror doesn't land (`got=404040`, want `00ff00`).
-- `no-clip-past-plane`: nothing is drawn past the near plane with clipping off (`got=000000`, want `00ffff`).
-- Sample 65 reaches PAUSE correctly (`state=4 signals=1`) and logs nothing after it.
+**Samples on Sony's path.** 107 of 110 checks agree with our backend, and 64, 66 and 67 pass. The
+exceptions, with where the pixels really went:
 
-**Still open.** Who renders: a kernel probe reads the GE registers (all zero, idle) and freezes
-the whole PSP side, a higher-priority watchdog included, within a second of its own
-`sceGeListEnQueue` (a 1000-sprite list from a kernel thread). `sceGuInit` enqueues through the same
-call from user mode without trouble, so the fault may be in the probe. The eDRAM probe comes after
-that point and has not run. `PCE` and depth layout were not measured.
+| Check | Sony's path | What it means |
+|---|---|---|
+| 68 `no-clip-past-plane` | Clipping off, a triangle with a vertex past z +-1 in clip space is dropped whole: -1.0 draws, -1.01 doesn't, +1.5 doesn't. Clipping on: clipped at -1, not clipped at +1.5 | Sample and backend are wrong: they draw it |
+| 65 `mirror-transfer` | A transfer through `0x04200000` or `0x04600000` lands reordered (first word `64200` and `64020` where plain is `64208`); all 256 words arrive | Sample and backend are wrong: they treat mirrors as plain |
+| 65 `immediate-sprite` | Nothing is drawn, even after the primitive changes | Unexplained: the encoding may be wrong, as it was never checked against hardware |
+| 65 PAUSE | `sceGeContinue` returns 0 but the list stays at state 2 for at least 2 s, so a blocking sync never returns | Unexplained, and it hides the rest of sample 65 |
+
+**Questions the backend had left open:**
+
+- Depth: with translation `0x400` (the default) each value sits exactly at PPSSPP's formula's
+  offset, and reads back linearly through `0x04600000`. `0x04200000` does not undo it there.
+- `PCE` (`0x26`) changes nothing in a 4-way test with culling on and off. Patch facing doesn't
+  affect culling either; only the control points' winding does.
+- eDRAM: `sceGeEdramGetHwSize` says 2 MiB, and `sceGeEdramSetSize(0x400000)` returns `0x80000104`,
+  the driver's refusal by Tachyon version. So 4 MiB is out, and GePatch's colour limit stays.
+
+**Still open.** A kernel thread calling the driver's enqueue, with list and vertices in kernel RAM,
+froze the whole PSP side. The same list from user RAM through the user call runs. Which of the
+two differences matters is untested. Also, the SDK's `libpspge_driver` carries user and old NIDs,
+none of them the kernel library's, so kernel code must look GE functions up by their real NIDs.
+
+16 functions are kernel-only (`sceGeEdramSetSize`, `sceGeGetReg`, `sceGeSetCmd`, breakpoints and
+others), and a replacement `ge.prx` has to provide them too.
 
 **Corrections to the design above:**
 
@@ -310,6 +326,7 @@ that point and has not run. `PCE` and depth layout were not measured.
 - Its "Autorun" recovery option is not acted on anywhere in its source: setting it did nothing.
 - An XMB plugin calling `sctrlKernelLoadExecVSHMs2` boots an EBOOT with no input. That is the
   test loop now, and the first step towards booting without the XMB at all.
+- The driver's `sceGe_driver` NIDs are not those of `libpspge_driver` (see above).
 - The bubble's first launch after a reboot only loads the kernel module and exits (read). The
   run script launches twice.
 

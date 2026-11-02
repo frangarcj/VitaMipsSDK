@@ -25,7 +25,7 @@
 #define VITAMIPS_GE_EDRAM_PSP_ADDR   0x08300000u
 #define VITAMIPS_GE_EDRAM_SIZE       0x00200000u
 /* The GE's own view of eDRAM, 0x04000000 and its mirrors up to 0x047fffff. Depth is
-   linear here, which is what the 0x04200000 and 0x04600000 mirrors show on a PSP. */
+   linear here, which is what the 0x04600000 mirror shows on a PSP. */
 #define VITAMIPS_GE_EDRAM_WINDOW     0x04000000u
 #define VITAMIPS_GE_EDRAM_WINDOW_END 0x04800000u
 
