@@ -279,7 +279,13 @@ Run 2026-11-02 on the console, with the probes and logs in the sibling `ge-prx` 
 (`m0/`, `results/`). The kernel-only half of `tools/ge-psp-probe` could not work from an EBOOT, so
 those questions moved to a kernel module there.
 
-**Who renders: the GE here behaves as real hardware.** Not a proof, but every sign agrees:
+**Who renders: the GE here behaves as real hardware.** PPSSPP's `pspautotests` GE suite, whose expected
+output is "preferably from a real PSP", runs as built: all 113 tests with an `.expected` reproduce it.
+112 match in text, and `commands/blocktransfer` differs only in one `[x]`/`[r]` flag. 26 of 28 reference
+images match in RGB, and the other two differ only outside the visible 480 pixels, in the debug text
+holding the test's path. This covers `signals/*`, `ge/*`, `clipping/*`, `exact/*`, `filtering/*`,
+`texfunc/*` and `transfer/*`, among others. The results are in `ge-prx/results/autotests`, and
+`ge-prx/m0/autotest.py` runs them. The other signs agree:
 
 - 1000 full-screen 8888 sprites take 393.6 ms, 331 Mpixel/s: 2 pixels per clock at 166 MHz.
 - During that list `HW_GE_LISTADDR` advances steadily and `HW_GE_EXEC` reads 1, on a driver with
@@ -296,8 +302,8 @@ exceptions, with where the pixels really went:
 |---|---|---|
 | 68 `no-clip-past-plane` | Clipping off, a triangle with a vertex past z +-1 in clip space is dropped whole: -1.0 draws, -1.01 doesn't, +1.5 doesn't. Clipping on: clipped at -1, not clipped at +1.5 | The backend drew it: fixed, on the CPU, only for draws with the flag off |
 | 65 `mirror-transfer` | A transfer through `0x04200000` or `0x04600000` lands reordered, all 256 words exactly at PPSSPP's depth layout offsets for the 16-bit and 32-bit layouts | Not a bug: the mirrors expose the depth layout, and the backend keeps depth linear. Known limit |
-| 65 `immediate-sprite` | Nothing is drawn, even after the primitive changes | Unexplained: the encoding may be wrong, as it was never checked against hardware |
-| 65 PAUSE | `sceGeContinue` returns 0 but the list stays at state 2 for at least 2 s, so a blocking sync never returns | Unexplained, and it hides the rest of sample 65 |
+| 65 `immediate-sprite` | Nothing is drawn: only prim 7 continues a primitive, and the sample sent 6 twice. With 7 the sprite draws (`primitives/immediate` matches too) | Sample and decoder were wrong: the decoder continued on a repeated type |
+| 65 PAUSE | `sceGeContinue` returns 0 but the list stays at state 2 for at least 2 s, so a blocking sync never returns. With `END`'s low byte 2 it completes at once. `signals/pause`: with low byte 0 the list reaches FINISH without Continue | Our backend holds such a list until Continue, so it probably differs: `signals/pause.expected` is the specification |
 
 **Questions the backend had left open:**
 
