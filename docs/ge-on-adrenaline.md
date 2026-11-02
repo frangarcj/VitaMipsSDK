@@ -72,12 +72,9 @@ structural:
 D's colour limit comes from VRAM. Slim PSPs have 4 MiB of eDRAM, 2 MiB of it on by
 default (`sceGeEdramSetSize(0x400000)`, gated on the Tachyon version in uOFW). At 960x544,
 8888 with 16-bit depth needs 2.99 MiB, so 4 MiB would fit it, display copy aside; 565 would
-leave 2 MiB for textures, which D now reads slowly from RAM. Whether the Vita has it is
-**unknown**. Fevzy's fork carries a probe for it (`[gp-edram]`, `main.c:4138`), with no recorded
-result and the size put back to 2 MiB afterwards. `0x04200000` also maps to ARM `0x74000000`,
-where Sony's path writes its frame, so the upper half may not be free. Milestone 0 should run
-that probe. It would lift D's colour limit and leave its other limits. A does not need it,
-since its surfaces are not in VRAM.
+leave 2 MiB for textures, which D now reads slowly from RAM. The Vita's driver refuses it (see
+"Milestone 0 results"), so this limit of D's stays. A does not need it, since its surfaces are not
+in VRAM.
 
 A also has real disadvantages against D: it is far more work, and it has no evidence yet
 of running a commercial game. D is worth keeping as a source of knowledge (see "What we
@@ -116,7 +113,8 @@ If it is real hardware, the console can measure things we assumed needed a PSP, 
 `ScePspemuConvertAddress` strips segment bits and maps PSP `0x08000000-0x0BFFFFFF` to
 ARM `0x70000000-0x73FFFFFF`. PSP VRAM sits in the last 2 MiB of that window
 (`SCE_PSPEMU_VRAM 0x8BE00000`, read). `0x04200000` and up map to ARM `0x74000000`, where
-Adrenaline reads its 512-pitch frame.
+Adrenaline reads its 512-pitch frame. That address is a separate block filled by LCD DMA, so this part
+of the conversion is only arithmetic: a PSP access to `0x04200000` lands in lower eDRAM.
 
 **Conflict:** a disassembly by our research agent says ARM sees VRAM through that window.
 Fevzy's GePatch fork says PSP RAM is visible and VRAM is not. Milestone 1 settles it.
@@ -309,7 +307,10 @@ exceptions, with where the pixels really went:
 - `PCE` (`0x26`) changes nothing in a 4-way test with culling on and off. Patch facing doesn't
   affect culling either; only the control points' winding does.
 - eDRAM: `sceGeEdramGetHwSize` says 2 MiB, and `sceGeEdramSetSize(0x400000)` returns `0x80000104`,
-  the driver's refusal by Tachyon version. So 4 MiB is out, and GePatch's colour limit stays.
+  from a branch Sony added for the Vita (Tachyon `0x00F00000`), not uOFW's check. The size comes from a
+  hardware register, `popsman` lost the real PSP's request for 4 MiB, and ARM lays out exactly 2 MiB. So
+  GePatch's colour limit stays. `ge-prx/docs/edram-size.md` has the evidence, and a riskier probe that
+  would switch the mode on anyway, not run because this design doesn't need it.
 
 **Still open.** A kernel thread calling the driver's enqueue, with list and vertices in kernel RAM,
 froze the whole PSP side. The same list from user RAM through the user call runs. Which of the
