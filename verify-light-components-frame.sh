@@ -33,8 +33,9 @@ expect_pixel()
 expect_pixel background 10 10 081018
 expect_pixel per-light-ambient 250 272 0000ff
 expect_pixel ordinary-diffuse 400 272 b50000
-expect_pixel powered-diffuse 550 272 840000
-expect_pixel textured-powered-diffuse 700 272 100000
+# 0.7071 squared is 0.457 with the GE's piecewise pow, not 0.5.
+expect_pixel powered-diffuse 550 272 730000
+expect_pixel textured-powered-diffuse 700 272 080000
 expect_pixel left-gap 330 272 081018
 expect_pixel right-gap 630 272 081018
 echo "GUM per-light ambient and powered-diffuse framebuffer PASS"

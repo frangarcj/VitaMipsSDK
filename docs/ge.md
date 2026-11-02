@@ -632,15 +632,15 @@ has a portable model/view/projection and viewport stage for these 3D forms,
 then feeds its output into the same verified through-mode lowering. Generated
 screen quads disable culling because PSP culling does not apply to points,
 lines or rectangles. Triangle lists, strips and fans remain on the native
-shader 3D path, where GXM clips them. CPU-projected points, lines, line strips
-and sprites are clipped homogeneously against near, far and positive W before
-screen expansion. Clipped line strips become independent pairs so removed
+shader 3D path, where GXM clips them. CPU-projected points, lines and line strips
+are clipped homogeneously against near, far and positive W before screen expansion.
+Rectangles are not clipped: as PPSSPP's `gpu/clipping/guardband` shows on a PSP, one
+with a vertex behind the camera or outside the screen range is dropped whole. Clipped
+line strips become independent pairs so removed
 spans are never reconnected, and a rejected element no longer discards valid
 siblings from the same `PRIM`. X/Y clipping remains native raster
 region/scissor work. Sample `56-gum-homogeneous-clip` combines a visible and
 negative-W sprite pair, near-crossing line/sprite and inside/outside points.
-Vita reports `512` bytes, `sync=0`, eight exact probes and SHA-256
-`00a541b625135d22feb46c81845d6ab40062695233f72685177205bcf9cf8e2b`.
 
 `18-gu-primitives` emits clear plus all six previously missing forms through
 the real PSPSDK `libpspgu.a`. The 2026-07-16 Vita run reports a `272`-byte list,

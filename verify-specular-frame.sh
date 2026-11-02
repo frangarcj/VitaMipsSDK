@@ -43,10 +43,11 @@ expect_half()
 }
 
 expect_pixel background 10 10 081018
-expect_pixel untextured-half-power 250 272 840000
+# N.H 0.7071 squared is 0.457 with the GE's piecewise pow, not 0.5.
+expect_pixel untextured-half-power 250 272 730000
 expect_pixel modulated-full 400 272 210000
 expect_pixel separate-full 550 272 ff0000
-expect_half separate-half-power 700 272 840000 7b0000
+expect_pixel separate-half-power 700 272 730000
 expect_pixel left-gap 330 272 081018
 expect_pixel right-gap 630 272 081018
 echo "GUM specular and separate-specular framebuffer PASS"

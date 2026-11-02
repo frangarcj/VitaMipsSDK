@@ -93,6 +93,20 @@ static void light_spot_direction(VitaMipsGeState *state, uint32_t index,
       decode_float24(argument);
 }
 
+/* The exponent of the lighting pow keeps 5 significant bits, truncated, and from 512
+   up, infinity and NaN included, acts as 496. */
+static float light_exponent(float value)
+{
+  union { float f; uint32_t u; } bits;
+  bits.f = value;
+  if (value != value)
+    return (bits.u >> 31) ? 0.0f : 496.0f;
+  if (value >= 512.0f)
+    return 496.0f;
+  bits.u &= 0xfff80000u;
+  return bits.f;
+}
+
 static void light_spot_parameter(VitaMipsGeState *state, uint32_t index,
                                  int cutoff, uint32_t argument)
 {
@@ -100,7 +114,7 @@ static void light_spot_parameter(VitaMipsGeState *state, uint32_t index,
   if (cutoff)
     state->lighting.light[index].spot_cutoff = value;
   else
-    state->lighting.light[index].spot_exponent = value;
+    state->lighting.light[index].spot_exponent = light_exponent(value);
 }
 
 static void light_color(VitaMipsGeState *state, uint32_t index,
@@ -816,7 +830,8 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
       state->lighting.material_alpha = (uint8_t)argument;
       break;
     case VITAMIPS_GE_CMD_MATERIAL_SPECULAR_POWER:
-      state->lighting.material_specular_power = decode_float24(argument);
+      state->lighting.material_specular_power =
+          light_exponent(decode_float24(argument));
       break;
     case VITAMIPS_GE_CMD_AMBIENT_COLOR:
       state->lighting.ambient_color = argument;

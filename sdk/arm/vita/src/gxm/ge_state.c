@@ -525,7 +525,9 @@ int ge_set_3d_matrices(VitaMipsVitaGxm *gxm,
       env[0] = env_light->position[0];
       env[1] = env_light->position[1];
       env[2] = env_light->position[2];
-      env[3] = env_light->type != 0u ? 1.0f : 0.0f;
+      /* Positional in bit 0, and a light that does specular adds 2. */
+      env[3] = (env_light->type != 0u ? 1.0f : 0.0f) +
+          (env_light->kind == 1u ? 2.0f : 0.0f);
       if ((result = sceGxmSetUniformDataF(
                uniforms, pick == 0u ? gxm->ge_texture_env_u_parameter :
                                       gxm->ge_texture_env_v_parameter,

@@ -166,6 +166,27 @@ static int project_clip_vertex(const VitaMipsGeState *state,
       0 : -1;
 }
 
+static int rectangle_vertex_in_range(const VitaMipsGeState *state,
+                                     const VitaMipsGeClipVertex *input)
+{
+  const VitaMipsGeRasterState *raster = &state->raster;
+  float w = input->clip[3];
+  float x;
+  float y;
+  float z;
+  if (!(w >= 1.0e-8f))
+    return 0;
+  x = raster->viewport_x_center + raster->viewport_x_scale * input->clip[0] / w;
+  y = raster->viewport_y_center + raster->viewport_y_scale * input->clip[1] / w;
+  z = raster->viewport_z_center + raster->viewport_z_scale * input->clip[2] / w;
+  /* With depth clamp, a vertex past the near plane is exempt from the range check. */
+  if (raster->depth_clamp_enabled && input->clip[2] / w < -1.0f)
+    return 1;
+  if (!(x >= 0.0f && y >= 0.0f && y < 4096.0f && x < 4096.0f))
+    return 0;
+  return raster->depth_clamp_enabled || (z >= 0.0f && z < 65536.0f);
+}
+
 int vitamips_ge_clip_project_to_screen(
     const VitaMipsGeState *state, uint32_t primitive_type,
     const VitaMipsGeVertex *input, uint32_t input_count,
@@ -206,8 +227,25 @@ int vitamips_ge_clip_project_to_screen(
     *output_count = emitted;
     return 0;
   }
-  *output_type = primitive_type == VITAMIPS_GE_PRIMITIVE_SPRITES ?
-      VITAMIPS_GE_PRIMITIVE_SPRITES : VITAMIPS_GE_PRIMITIVE_LINES;
+  /* The GE does not clip rectangles: one with a vertex behind the camera or outside
+     the screen range is dropped whole. */
+  if (primitive_type == VITAMIPS_GE_PRIMITIVE_SPRITES) {
+    *output_type = VITAMIPS_GE_PRIMITIVE_SPRITES;
+    for (index = 0u; index + 1u < input_count; index += 2u) {
+      if (!rectangle_vertex_in_range(state, &transformed[index]) ||
+          !rectangle_vertex_in_range(state, &transformed[index + 1u]))
+        continue;
+      if (output_capacity - emitted < 2u ||
+          project_clip_vertex(state, &transformed[index], &output[emitted]) < 0 ||
+          project_clip_vertex(state, &transformed[index + 1u],
+                              &output[emitted + 1u]) < 0)
+        return -1;
+      emitted += 2u;
+    }
+    *output_count = emitted;
+    return 0;
+  }
+  *output_type = VITAMIPS_GE_PRIMITIVE_LINES;
   step = primitive_type == VITAMIPS_GE_PRIMITIVE_LINE_STRIP ? 1u : 2u;
   for (index = 0u; index + 1u < input_count; index += step) {
     VitaMipsGeClipVertex clipped_first;
@@ -267,6 +305,24 @@ static float dot3(const float a[3], const float b[3])
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
+/* The GE's lighting pow: exp2(e * log2(x)) with log2 and exp2 each a straight line
+   between powers of two, which is what a float's bits read as an integer give. */
+static float ge_pow(float x, float e)
+{
+  union { float f; int32_t i; } bits;
+  double t;
+  if (e <= 0.0f)
+    return 1.0f;
+  if (!(x > 0.0f))
+    return 0.0f;
+  bits.f = x;
+  t = (double)e * (double)(bits.i - 1065353216) + 1065353216.0;
+  if (t <= 0.0)
+    return 0.0f;
+  bits.i = t >= 2139095039.0 ? 2139095039 : (int32_t)t;
+  return bits.f;
+}
+
 static float normalize3(float v[3])
 {
   float length = sqrtf(dot3(v, v));
@@ -307,6 +363,19 @@ static void transform_affine(const float m[12], const float in[3], float w,
 }
 
 /* The same world-space lighting as the 3D vertex shader. */
+/* The viewer is at infinity along view space +z: in world space, where lighting
+   happens, that is the view matrix's third column. */
+static void viewer_direction(const VitaMipsGeState *state, float viewer[3])
+{
+  viewer[0] = state->view_matrix[2];
+  viewer[1] = state->view_matrix[5];
+  viewer[2] = state->view_matrix[8];
+  if (normalize3(viewer) <= 0.0f) {
+    viewer[0] = viewer[1] = 0.0f;
+    viewer[2] = 1.0f;
+  }
+}
+
 static void light_vertex(const VitaMipsGeState *state, const float world[3],
                          const float normal[3], VitaMipsGeVertex *vertex)
 {
@@ -318,9 +387,13 @@ static void light_vertex(const VitaMipsGeState *state, const float world[3],
   float base[3];
   float specular[3] = {0.0f, 0.0f, 0.0f};
   float vertex_alpha = (float)(vertex->color >> 24) / 255.0f;
+  /* A zero normal stays zero, and gets no diffuse or specular from any light. */
+  int has_normal = dot3(normal, normal) > 0.0f;
+  float viewer[3];
   float alpha;
   uint32_t index;
   uint32_t axis;
+  viewer_direction(state, viewer);
   unpack_color(vertex->color, vertex_color);
   unpack_color(lighting->material_ambient, material_ambient);
   unpack_color(lighting->material_diffuse, material_diffuse);
@@ -368,7 +441,7 @@ static void light_vertex(const VitaMipsGeState *state, const float world[3],
       normalize3(spot);
       angle = dot3(direction, spot);
       factor *= angle >= light->spot_cutoff ?
-          powf(angle > 0.0f ? angle : 0.0f, light->spot_exponent) : 0.0f;
+          ge_pow(angle, light->spot_exponent) : 0.0f;
     }
     unpack_color(light->ambient_color, colors[0]);
     unpack_color(light->diffuse_color, colors[1]);
@@ -378,18 +451,19 @@ static void light_vertex(const VitaMipsGeState *state, const float world[3],
       float diffuse = dot > 0.0f ? dot : 0.0f;
       float power = lighting->material_specular_power;
       if (light->kind >= 2u)
-        diffuse = power > 0.0f ? (diffuse > 0.0f ? powf(diffuse, power) : 0.0f) :
-                                 1.0f;
+        diffuse = ge_pow(dot, power);
+      if (!has_normal)
+        diffuse = 0.0f;
       for (axis = 0u; axis < 3u; axis++)
         base[axis] += factor * (colors[0][axis] * material_ambient[axis] +
                                 diffuse * colors[1][axis] *
                                     material_diffuse[axis]);
-      if (light->kind == 1u && dot >= 0.0f) {
-        float half[3] = {direction[0], direction[1], direction[2] + 1.0f};
+      if (light->kind == 1u && dot >= 0.0f && has_normal) {
+        float half[3] = {direction[0] + viewer[0], direction[1] + viewer[1],
+                         direction[2] + viewer[2]};
         float shine;
         normalize3(half);
-        shine = dot3(normal, half);
-        shine = power > 0.0f ? (shine > 0.0f ? powf(shine, power) : 0.0f) : 1.0f;
+        shine = ge_pow(dot3(normal, half), power);
         for (axis = 0u; axis < 3u; axis++)
           specular[axis] += factor * shine * colors[2][axis] *
               material_specular[axis];
@@ -446,6 +520,14 @@ static void texture_coordinates(const VitaMipsGeState *state, const float world[
         for (axis = 0u; axis < 3u; axis++)
           direction[axis] -= world[axis];
       normalize3(direction);
+      /* A light that does specular maps with its half vector. */
+      if (light->kind == 1u) {
+        float viewer[3];
+        viewer_direction(state, viewer);
+        for (axis = 0u; axis < 3u; axis++)
+          direction[axis] += viewer[axis];
+        normalize3(direction);
+      }
       coordinates[pick] = (dot3(direction, normal) + 1.0f) * 0.5f;
     }
     u = coordinates[0];
@@ -466,10 +548,7 @@ void vitamips_ge_light_vertex_color(const VitaMipsGeState *state,
   uint32_t shift;
   transform_affine(state->model_matrix, position, 1.0f, world);
   transform_affine(state->model_matrix, model_normal, 0.0f, normal);
-  if (normalize3(normal) <= 0.0f) {
-    normal[0] = normal[1] = 0.0f;
-    normal[2] = 1.0f;
-  }
+  normalize3(normal);
   light_vertex(state, world, normal, vertex);
   /* A texture modulates the colour only; the textured shaders add this after. */
   if (state->raster.texture_enabled)
@@ -494,10 +573,7 @@ void vitamips_ge_shade_screen_vertex(const VitaMipsGeState *state,
   float eye[3];
   transform_affine(state->model_matrix, position, 1.0f, world);
   transform_affine(state->model_matrix, model_normal, 0.0f, normal);
-  if (normalize3(normal) <= 0.0f) {
-    normal[0] = normal[1] = 0.0f;
-    normal[2] = 1.0f;
-  }
+  normalize3(normal);
   transform_affine(state->view_matrix, world, 1.0f, eye);
   if (state->raster.texture_enabled)
     texture_coordinates(state, world, normal, position, model_normal, vertex);

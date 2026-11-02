@@ -533,7 +533,8 @@ void ge_tfx_coefficients(const VitaMipsGeState *state, float a[4], float b[4],
   uint32_t color = state->raster.texture_env;
   memset(a, 0, 4u * sizeof(*a));
   b[0] = 0.0f;
-  b[1] = 1.0f;
+  /* Every function doubles, and the secondary colour with it. */
+  b[1] = state->texture.color_doubling ? 2.0f : 1.0f;
   b[2] = b[3] = 0.0f;
   memset(c, 0, 3u * sizeof(*c));
   env[0] = (float)(color & 0xffu) / 255.0f;
@@ -564,9 +565,8 @@ void ge_tfx_coefficients(const VitaMipsGeState *state, float a[4], float b[4],
     a[0] = 1.0f;
     a[1] = 1.0f;
     break;
-  default: /* MODULATE, and the only function colour doubling affects. */
+  default: /* MODULATE */
     a[2] = 1.0f;
-    b[1] = state->texture.color_doubling ? 2.0f : 1.0f;
     break;
   }
   if (rgba) {

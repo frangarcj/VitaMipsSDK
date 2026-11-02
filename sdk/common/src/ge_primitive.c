@@ -90,6 +90,7 @@ static void emit_flat(const VitaMipsGeVertex *input, uint32_t first,
   for (index = 0u; index < count; index++) {
     output[index] = input[order[index + 3u - count]];
     output[index].color = input[last].color;
+    output[index].specular = input[last].specular;
     output[index].nx = input[last].nx;
     output[index].ny = input[last].ny;
     output[index].nz = input[last].nz;
@@ -377,6 +378,16 @@ int vitamips_ge_primitive_lower(
       top_right.v = top_left->v;
       bottom_left.x = top_left->x;
       bottom_left.u = top_left->u;
+      /* Drawn bottom left to top right, or the reverse, the texture turns with it. */
+      if ((bottom_right.x < top_left->x && bottom_right.y > top_left->y) ||
+          (bottom_right.x > top_left->x && bottom_right.y < top_left->y)) {
+        float u = top_right.u;
+        float v = top_right.v;
+        top_right.u = bottom_left.u;
+        top_right.v = bottom_left.v;
+        bottom_left.u = u;
+        bottom_left.v = v;
+      }
       output[destination] = bottom_right;
       output[destination + 1u] = top_right;
       output[destination + 2u] = *top_left;

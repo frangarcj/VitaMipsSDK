@@ -32,9 +32,10 @@ expect_pixel()
 
 expect_pixel background 40 40 081018
 expect_pixel exponent-zero-full 140 272 d61010
-expect_pixel exponent-two-left 460 272 841010
-expect_pixel exponent-two-center 480 272 7b1010
-expect_pixel exponent-two-right 500 272 731010
+# The GE's piecewise pow, interpolated between the panel's vertices.
+expect_pixel exponent-two-left 460 272 7b1010
+expect_pixel exponent-two-center 480 272 731010
+expect_pixel exponent-two-right 500 272 6b1010
 expect_pixel cutoff-rejected 718 272 101010
 expect_pixel first-gap 300 272 081018
 expect_pixel second-gap 600 272 081018

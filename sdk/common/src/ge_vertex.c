@@ -248,6 +248,9 @@ static int decode_morph(const VitaMipsGeVertexLayout *layout,
   float color[4] = {0.0f};
   uint32_t frame;
   uint32_t index;
+  vertex->fog = 1.0f;
+  vertex->w = 1.0f;
+  vertex->specular = 0u;
   for (frame = 0u; frame < layout->morph_count; frame++) {
     VitaMipsGeVertex one;
     float weight = state->morph_weight[frame];
@@ -261,7 +264,7 @@ static int decode_morph(const VitaMipsGeVertexLayout *layout,
   }
   vertex->color = 0u;
   for (index = 0u; index < 4u; index++) {
-    float value = color[index] + 0.5f;
+    float value = color[index];
     uint32_t channel = value <= 0.0f ? 0u : value >= 255.0f ? 255u :
                                                               (uint32_t)value;
     vertex->color |= channel << (index * 8u);

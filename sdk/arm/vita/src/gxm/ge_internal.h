@@ -43,7 +43,7 @@
 #define GE_TFX_COMBINE \
     "float3 p = vColor.rgb; " \
     "float3 rgb = saturate((uTfxA.x*p + uTfxA.y*t.rgb + uTfxA.z*p*t.rgb + " \
-    "uTfxA.w*(uTexEnv-p)*t.rgb + uTfxB.x*t.a*(t.rgb-p))*uTfxB.y + vSpecular); " \
+    "uTfxA.w*(uTexEnv-p)*t.rgb + uTfxB.x*t.a*(t.rgb-p) + vSpecular)*uTfxB.y); " \
     "float alpha = uTfxC.x*vColor.a + uTfxC.y*t.a + uTfxC.z*vColor.a*t.a; "
 
 /* ge_special.c */

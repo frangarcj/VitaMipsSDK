@@ -35,7 +35,8 @@ expect_pixel visible-point 120 462 ffffff
 expect_pixel clipped-point 192 462 081018
 expect_pixel near-clipped-line 300 326 ffff00
 expect_pixel line-before-near 200 326 081018
-expect_pixel near-clipped-sprite 780 300 ff00ff
+# The GE does not clip rectangles: one with a vertex at w = 0 is dropped whole.
+expect_pixel near-dropped-sprite 780 300 081018
 expect_pixel mixed-w-valid-sprite 480 272 00ff00
 expect_pixel mixed-w-behind-sprite 260 180 081018
 echo "GUM near/far/positive-W homogeneous clipping framebuffer PASS"
