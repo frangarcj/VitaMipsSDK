@@ -1,7 +1,7 @@
 # GE on Adrenaline: design
 
-Status: proposal, 2026-11-02. Milestone 0 has partly run (see "Milestone 0 results"); the rest
-is based on reading source and binaries, so every claim is marked:
+Status: proposal, 2026-11-03. Milestone 0 is done (see "Milestone 0 results"); the rest is based on
+reading source and binaries, so every claim is marked:
 
 - **Read**: seen in source or in a binary's import table.
 - **Reported**: another project states it, and we have not reproduced it.
@@ -266,7 +266,7 @@ Each one tests the riskiest thing left, and stops the project cheaply if the ans
 
 | # | Milestone | Answers | Stop if |
 |---|---|---|---|
-| 0 | Samples 64-68 as EBOOTs under stock Adrenaline, reading pixels back, plus the 4 MiB eDRAM probe | Who renders; our semantics against Sony's path; `PCE`; depth layout; whether 4 MiB exists | Nothing stops here; it improves everything after it |
+| 0 (done) | Samples 64-68 as EBOOTs under stock Adrenaline, reading pixels back, plus the 4 MiB eDRAM probe | Who renders; our semantics against Sony's path; `PCE`; depth layout; whether 4 MiB exists | Nothing stops here; it improves everything after it |
 | 1 | ARM module in ScePspemu: own GXM context, draw a fixed list from PSP RAM into PSP RAM and VRAM, beside vita2d | Can GXM map PSP memory READ\|WRITE; VRAM visibility; baked shaders; context coexistence | No write mapping and no copy path at usable cost |
 | 2 | Tap: plugin copies game lists to ARM, Sony's path still draws, ARM decodes and renders off-screen, compare frames | Decode cost on ARM, channel latency, real list content, reject rate. No risk to the game | ARM cannot keep up at 1X |
 | 3 | Replacement `ge.prx`, 1X, one 2D game then one simple 3D game | Callbacks and sync with real games; frame time | Timing cannot be matched |
@@ -329,6 +329,12 @@ none of them the kernel library's, so kernel code must look GE functions up by t
 
 16 functions are kernel-only (`sceGeEdramSetSize`, `sceGeGetReg`, `sceGeSetCmd`, breakpoints and
 others), and a replacement `ge.prx` has to provide them too.
+
+**Next, before milestone 1.** Run the suite on this backend, for an objective list of its gaps. The tests
+build from source against the runner (`ge-prx/m0/backend`, with two small SDK functions kept in
+`sdk-functions.patch` until they have run). The first run stopped: `signals/pause`, on a stalled list, called its
+handler 34,785 times until `printf` crashed, and that crash left the console unable to start apps until a reboot.
+The cause is not known. Sample 65 runs the same PAUSE on an unstalled list without trouble.
 
 **Corrections to the design above:**
 
