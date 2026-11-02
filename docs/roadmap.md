@@ -1319,13 +1319,12 @@ redefinen como etapas del port:
         bajaron de 16,2 a 5,6 ms por frame; y los ids de lista reutilizados hacían que
         esperar a la lista anterior esperase a la actual, 7 ms por frame sin hacer nada.
   - [ ] Audio: se oía regular con la emulación por debajo del 100 %; volver a oírlo ahora.
-  - [ ] Crash Bandicoot arranca desde `.cue` (2026-11-02). Se colgaba a los 14 s con la pantalla en
-        negro: `vpool_buf[1]` de SuperPSX caía sobre el estado de display en `0x08101000`, dentro de
-        la sección GE-visible, y dejaba `vblank_sequence` impar para siempre. El estado está ahora en
-        `0xA803F000`. Se ve el logo de Universal (2026-11-02). En la fase más pesada, de 74 % a 83 %
-        de velocidad; la GPU solo gasta unos 6 ms del frame, así que lo que queda es trabajo ARM en
-        la decodificación de listas. Falta llegar a jugar: en 2 minutos sin tocar los mandos no pasa
-        de la intro, y queda en negro a un 62 % de velocidad sin dibujar; la causa está sin mirar.
+  - [ ] Crash Bandicoot se juega hasta N. Sanity Beach (2026-11-02), desde `.cue` y con botones sintéticos,
+        y la imagen se ve bien. Se colgaba a los 14 s: `vpool_buf[1]` de SuperPSX caía sobre el estado de
+        display en `0x08101000`, dentro de la sección GE-visible, y dejaba `vblank_sequence` impar para
+        siempre; el estado está ahora en `0xA803F000`. El negro tras la intro era el juego esperando un botón.
+        Velocidad: logos e intro 83-98 %, carga 35 %, **nivel 22 %**. Falta medir el nivel: `Scheduler` 45 %,
+        33 ms de worker por lista, scanout a 40 fps; no se sabe aún si limita la GPU o el worker.
   - [x] Pruebas desatendidas: `VITAMIPS_RUN_SECONDS` mantiene la consola
         despierta con PowerLock y `sceKernelPowerTick`, y sale limpia al acabar.
 - [ ] Etapa 3: SPU por el servicio de audio (bloques 512, pacing upstream
