@@ -1208,34 +1208,35 @@ PSPSDK GU/GUM (MIPS) -> sceGe + scheduler MIPS -> lista en CDRAM
 - [ ] Sustituir el crecimiento monotónico de la caché/arena de texturas por
       almacenamiento reclamable protegido por fences, con fallback explícito
       en vez de degradarse definitivamente al agotarse.
-- [ ] Inventario GE (2026-11-01, cruzado con uofw: 179/233 comandos
-      decodificados; lista viva con `ge_audit.py` de la skill `vitamips-ge`).
-      Orden de ataque:
+- [x] Inventario GE (cruzado con uofw): los 233 comandos decodificados
+      (`ge_audit.py`). Validado en Vita 2026-11-02 con `64-gu-fragment-ops`,
+      `65-ge-flow-transfer`, `66-gu-texture-modes` y `67-ge-stencil-alpha`, los 31
+      verificadores de frame y los samples 57-63. gpSP se mantiene en 57-60/60 y
+      SuperMips en ~60 fps. Límites conocidos en `docs/ge.md`.
   - [x] Memoria: 48 MiB visibles, listas en RAM de usuario y heap fuera del hueco.
-  - [x] `SHADE`: `GU_FLAT` colorea cada primitiva con su último vértice.
-        `62-gu-flat-shade` pasa de `passed=0` a 7/7 en Vita 2026-11-01. `sceGuInit`
-        deja el modo en flat, así que los samples con degradados piden
-        `GU_SMOOTH` y conservan sus capturas. Límite: con luces que dependen de la
-        posición, la iluminación sigue variando dentro del triángulo.
-  - [ ] Dibuja mal sin error: `DTE`/`DITH1-4`, `CLE`, `MIN/MAX_DEPTH` (se guardan y
-        no se aplican), CLUT leída al dibujar y no en `CLOAD`, texturas copiadas
-        leídas al decodificar.
-  - [ ] Rechazos comunes: `min_filter` con mipmap en textura de un nivel,
-        points/lines/sprites 3D texturizados, iluminación fuera de 5650 y de
-        triángulos, clear con otro `vtype` o primitiva; confirmar contra PPSSPP
-        la iluminación en through-mode.
-  - [ ] `sceGuCopyImage` (`XSTART`, `XBP/XBW`, `XPOS`, `XSIZE`), funciones de
-        textura `DECAL`/`BLEND`+`TEC`/`ADD` y doblado de color, blend `GU_FIX`
-        arbitrario, factores 2x y `GU_ABS`.
-  - [ ] Taints: color test, logic op, `PMSK1/2`, `NREV` y `ORIGIN`, que bloquea
-        todos los draws siguientes para siempre.
-  - [ ] Flujo y API: `BBOX`/`BJUMP`; `SIGNAL` `PAUSE`/`SYNC`/`JUMP`/`CALL`/`RET`
-        (incluye `sceGuCallList` modo 1); `sceGeSaveContext`, `RestoreContext`,
-        `GetCmd`, `GetMtx`, `GetStack`; `PspGeListArgs`; traducción de eDRAM.
-  - [ ] Pesos, morph, `BONEN/BONED`, `WEIGHT0-7`, `BEZIER`/`SPLINE`, vértices
-        inmediatos 0xF0-0xF9.
-  - [ ] Límites: arena de texturas de 2 MiB, 8 colas, 16 señales por tramo,
-        targets sólo de 480, 960 y 1024 de ancho.
+  - [x] `SHADE`: `GU_FLAT` colorea cada primitiva con su último vértice, también con
+        luces posicionales (se ilumina en la CPU). `sceGuInit` deja el modo en flat,
+        así que los samples con degradados piden `GU_SMOOTH`.
+  - [x] Fragmentos: color test, logic op, `PMSK1/2`, cualquier blend, `DTE`/`DITH1-4`
+        y `MIN/MAX_DEPTH`, con programas native-colour generados por estado.
+  - [x] Texturas: `DECAL`/`BLEND`+`TEC`/`ADD`, doblado de color, env map, UV por
+        normal, CLUT leída en `CLOAD`, DXT, cadenas de mips, LOD `CONST`/`SLOPE` con
+        `tex2Dlod`, muestreo strided en sitio y lectura en orden de la lista.
+  - [x] Stencil como alpha del framebuffer, por dibujo en los dos sentidos.
+  - [x] `sceGuCopyImage` en orden de lista, por GPU salvo solape real de rectángulos.
+  - [x] Flujo y API: `BBOX`/`BJUMP`; `SIGNAL` `PAUSE`/`SYNC`/`JUMP`/`CALL`/`RET`;
+        `sceGeSaveContext`, `RestoreContext`, `GetCmd`, `GetMtx`, `GetStack`.
+  - [x] Pesos, morph, `BEZIER`/`SPLINE`, vértices inmediatos, líneas antialias, sprites
+        3D iluminados, con textura y niebla, y clears con cualquier primitiva.
+  - [x] Targets de cualquier tamaño, 64 colas y señales sin límite por tramo.
+- [ ] Coste del stencil sin clear previo: cargar el plano desde alpha son ~21 ms por
+      lista a 480x272 (9 pasadas). Con clear previo son ~3 ms. Medir con un juego real
+      antes de optimizarlo.
+- [ ] Un runner se colgó dos veces al salir, tras `Kermit trace` y antes de las líneas
+      de `transport route`. Sin causa conocida. `quit VITAMIPS0` (VitaCompanion 1.08)
+      libera `eboot.bin`, también tras un crash.
+- [ ] `~/Fun/flycast-vita-sync-lab/scripts/vita_remote.py` sigue enviando `destroy`,
+      que VitaCompanion 1.08 ya no tiene.
 - [x] SuperMips a 960x544: la corrupción no venía de `ext_target` ni de las
       escenas por frame (`scenesPerFrame=8` la deja igual). El ZBP por defecto de
       `libpspgu` asume altura PSP y cae dentro del framebuffer, y el backend

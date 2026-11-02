@@ -162,7 +162,7 @@ the private S8D24 surface, and a clear requesting both depth and stencil is
 split into a color+depth D16 draw and a depth+stencil private mirror draw.
 Sample 34 retains SHA-256
 `f1ef1ca6d3c05a51bb3efa31f87f87715ce5e35bf76e5754f70cde258eed32c5`.
-Framebuffer-alpha/stencil aliasing remains the separate gap documented below.
+Framebuffer alpha and stencil are kept in step by draws; see "Stencil as framebuffer alpha".
 Blocking `sceGeDrawSync(0)`/`sceGeListSync(qid, 0)` (and so `sceGuSync`)
 return only after GPU retirement, not after decoding: the MIPS sends a
 body-less SUBMIT flagged `VITAMIPS_GE_SUBMIT_GPU_WAIT` and ARM waits on the
@@ -1034,3 +1034,45 @@ forced refreshes, depth overflow/underflow, malformed and stalled signal
 pairs, and the service-level event block. The hardware run passes and
 presents correctly; archiving its exact frame capture
 (`verify-call-list-frame.sh`) remains pending.
+
+## Stencil as framebuffer alpha
+
+On a PSP, framebuffer alpha is the stencil. GXM keeps a separate plane, so the
+backend moves values between them with draws:
+
+- Stencil to alpha is one pass sampling the plane and writing only alpha. It runs
+  at the end of a list and before anything reads that alpha: a blend using
+  destination alpha, the framebuffer sampled as a texture, or a transfer.
+- Alpha to stencil runs when a stencil scene starts on a plane that does not hold
+  this framebuffer. A shader cannot write stencil, but it can choose which pixels
+  a stencil write reaches: one pass clears the plane, then one pass per bit keeps
+  the pixels whose alpha has that bit set. A full stencil clear skips the load.
+- 5551 keeps the top bit and reads back as 0 or 255. 4444 keeps the top nibble and
+  reads back doubled, so stencil draws in those formats reload before comparing.
+- 5650 has no alpha: the test still runs against zero and writes are dropped.
+
+Measured on a Vita at 480x272 in 8888 with sample 67: a plain list takes 2.7 ms, a
+list that clears stencil first 6 ms, and one that has to load it about 24 ms. The
+CPU copies this replaced took 20 to 24 ms in each direction.
+
+## Known limits of the GE backend
+
+Every GE command is decoded. These still differ from a PSP:
+
+- `PCE` is stored and has no effect. PPSSPP stores it too, and nothing known reads it.
+- `sceGeEdramSetAddrTranslation` only stores its value, as PPSSPP does.
+- LOD `SLOPE` on 3D sprites and lines uses w 1: they reach the shader in screen space.
+- Antialiased textured lines use their normal UVs. PPSSPP's model for them is
+  marked as a guess, so it was not copied.
+- Flat triangles with a positional light, specular and a texture fold specular into
+  the colour before the texture modulates it.
+- GXM samples strided textures with clamp and a single filter only. Repeat or
+  different min and mag filters are staged as a copy, logged as
+  `GE strided texture copied`.
+- A block transfer whose rectangles truly overlap is a CPU copy, walking rows from
+  the top as PPSSPP does. The other transfers use the GPU.
+- `sceGuTexImage` cannot express 1024: its mask turns it into a bad size. Sample a
+  512 window of a wider surface instead.
+
+Probes: `64-gu-fragment-ops`, `65-ge-flow-transfer`, `66-gu-texture-modes` and
+`67-ge-stencil-alpha`.
