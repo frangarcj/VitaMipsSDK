@@ -838,6 +838,33 @@ int main(void)
     CHECK(state.saw_finish && state.finish_id == 0x88u && state.saw_end);
   }
 
+  /* A PAUSE stops at the next FINISH, and resuming carries on to the one after. */
+  {
+    static const uint32_t pause_list[] = {
+      0x0e030042u, 0x0c000000u, /* SIGNAL PAUSE, END */
+      0x0f000011u, 0x0c000000u, /* FINISH, END: the handler runs and the list waits here */
+      0x0f000022u, 0x0c000000u  /* FINISH, END: the list is done */
+    };
+    VitaMipsGeExec exec;
+    memset(&exec, 0, sizeof(exec));
+    exec.break_on_suspend = 1u;
+    memset(&capture, 0, sizeof(capture));
+    vitamips_ge_state_init(&state);
+    vitamips_ge_state_begin_list(&state);
+    state.list_address = 0x08040000u;
+    CHECK(vitamips_ge_decode_exec(&state, pause_list, 6u, capture_draw, &capture, &exec) ==
+          VITAMIPS_GE_DECODE_SUSPENDED);
+    CHECK(state.signal_count == 1u && state.signal_events[0] == 0x030042u);
+    CHECK(state.stall_pc == 0x08040000u + 4u * 4u);
+    CHECK(!state.saw_finish && !state.saw_end);
+    vitamips_ge_state_begin_segment(&state);
+    exec.resume_pc = state.stall_pc;
+    CHECK(vitamips_ge_decode_exec(&state, pause_list, 6u, capture_draw, &capture, &exec) ==
+          VITAMIPS_GE_DECODE_OK);
+    CHECK(state.signal_count == 0u && state.saw_finish && state.saw_end);
+    CHECK(state.finish_id == 0x22u);
+  }
+
   /* break_on_suspend stops the segment right after a SUSPEND pair even
      though more words were granted; resuming at the exact stall boundary
      reports the stall instead of resolving one-past-the-end memory. */

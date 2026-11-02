@@ -302,8 +302,12 @@ exceptions, with where the pixels really went:
 |---|---|---|
 | 68 `no-clip-past-plane` | Clipping off, a triangle with a vertex past z +-1 in clip space is dropped whole: -1.0 draws, -1.01 doesn't, +1.5 doesn't. Clipping on: clipped at -1, not clipped at +1.5 | The backend drew it: fixed, on the CPU, only for draws with the flag off |
 | 65 `mirror-transfer` | A transfer through `0x04200000` or `0x04600000` lands reordered, all 256 words exactly at PPSSPP's depth layout offsets for the 16-bit and 32-bit layouts | Not a bug: the mirrors expose the depth layout, and the backend keeps depth linear. Known limit |
-| 65 `immediate-sprite` | Nothing is drawn: only prim 7 continues a primitive, and the sample sent 6 twice. With 7 the sprite draws (`primitives/immediate` matches too) | Sample and decoder were wrong: the decoder continued on a repeated type |
-| 65 PAUSE | `sceGeContinue` returns 0 but the list stays at state 2 for at least 2 s, so a blocking sync never returns. With `END`'s low byte 2 it completes at once. `signals/pause`: with low byte 0 the list reaches FINISH without Continue | Our backend holds such a list until Continue, so it probably differs: `signals/pause.expected` is the specification |
+| 65 `immediate-sprite` | Only prim 7 continues a primitive, and the sample sent 6 twice, so nothing was drawn. With 7 the sprite draws, and `primitives/immediate` matches too | Sample and decoder were wrong, because the decoder continued on a repeated type: fixed |
+| 65 PAUSE | The list stops at the next FINISH, where the handler runs, and stays paused (state 4) for as long as measured, 500 ms, until `sceGeContinue`. It then runs to the FINISH after. `END`'s low byte, a stall and a finish callback change nothing | The sample's list had one FINISH, so Continue ran it off the end. Our backend paused at the signal itself: fixed, and it reports 4 |
+| 65 `sceGeGetMtx` | Returns the 24-bit registers, a float without its low byte (`ge/get`) | The backend returned floats: fixed |
+| 65 `sceGeEdramSetSize` from user mode | `0x8002013A`, since the function is kernel-only | Check removed from the sample |
+
+Reading the `signals/pause` expected output is misleading: `checkpoint("Continue: %08x", sceGeContinue())` makes the call before printing, so `ge_finish` appears above the line for the Continue that caused it.
 
 **Questions the backend had left open:**
 

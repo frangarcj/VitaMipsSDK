@@ -13,6 +13,9 @@
 
 #define VITAMIPS_GE_MAX_QUEUES 64
 #define VITAMIPS_GE_MAX_CALLBACKS 8
+/* What sceGeListSync reports for a paused list. pspge.h names this value CANCEL_DONE, which is
+   what a queue's state means by it, so a paused queue keeps QUEUED and its paused flag. */
+#define VITAMIPS_GE_LIST_PAUSED 4
 /* Numerically SCE_ERROR_INVALID_MODE, which Sony's sceGeBreak returns. */
 #define VITAMIPS_GE_ERROR_ARGUMENT      ((int)0x80000107u)
 #define VITAMIPS_GE_ERROR_SIZE          ((int)0x80000104u)
@@ -370,6 +373,7 @@ static int span_drain(void)
   uint32_t suspend_guard;
   int transport;
   int result;
+  int pausing;
 
   if (!g_async.active) {
     retire_lists(0);
@@ -406,6 +410,16 @@ static int span_drain(void)
     }
     g_span_count++;
     result = (int32_t)g_async_response;
+    /* A PAUSE's handler sees its list as paused. */
+    pausing = result == VITAMIPS_GE_DECODE_SUSPENDED && events &&
+        events->signal_count != 0u &&
+        vitamips_ge_signal_behavior(
+            events->signals[events->signal_count - 1u]) ==
+            VITAMIPS_GE_SIGNAL_PAUSE;
+    if (pausing) {
+      queue->paused = 1;
+      queue->state = PSP_GE_LIST_QUEUED;
+    }
     /* Each span executes exactly once, so its signals are delivered right
        away. */
     if (events)
@@ -413,14 +427,9 @@ static int span_drain(void)
     if (result != VITAMIPS_GE_DECODE_SUSPENDED)
       break;
     /* PAUSE waits for sceGeContinue, which resumes where the decoder stopped. */
-    if (events && events->signal_count != 0u &&
-        vitamips_ge_signal_behavior(
-            events->signals[events->signal_count - 1u]) ==
-            VITAMIPS_GE_SIGNAL_PAUSE) {
-      queue->paused = 1;
+    if (pausing) {
       queue->started = 1;
       queue->sent_words = 0u;
-      queue->state = PSP_GE_LIST_QUEUED;
       return 0;
     }
     /* The SUSPEND handler ran; resume the same grant synchronously. Every
@@ -451,12 +460,22 @@ static uint32_t unstalled_list_words(const uint32_t *scan, uint32_t list_address
 {
   uint32_t base = 0u;
   uint32_t pc = 0u;
+  int pause_pending = 0;
   while (pc < limit) {
     uint32_t word = scan[pc];
     uint32_t command = word >> 24;
-    if (command == VITAMIPS_GE_CMD_END)
+    if (command == VITAMIPS_GE_CMD_END) {
+      /* A PAUSE stops at the next FINISH, and sceGeContinue carries on past it. */
+      if (pause_pending && pc > 0u && scan[pc - 1u] >> 24 == VITAMIPS_GE_CMD_FINISH) {
+        pause_pending = 0;
+        pc++;
+        continue;
+      }
       return pc + 1u;
+    }
     if (command == VITAMIPS_GE_CMD_SIGNAL) {
+      if (vitamips_ge_signal_behavior(word & 0x00ffffffu) == VITAMIPS_GE_SIGNAL_PAUSE)
+        pause_pending = 1;
       pc += 2u;
       continue;
     }
@@ -832,7 +851,7 @@ int sceGeListSync(int qid, int sync_type)
     return VITAMIPS_GE_ERROR_ARGUMENT;
   if (sync_type == 1) {
     span_drain();
-    return queue->state;
+    return queue->paused ? VITAMIPS_GE_LIST_PAUSED : queue->state;
   }
   /* A submitted list has its fence already, and the span in flight belongs to a
      later one: nothing here needs to wait for ARM to finish decoding that. */
@@ -1008,6 +1027,7 @@ int sceGeGetMtx(int type, void *matrix)
 {
   uint32_t scratch[16] __attribute__((aligned(64)));
   uint32_t count = type == 10 ? 16u : 12u;
+  uint32_t index;
   int result;
   if (type < 0 || type > 11 || !matrix)
     return VITAMIPS_GE_ERROR_ARGUMENT;
@@ -1015,7 +1035,9 @@ int sceGeGetMtx(int type, void *matrix)
                     0);
   if (result < 0)
     return result;
-  memcpy(matrix, scratch, count * sizeof(*scratch));
+  /* The GE's own registers: 24 bits, a float without its low byte (gpu/ge/get). */
+  for (index = 0u; index < count; index++)
+    ((uint32_t *)matrix)[index] = scratch[index] >> 8;
   return 0;
 }
 

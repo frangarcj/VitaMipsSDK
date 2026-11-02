@@ -123,7 +123,7 @@ int main(void)
                  edram);
 
   /* Immediate vertices: through mode, 0x8000 origin, 1/16 pixel units. Two sprite
-     corners, drawn when the primitive changes at the end of the list. */
+     corners, the second continuing the primitive with prim 7. */
   sceGuSendCommandi(0x12, 0x00800000);
   sceGuSendCommandi(0xf0, 0x8000 + 130 * 16);
   sceGuSendCommandi(0xf1, 0x8000 + 10 * 16);
@@ -132,7 +132,7 @@ int main(void)
   sceGuSendCommandi(0xf7, (6 << 8) | 0xff);
   sceGuSendCommandi(0xf0, 0x8000 + 146 * 16);
   sceGuSendCommandi(0xf1, 0x8000 + 26 * 16);
-  sceGuSendCommandi(0xf7, (6 << 8) | 0xff);
+  sceGuSendCommandi(0xf7, (7 << 8) | 0xff);
 
   /* A flat Bezier patch with 4x4 tessellation, spanning clip x -0.5..-0.2. */
   {
@@ -325,33 +325,30 @@ int main(void)
     int first = sceGeEdramSetAddrTranslation(0x200);
     int second = sceGeEdramSetAddrTranslation(0x400);
     int invalid = sceGeEdramSetAddrTranslation(0x300);
-    int size = sceGeEdramSetSize(1);
-    if (first != 0x400 || second != 0x200 || invalid != (int)0x800001feu ||
-        size != (int)0x80000104u)
+    if (first != 0x400 || second != 0x200 || invalid != (int)0x800001feu)
       failed++;
-    printf("flow edram translation=%x,%x invalid=%x size=%x\n", first, second,
-           (unsigned)invalid, (unsigned)size);
+    printf("flow edram translation=%x,%x invalid=%x\n", first, second, (unsigned)invalid);
   }
 
   /* State queries against what the list just set. */
   {
-    float matrix[16];
+    uint32_t matrix[16];
     int cull = (int)(sceGeGetCmd(0x12) >> 24);
     int stack = sceGeGetStack(-1, 0);
     if (cull != 0x12)
       failed++;
-    if (sceGeGetMtx(PSP_GE_MATRIX_VIEW, matrix) != 0 || matrix[0] != 1.0f ||
-        matrix[1] != 0.0f)
+    /* The GE's 24-bit registers, as gpu/ge/get shows: 1.0f without its low byte. */
+    if (sceGeGetMtx(PSP_GE_MATRIX_VIEW, (float *)matrix) != 0 || matrix[0] != 0x3f8000u ||
+        matrix[1] != 0u)
       failed++;
     if (stack != 0)
       failed++;
-    printf("flow queries cmd=%02x view0=%d stack=%d\n", cull, (int)matrix[0],
-           stack);
+    printf("flow queries cmd=%02x view0=%x stack=%d\n", cull, (unsigned)matrix[0], stack);
   }
 
   /* A context brings back registers and matrices after the state changes. */
   {
-    float matrix[16];
+    uint32_t matrix[16];
     ScePspFMatrix4 moved;
     memcpy(&moved, identity, sizeof(moved));
     moved.x.x = 2.0f;
@@ -361,18 +358,19 @@ int main(void)
     sceGuSetMatrix(GU_VIEW, &moved);
     sceGuFinish();
     sync |= sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
-    sceGeGetMtx(PSP_GE_MATRIX_VIEW, matrix);
-    if (matrix[0] != 2.0f)
+    sceGeGetMtx(PSP_GE_MATRIX_VIEW, (float *)matrix);
+    if (matrix[0] != 0x400000u)
       failed++;
     if (sceGeRestoreContext(&context) != 0)
       failed++;
-    sceGeGetMtx(PSP_GE_MATRIX_VIEW, matrix);
-    if (matrix[0] != 1.0f)
+    sceGeGetMtx(PSP_GE_MATRIX_VIEW, (float *)matrix);
+    if (matrix[0] != 0x3f8000u)
       failed++;
-    printf("flow context restored view0=%d\n", (int)matrix[0]);
+    printf("flow context restored view0=%x\n", (unsigned)matrix[0]);
   }
 
-  /* PAUSE stops the list until sceGeContinue, with the handler already run. */
+  /* A PAUSE takes effect at the next FINISH: its handler runs there and the list waits for
+     sceGeContinue, then runs to the FINISH after. Measured on Sony's path, in ge-prx. */
   {
     volatile uint32_t *raw = (volatile uint32_t *)
         ((uint32_t)(VITAMIPS_GE_LIST_ARENA_ADDR + 0x1000u) | 0x40000000u);
@@ -385,18 +383,25 @@ int main(void)
     callback_id = sceGeSetCallback(&callback);
     raw[0] = (0x0eu << 24) | (VITAMIPS_GE_SIGNAL_PAUSE << 16) | 0x42u;
     raw[1] = 0x0cu << 24;
-    raw[2] = (0x0fu << 24);
+    raw[2] = 0x0fu << 24;
     raw[3] = 0x0cu << 24;
+    raw[4] = 0x0fu << 24;
+    raw[5] = 0x0cu << 24;
     signals = 0;
     queue = sceGeListEnQueue((const void *)raw, 0, callback_id, 0);
+    sceKernelDelayThread(50000);
     before = sceGeListSync(queue, 1);
     printf("flow pause queue=%d state=%d signals=%d\n", queue, before, signals);
-    if (signals != 1 || before == PSP_GE_LIST_DONE)
+    if (signals != 1 || before != 4)
       failed++;
-    if (sceGeContinue() != 0)
+    before = sceGeContinue();
+    if (before != 0)
       failed++;
-    if (sceGeListSync(queue, 0) != PSP_GE_LIST_DONE)
+    printf("flow pause continue=%d\n", before);
+    before = sceGeListSync(queue, 0);
+    if (before != PSP_GE_LIST_DONE)
       failed++;
+    printf("flow pause done=%d\n", before);
     sceGeUnsetCallback(callback_id);
   }
   (void)words;

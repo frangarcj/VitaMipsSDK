@@ -150,9 +150,16 @@ static void init_special_primitive(VitaMipsGeState *state, uint32_t type,
 static void flush_immediate(VitaMipsGeState *state, VitaMipsGeDrawCallback draw,
                             void *draw_context)
 {
+  /* Vertices one primitive of each type needs: POINTS to SPRITES. */
+  static const uint8_t needed[7] = {1u, 2u, 2u, 3u, 3u, 3u, 2u};
   VitaMipsGePrimitive primitive;
   if (state->immediate.count == 0u)
     return;
+  /* A primitive never completed draws nothing, as on Sony's path. */
+  if (state->immediate.count < needed[state->immediate.primitive]) {
+    state->immediate.count = 0u;
+    return;
+  }
   init_special_primitive(state, state->immediate.primitive,
                          state->immediate.count, &primitive);
   primitive.vertex_type = VITAMIPS_GE_VTYPE_TRANSFORM_2D |
@@ -174,7 +181,8 @@ static void emit_immediate(VitaMipsGeState *state, uint32_t argument,
   uint32_t primitive = (argument >> 8) & 7u;
   int through = (state->vertex_type & VITAMIPS_GE_VTYPE_TRANSFORM_2D) != 0u;
   float q = decode_float24(imm->q);
-  if (primitive != 7u && primitive != imm->primitive) {
+  /* Only prim 7 continues a primitive: any other starts a new one, even of the same type. */
+  if (primitive != 7u) {
     flush_immediate(state, draw, draw_context);
     imm->primitive = primitive;
   }
@@ -257,6 +265,7 @@ void vitamips_ge_state_begin_list(VitaMipsGeState *state)
   state->finish_id = 0;
   state->saw_finish = 0;
   state->saw_end = 0;
+  state->pause_pending = 0;
   state->call_depth = 0;
   state->soft_depth = 0;
   state->signal_count = 0;
@@ -1224,6 +1233,20 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
       state->saw_finish = 1;
       break;
     case VITAMIPS_GE_CMD_END:
+      /* A PAUSE takes effect at the next FINISH: its handler runs there and the list waits
+         for sceGeContinue, then carries on to the FINISH after (measured on Sony's path). */
+      if (state->pause_pending && state->saw_finish) {
+        if (state->signal_count >= VITAMIPS_GE_MAX_SIGNALS) {
+          state->words_consumed--;
+          state->stall_pc = segment.address + pc * 4u;
+          return VITAMIPS_GE_DECODE_SUSPENDED;
+        }
+        state->pause_pending = 0;
+        state->saw_finish = 0;
+        state->signal_events[state->signal_count++] = state->pause_argument;
+        state->stall_pc = segment.address + (pc + 1u) * 4u;
+        return VITAMIPS_GE_DECODE_SUSPENDED;
+      }
       state->saw_end = 1;
       return VITAMIPS_GE_DECODE_OK;
     case VITAMIPS_GE_CMD_JUMP:
@@ -1380,6 +1403,12 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
             continue;
           }
         }
+        if (behavior == VITAMIPS_GE_SIGNAL_PAUSE && exec && exec->break_on_suspend) {
+          state->pause_pending = 1;
+          state->pause_argument = argument;
+          pc += 2u;
+          continue;
+        }
         if (state->signal_count >= VITAMIPS_GE_MAX_SIGNALS) {
           /* The report is full. Deliver it and come back to this same pair. */
           if (!exec || !exec->break_on_suspend)
@@ -1390,11 +1419,9 @@ int vitamips_ge_decode_exec(VitaMipsGeState *state, const uint32_t *words,
         }
         state->signal_events[state->signal_count++] = argument;
         pc += 2u;
-        /* Sony runs a SUSPEND handler before execution resumes, and PAUSE waits
-           for sceGeContinue, so a resumable caller stops right after the pair. */
-        if ((behavior == VITAMIPS_GE_SIGNAL_SUSPEND ||
-             behavior == VITAMIPS_GE_SIGNAL_PAUSE) && exec &&
-            exec->break_on_suspend) {
+        /* Sony runs a SUSPEND handler before execution resumes, so a resumable caller
+           stops right after the pair. */
+        if (behavior == VITAMIPS_GE_SIGNAL_SUSPEND && exec && exec->break_on_suspend) {
           state->stall_pc = segment.address + pc * 4u;
           return VITAMIPS_GE_DECODE_SUSPENDED;
         }

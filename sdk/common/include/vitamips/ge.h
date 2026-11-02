@@ -591,6 +591,9 @@ typedef struct VitaMipsGeState {
   uint8_t bbox_result;
   uint8_t saw_finish;
   uint8_t saw_end;
+  /* A PAUSE signal waiting for the next FINISH, and its argument. */
+  uint8_t pause_pending;
+  uint32_t pause_argument;
 } VitaMipsGeState;
 
 typedef struct VitaMipsGePrimitive {
