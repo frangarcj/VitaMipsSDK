@@ -1,6 +1,7 @@
 #include "gxm_internal.h"
 #include "shader_disk_cache.h"
 
+#include <arm_neon.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -349,9 +350,9 @@ static void ge_stencil_acquire(VitaMipsVitaGxm *gxm, uint8_t *plane,
   gxm->ge_stencil_format = frame_format;
   gxm->ge_stencil_width = width;
   gxm->ge_stencil_height = height;
-  /* A shader cannot write stencil, so this is a CPU copy. It reads through the
-     cached alias, about 6 ms at 480x272: uncached reads took 23 ms, and a GPU
-     route with one discard pass per bit about 18 ms. */
+  /* A shader cannot write stencil, so this is a CPU copy, through the cached alias
+     and NEON. At 480x272 uncached reads took 23 ms, and a GPU route with one discard
+     pass per bit about 18 ms. See docs/ge.md for what it costs now. */
   if (!overwrite) {
     static uint8_t row[1024];
     const uint8_t *frame = gxm->ge_stencil_frame;
@@ -363,10 +364,15 @@ static void ge_stencil_acquire(VitaMipsVitaGxm *gxm, uint8_t *plane,
     for (y = 0u; y < height; y++) {
       const uint8_t *in = frame + y * stride_bytes;
       uint32_t x;
-      if (frame_format == 3u)
-        for (x = 0u; x < width; x++)
+      if (frame_format == 3u) {
+        /* vld4 is made for pulling one channel out of packed pixels. */
+        for (x = 0u; x + 16u <= width; x += 16u) {
+          __builtin_prefetch(in + x * 4u + 256u);
+          vst1q_u8(row + x, vld4q_u8(in + x * 4u).val[3]);
+        }
+        for (; x < width; x++)
           row[x] = in[x * 4u + 3u];
-      else if (frame_format == 2u)
+      } else if (frame_format == 2u)
         for (x = 0u; x < width; x++) {
           uint8_t a = in[x * 2u + 1u];
           row[x] = (uint8_t)((a & 0xf0u) | (a >> 4));

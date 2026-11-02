@@ -1045,16 +1045,24 @@ backend moves values between them with draws:
   destination alpha, the framebuffer sampled as a texture, or a transfer.
 - Alpha to stencil runs when a stencil scene starts on a plane that does not hold
   this framebuffer, and a full stencil clear skips it. It is a CPU copy through the
-  cached alias of the framebuffer, because a shader cannot write stencil. One discard
-  pass per bit also works, but took about 18 ms against about 6 ms, and reading
-  through the uncached alias took 23 ms.
+  cached alias of the framebuffer with NEON, because a shader cannot write stencil.
+  One discard pass per bit also works, but cost more at 480x272: about 18 ms, against
+  23 ms for uncached reads and about 4 ms for this.
 - 5551 keeps the top bit and reads back as 0 or 255. 4444 keeps the top nibble and
   reads back doubled, so stencil draws in those formats reload before comparing.
 - 5650 has no alpha: the test still runs against zero and writes are dropped.
 
-Measured on a Vita at 480x272 in 8888 with sample 67: a plain list takes 1.7 ms, a
-list that clears stencil first 6 ms, and one that has to load it 12 ms. A CPU copy
-from stencil to alpha took 20 ms, and more than 86 ms in 5551 and 4444.
+Measured on a Vita in 8888 with sample 67, as time per list:
+
+| Surface | Plain list | Stencil after a clear | Stencil with a load |
+|---|---|---|---|
+| 480x272 | 1.2 ms | 5.5 ms | 9.6 ms |
+| 960x544 | 2.3 ms | 14 ms | 32 ms |
+
+A load at 960x544 does not fit a frame. It only happens without a stencil clear, and
+only on the extended surface, which PSP games do not use. `sceGuClear` stops at
+480x272, so that surface takes a clear sprite in the same 16-bit vertex format, or
+the load is not skipped.
 
 ## Known limits of the GE backend
 

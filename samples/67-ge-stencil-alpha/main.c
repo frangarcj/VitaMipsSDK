@@ -280,6 +280,45 @@ int main(void)
     printf("stencil list after a clear: %u us\n", (unsigned)(total / 8u));
   }
 
+  /* The same costs on the 960x544 extended surface. */
+  {
+    uint32_t mode;
+    for (mode = 0u; mode < 3u; mode++) {
+      uint32_t round;
+      uint32_t total = 0u;
+      for (round = 0u; round < 8u; round++) {
+        uint32_t start;
+        start = sceKernelGetSystemTimeLow();
+        sceGuStart(GU_DIRECT, list);
+        sceGuDrawBuffer(GU_PSM_8888, (void *)0, 960);
+        sceGuOffset(2048 - 480, 2048 - 272);
+        sceGuViewport(2048, 2048, 960, 544);
+        sceGuScissor(0, 0, 960, 544);
+        sceGuEnable(GU_SCISSOR_TEST);
+        sceGuDisable(GU_DEPTH_TEST);
+        /* sceGuClear stops at 480x272, so the whole surface takes a clear sprite. */
+        if (mode == 1u) {
+          VitaMipsGeVertexClear2D *v = sceGuGetMemory(2u * sizeof(*v));
+          v[0] = (VitaMipsGeVertexClear2D){0u, 0u, 0u, 0u, 0u};
+          v[1] = (VitaMipsGeVertexClear2D){0u, 960u, 544u, 0u, 0u};
+          sceGuSendCommandi(0xd3, 1 | (2 << 8));
+          sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_16BIT |
+                         GU_TRANSFORM_2D, 2, NULL, v);
+          sceGuSendCommandi(0xd3, 0);
+        }
+        if (mode == 2u)
+          sprite(10.0f, 10.0f, 0xff000000u);
+        else
+          write_stencil(10.0f, 10.0f, (int)round, 0xff000000u);
+        run(list, &sync);
+        total += sceKernelGetSystemTimeLow() - start;
+      }
+      printf("960x544 %s: %u us\n", mode == 0u ? "stencil list with load" :
+             mode == 1u ? "stencil list after a clear" : "plain list",
+             (unsigned)(total / 8u));
+    }
+  }
+
   printf("stencil-alpha failed=%u sync=%d %s\n", (unsigned)failed, sync,
          failed == 0u && sync == PSP_GE_LIST_DONE ? "PASS" : "FAIL");
   for (;;)
