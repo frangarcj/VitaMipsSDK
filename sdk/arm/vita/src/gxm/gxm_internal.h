@@ -43,6 +43,12 @@
 #define VITAMIPS_GXM_TOTAL_LEGACY_VERTICES \
   (3u + VITAMIPS_GXM_MAX_VERTICES)
 
+#ifdef VITAMIPS_RAZOR
+void vitamips_razor_init(void);
+void vitamips_razor_register(void *base, unsigned int bytes);
+void vitamips_razor_frame(void);
+#endif
+
 typedef struct VitaMipsGxmLegacyVertex {
   float x;
   float y;
@@ -306,6 +312,7 @@ struct VitaMipsVitaGxm {
   int ge_stencil_overwrite;
   /* The draw since the last reload steps stencil with INCR or DECR in 5551 or 4444. */
   int ge_stencil_stepped;
+  int ge_scene_depth_bound;
   /* The draw since the last reload may have stored a value the format cannot keep. */
   int ge_stencil_unkept;
   /* The rectangle the open scene has drawn on, which a later texture read should see. */

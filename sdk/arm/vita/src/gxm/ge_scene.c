@@ -378,7 +378,7 @@ int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
                    uint32_t frame_stride, uint32_t frame_format,
                    void *depth_pixels, uint32_t depth_stride,
                    uint32_t depth_address, int private_stencil,
-                   uint32_t target_height)
+                   uint32_t target_height, int needs_depth)
 {
   int result;
   if (gxm->ge_stopping)
@@ -390,10 +390,12 @@ int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
     if (gxm->ge_frame_pixels == frame_pixels &&
         gxm->ge_frame_stride == frame_stride &&
         gxm->ge_frame_format == frame_format &&
-        gxm->ge_depth_pixels == depth_pixels &&
-        gxm->ge_depth_stride == depth_stride &&
-        gxm->ge_depth_private == private_stencil &&
-        gxm->ge_scene_height == target_height)
+        gxm->ge_scene_height == target_height &&
+        (!needs_depth ||
+         (gxm->ge_scene_depth_bound &&
+          gxm->ge_depth_pixels == depth_pixels &&
+          gxm->ge_depth_stride == depth_stride &&
+          gxm->ge_depth_private == private_stencil)))
       return 0;
     gxm->last_stage = "GE endScene target switch";
     sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm));
@@ -485,10 +487,12 @@ int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
                                    VITAMIPS_GXM_PSP_WIDTH,
                            frame_pixels, frame_stride, frame_format, width,
                            height);
+      /* A bound surface loads and stores in full every scene, so only a scene that
+         uses depth or stencil gets one. */
       result = sceGxmBeginScene(
           gxm->context, 0, target, &valid,
           NULL, NULL, &gxm->ge_frame_surface,
-          depth_surface);
+          needs_depth ? depth_surface : NULL);
     }
     gxm->ge_scene_width = width;
     gxm->ge_scene_height = height;
@@ -514,6 +518,7 @@ int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
     gxm->ge_depth_pixels = depth_pixels;
     gxm->ge_depth_stride = depth_stride;
     gxm->ge_depth_private = private_stencil;
+    gxm->ge_scene_depth_bound = needs_depth;
     if (gxm->ge_depth_address_valid &&
         depth_address != gxm->ge_last_depth_address)
       gxm->ge_depth_target_switches++;
@@ -617,16 +622,15 @@ void vitamips_vita_gxm_ge_sync_stencil_alpha(VitaMipsVitaGxm *gxm)
     sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm));
     gxm->ge_scene_active = 0;
   }
+  /* This scene samples the plane, so it does not bind it. */
   if (ge_begin_scene(gxm, gxm->ge_stencil_frame, gxm->ge_stencil_frame_stride,
-                     gxm->ge_stencil_format, NULL, 0u, 0u, 1,
-                     gxm->ge_stencil_height) >= 0) {
+                     gxm->ge_stencil_format, NULL, 0u, 0u, 0,
+                     gxm->ge_stencil_height, 0) >= 0) {
     ge_stencil_to_alpha(gxm);
     gxm->last_stage = "GE endScene stencil";
     sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm));
     gxm->ge_scene_active = 0;
   }
-  /* The scene above went through the same acquire as any other. */
-  gxm->ge_stencil_dirty = 0;
 }
 
 /* The alpha a read of this range would see is still in the stencil plane. */

@@ -208,7 +208,13 @@ int vitamips_vita_gxm_ge_draw(VitaMipsVitaGxm *gxm,
                                    state->raster.frame_format != 0u :
                                    state->raster.stencil_test_enabled,
                                vitamips_vita_gxm_ge_target_height(
-                                   &state->raster))) < 0)
+                                   &state->raster),
+                               clear ?
+                                   (state->raster.clear_flags &
+                                    (VITAMIPS_GE_CLEAR_DEPTH |
+                                     VITAMIPS_GE_CLEAR_STENCIL)) != 0u :
+                                   state->raster.depth_test_enabled ||
+                                   state->raster.stencil_test_enabled)) < 0)
     return result;
   ge_apply_raster(gxm, &state->raster, transformed_2d, clear,
                   (uint8_t)(vertices[0].color >> 24));
@@ -399,7 +405,10 @@ int vitamips_vita_gxm_ge_clear(VitaMipsVitaGxm *gxm,
                                  pass_raster.depth_address,
                                  private_stencil,
                                  vitamips_vita_gxm_ge_target_height(
-                                     &pass_raster))) < 0)
+                                     &pass_raster),
+                                 (pass_raster.clear_flags &
+                                  (VITAMIPS_GE_CLEAR_DEPTH |
+                                   VITAMIPS_GE_CLEAR_STENCIL)) != 0u)) < 0)
       return result;
     gxm->ge_stencil_overwrite = 0;
     ge_apply_raster(gxm, &pass_raster, 1, 1, (uint8_t)(color >> 24));

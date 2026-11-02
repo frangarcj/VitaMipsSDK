@@ -78,7 +78,7 @@ int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
                    uint32_t frame_stride, uint32_t frame_format,
                    void *depth_pixels, uint32_t depth_stride,
                    uint32_t depth_address, int private_stencil,
-                   uint32_t target_height);
+                   uint32_t target_height, int needs_depth);
 
 /* ge_state.c */
 void ge_apply_raster(VitaMipsVitaGxm *gxm,

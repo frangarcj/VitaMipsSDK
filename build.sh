@@ -90,7 +90,8 @@ cmake -S "$ROOT/runner/vita" -B "$ROOT/build/vita" \
   -DVITAMIPS_GE_ZERO_COPY="$GE_ZERO_COPY" \
   -DVITAMIPS_GE_FORMAT_PROBE="$GE_FORMAT_PROBE" \
   -DVITAMIPS_PAYLOAD_FROM_FILE="$PAYLOAD_FROM_FILE" \
-  -DVITAMIPS_RUN_SECONDS="$RUN_SECONDS"
+  -DVITAMIPS_RUN_SECONDS="$RUN_SECONDS" \
+  -DVITAMIPS_RAZOR="${VITAMIPS_RAZOR:-}"
 cmake --build "$ROOT/build/vita" --parallel
 mkdir -p "$ROOT/dist"
 cp "$ROOT/build/vita/VitaMips.vpk" "$ROOT/dist/$NAME.vpk"

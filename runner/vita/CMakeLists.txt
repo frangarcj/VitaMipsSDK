@@ -19,6 +19,7 @@ set(VITAMIPS_MSFS_TRUSTED "0" CACHE STRING
     "Allow trusted MIPS code to use absolute Vita filesystem paths")
 set(VITAMIPS_PAYLOAD_FROM_FILE "0" CACHE STRING
     "Load the MIPS payload from ux0:data/VitaMips/payload.bin when present")
+set(VITAMIPS_RAZOR "" CACHE STRING "Frame number for a Razor snapshot; empty for none")
 set(VITAMIPS_RUN_SECONDS "0" CACHE STRING
     "With PAYLOAD_FROM_FILE: stay awake, then exit cleanly after this long")
 
@@ -165,6 +166,22 @@ target_link_libraries(VitaMipsRunner
   m)
 
 vita_create_self(eboot.bin VitaMipsRunner UNSAFE)
+# A Razor frame snapshot for per-draw GPU costs, with the recorder from OpenRazor.
+if(VITAMIPS_RAZOR)
+  enable_language(CXX)
+  set(RAZOR_RECORDER "$ENV{HOME}/Fun/openrazor/razor/recorder")
+  set(RAZOR_STUBS ${CMAKE_BINARY_DIR}/razor-stubs)
+  file(MAKE_DIRECTORY ${RAZOR_STUBS})
+  execute_process(COMMAND vita-libs-gen ${RAZOR_RECORDER}/SceGpuEs4User.yml ${RAZOR_STUBS})
+  execute_process(COMMAND make -C ${RAZOR_STUBS} OUTPUT_QUIET)
+  target_sources(VitaMipsRunner PRIVATE ${RAZOR_RECORDER}/razor.cpp razor_bridge.cpp)
+  target_include_directories(VitaMipsRunner PRIVATE ${RAZOR_RECORDER})
+  target_compile_definitions(VitaMipsRunner PRIVATE VITAMIPS_RAZOR=${VITAMIPS_RAZOR})
+  target_link_directories(VitaMipsRunner PRIVATE ${RAZOR_STUBS})
+  target_link_libraries(VitaMipsRunner SceRazorCapture_stub_weak ScePamgr_stub_weak
+                        SceGpuEs4User_stub ScePower_stub stdc++)
+endif()
+
 # Shaders precompiled on a console by tools/pull-shader-cache.sh.
 file(GLOB vitamips_bundled_shaders CONFIGURE_DEPENDS
      ${CMAKE_CURRENT_SOURCE_DIR}/shadercache/*.gxpc)

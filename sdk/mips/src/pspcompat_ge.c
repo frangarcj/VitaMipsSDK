@@ -801,6 +801,23 @@ static int gpu_wait_idle(void)
   return 0;
 }
 
+int sceKernelDelayThread(unsigned int delay);
+
+/* ARM publishes the retired fence about every millisecond. Gives up after a second, for
+   the caller to wait the long way. */
+static int wait_for_fence(uint32_t fence)
+{
+  uint64_t start = vitamips_time_monotonic_us();
+  if (fence == 0u)
+    return 0;
+  while ((int32_t)(*(volatile uint32_t *)VITAMIPS_GE_RETIRED_ADDR - fence) < 0) {
+    if (vitamips_time_monotonic_us() - start > 1000000u)
+      return 0;
+    sceKernelDelayThread(100);
+  }
+  return 1;
+}
+
 int sceGeListSync(int qid, int sync_type)
 {
   VitaMipsMipsGeQueue *queue = find_queue(qid);
@@ -814,6 +831,12 @@ int sceGeListSync(int qid, int sync_type)
   result = submit_queue(queue, 1);
   if (result < 0)
     return result;
+  /* This list's own fence, not the latest: a client checking that an older list is
+     done should not wait for the frame it has just submitted. */
+  if (queue->retire_pending && wait_for_fence(queue->gpu_fence)) {
+    retire_lists(0);
+    return queue->state;
+  }
   if ((queue->retire_pending || queue->state == PSP_GE_LIST_DONE) &&
       (result = gpu_wait_idle()) < 0)
     return result;

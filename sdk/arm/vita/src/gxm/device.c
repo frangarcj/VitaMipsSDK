@@ -47,6 +47,9 @@ static void *mapped_alloc(SceUInt32 size, SceUInt32 attributes, SceUID *uid) {
                                 NULL);
   if (*uid < 0 || sceKernelGetMemBlockBase(*uid, &base) < 0)
     return NULL;
+#ifdef VITAMIPS_RAZOR
+  vitamips_razor_register(base, size);
+#endif
   if (sceGxmMapMemory(base, size, attributes) < 0) {
     sceKernelFreeMemBlock(*uid);
     *uid = -1;
@@ -188,6 +191,9 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
   init.displayQueueCallbackDataSize = sizeof(uint32_t);
   init.parameterBufferSize = SCE_GXM_DEFAULT_PARAMETER_BUFFER_SIZE;
   gxm->last_stage = "sceGxmVshInitialize";
+#ifdef VITAMIPS_RAZOR
+  vitamips_razor_init();
+#endif
   if ((res = sceGxmVshInitialize(&init)) < 0)
     goto fail;
   gxm->vsh_initialized = 1;
@@ -591,6 +597,9 @@ int vitamips_vita_gxm_map_shared_cdram(VitaMipsVitaGxm *gxm, void *base,
   /* Read AND write: GE scenes render into the PSP framebuffer bytes that
      live in this window (a read-only mapping faults the GPU on the first
      color write and freezes the console). */
+#ifdef VITAMIPS_RAZOR
+  vitamips_razor_register(base, size);
+#endif
   result = sceGxmMapMemory(base, size, SCE_GXM_MEMORY_ATTRIB_READ |
                                            SCE_GXM_MEMORY_ATTRIB_WRITE);
   if (result < 0)
@@ -609,6 +618,9 @@ int vitamips_vita_gxm_map_shared_high(VitaMipsVitaGxm *gxm, void *base,
       ((uintptr_t)base & 0xfffu) != 0u || (size & 0xfffu) != 0u ||
       gxm->shared_high)
     return -1;
+#ifdef VITAMIPS_RAZOR
+  vitamips_razor_register(base, size);
+#endif
   result = sceGxmMapMemory(base, size, SCE_GXM_MEMORY_ATTRIB_READ |
                                            SCE_GXM_MEMORY_ATTRIB_WRITE);
   if (result < 0)

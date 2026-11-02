@@ -16,6 +16,10 @@ int vitamips_vita_gxm_present_locked(VitaMipsVitaGxm *gxm,
      principle run before this function returns) never observes a count that
      is one flip short. */
   __sync_fetch_and_add(&vitamips_gxm_pending_flips, 1);
+#ifdef VITAMIPS_RAZOR
+  sceGxmPadHeartbeat(&gxm->surfaces[gxm->back], gxm->display_sync[gxm->back]);
+  vitamips_razor_frame();
+#endif
   gxm->display_result = sceGxmDisplayQueueAddEntry(
       gxm->display_sync[gxm->front], gxm->display_sync[gxm->back], &base);
   if (gxm->display_result < 0) {
