@@ -597,9 +597,11 @@ SceGxmFragmentProgram *ge_blend_fragment_program(
   SceGxmBlendInfo blend;
   SceGxmBlendFactor color_src;
   SceGxmBlendFactor color_dst;
+  SceGxmShaderPatcherId fast_id;
   uint32_t blend_key;
   uint32_t shader_key;
   uint32_t index;
+  int fast_kind;
   int result;
 
   if (!gxm || !state || !state->raster.blend_enabled ||
@@ -613,6 +615,10 @@ SceGxmFragmentProgram *ge_blend_fragment_program(
       (transformed_2d ? 2u : 3u) : (transformed_2d ? 0u : 1u);
   if (state->raster.alpha_test_enabled)
     shader_key |= 4u;
+  fast_kind = ge_fast_kind(state);
+  fast_id = fast_kind >= 0 ? ge_fast_id(gxm, fast_kind) : NULL;
+  if (fast_id)
+    shader_key |= (uint32_t)(fast_kind + 1) << 3;
   memset(&blend, 0, sizeof(blend));
   blend.colorMask = SCE_GXM_COLOR_MASK_ALL;
   blend.colorFunc = functions[state->raster.blend_op];
@@ -648,6 +654,8 @@ SceGxmFragmentProgram *ge_blend_fragment_program(
     vertex_gxp = transformed_2d ? gxm->ge_vertex_gxp :
                                   gxm->ge_vertex_3d_gxp;
   }
+  if (fast_id)
+    fragment_id = fast_id;
   gxm->last_stage = "create GE blend fragment program";
   result = sceGxmShaderPatcherCreateFragmentProgram(
       gxm->patcher, fragment_id, SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,

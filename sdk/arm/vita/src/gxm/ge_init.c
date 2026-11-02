@@ -221,6 +221,7 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
   SceGxmVertexStream stream;
   SceGxmBlendInfo rgb_only;
   SceGxmBlendInfo alpha_only;
+  SceGxmShaderPatcherId plain_id;
   uint32_t variant;
   SceGxmBlendInfo no_color_blend;
   const SceGxmProgramParameter *position;
@@ -436,18 +437,13 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
   }
   gxm->ge_alpha_test_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_alpha_fragment_gxp, "uAlphaTest");
-  gxm->ge_alpha_mask_lo_parameter = sceGxmProgramFindParameterByName(
-      gxm->ge_alpha_fragment_gxp, "uAlphaMaskLo");
-  gxm->ge_alpha_mask_hi_parameter = sceGxmProgramFindParameterByName(
-      gxm->ge_alpha_fragment_gxp, "uAlphaMaskHi");
+  gxm->ge_alpha_step_parameter = sceGxmProgramFindParameterByName(
+      gxm->ge_alpha_fragment_gxp, "uAlphaStep");
   gxm->ge_texture_alpha_test_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_texture_alpha_fragment_gxp, "uAlphaTest");
-  gxm->ge_texture_alpha_mask_lo_parameter =
+  gxm->ge_texture_alpha_step_parameter =
       sceGxmProgramFindParameterByName(
-          gxm->ge_texture_alpha_fragment_gxp, "uAlphaMaskLo");
-  gxm->ge_texture_alpha_mask_hi_parameter =
-      sceGxmProgramFindParameterByName(
-          gxm->ge_texture_alpha_fragment_gxp, "uAlphaMaskHi");
+          gxm->ge_texture_alpha_fragment_gxp, "uAlphaStep");
   gxm->ge_model_parameter = sceGxmProgramFindParameterByName(
       gxm->ge_vertex_3d_gxp, "uModel");
   gxm->ge_view_parameter = sceGxmProgramFindParameterByName(
@@ -651,11 +647,9 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
       !gxm->ge_tfx_c_parameter[0] || !gxm->ge_tfx_c_parameter[1] ||
       !gxm->ge_tex_env_parameter[0] || !gxm->ge_tex_env_parameter[1] ||
       !gxm->ge_alpha_test_parameter ||
-      !gxm->ge_alpha_mask_lo_parameter ||
-      !gxm->ge_alpha_mask_hi_parameter ||
+      !gxm->ge_alpha_step_parameter ||
       !gxm->ge_texture_alpha_test_parameter ||
-      !gxm->ge_texture_alpha_mask_lo_parameter ||
-      !gxm->ge_texture_alpha_mask_hi_parameter ||
+      !gxm->ge_texture_alpha_step_parameter ||
       !gxm->ge_model_parameter ||
       !gxm->ge_view_parameter || !gxm->ge_projection_parameter ||
       !gxm->ge_fog_parameter || !gxm->ge_fog_color_parameter ||
@@ -869,16 +863,26 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
   rgb_only.alphaDst = SCE_GXM_BLEND_FACTOR_ZERO;
   alpha_only = rgb_only;
   alpha_only.colorMask = SCE_GXM_COLOR_MASK_A;
+  /* A clear never fogs. */
+  plain_id = ge_fast_id(gxm, GE_FAST_PLAIN);
+  if (!plain_id)
+    plain_id = gxm->ge_fragment_id;
   if ((result = sceGxmShaderPatcherCreateFragmentProgram(
-           gxm->patcher, gxm->ge_fragment_id,
+           gxm->patcher, plain_id,
            SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4, SCE_GXM_MULTISAMPLE_NONE,
            NULL, gxm->ge_vertex_gxp, &gxm->ge_fragment_clear_all_program)) < 0)
     goto fail;
   if ((result = sceGxmShaderPatcherCreateFragmentProgram(
-           gxm->patcher, gxm->ge_fragment_id,
+           gxm->patcher, plain_id,
            SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4, SCE_GXM_MULTISAMPLE_NONE,
            &alpha_only, gxm->ge_vertex_gxp,
            &gxm->ge_fragment_clear_alpha_program)) < 0)
+    goto fail;
+  if ((result = sceGxmShaderPatcherCreateFragmentProgram(
+           gxm->patcher, plain_id,
+           SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4, SCE_GXM_MULTISAMPLE_NONE,
+           &rgb_only, gxm->ge_vertex_gxp,
+           &gxm->ge_fragment_clear_rgb_program)) < 0)
     goto fail;
   gxm->last_stage = "create GE fragment program";
   if ((result = sceGxmShaderPatcherCreateFragmentProgram(
@@ -943,7 +947,7 @@ int vitamips_vita_gxm_ge_init(VitaMipsVitaGxm *gxm)
   no_color_blend.alphaSrc = SCE_GXM_BLEND_FACTOR_ONE;
   gxm->last_stage = "create GE no-color fragment program";
   if ((result = sceGxmShaderPatcherCreateFragmentProgram(
-           gxm->patcher, gxm->ge_fragment_id, SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
+           gxm->patcher, plain_id, SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
            SCE_GXM_MULTISAMPLE_NONE, &no_color_blend, gxm->ge_vertex_gxp,
            &gxm->ge_fragment_no_color_program)) < 0)
     goto fail;

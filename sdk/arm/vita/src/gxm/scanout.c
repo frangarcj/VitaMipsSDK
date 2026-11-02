@@ -347,6 +347,28 @@ int vitamips_vita_gxm_scanout_memory(VitaMipsVitaGxm *gxm, const void *pixels,
   return result;
 }
 
+int vitamips_vita_gxm_scanout_retry(VitaMipsVitaGxm *gxm, const void *pixels,
+                                    uint32_t width, uint32_t height,
+                                    uint32_t stride_pixels,
+                                    uint32_t pixel_format)
+{
+  int result;
+  if (!gxm)
+    return -1;
+  if (vitamips_vita_gxm_try_lock(gxm) < 0)
+    return 2;
+  gxm->scanout_retries++;
+  result = scanout_locked(gxm, pixels, width, height, stride_pixels,
+                          pixel_format);
+  vitamips_vita_gxm_unlock(gxm);
+  return result;
+}
+
+uint32_t vitamips_vita_gxm_scanout_retries(const VitaMipsVitaGxm *gxm)
+{
+  return gxm ? gxm->scanout_retries : 0u;
+}
+
 uint32_t vitamips_vita_gxm_scanout_skips(const VitaMipsVitaGxm *gxm)
 {
   return gxm ? gxm->scanout_skips : 0u;

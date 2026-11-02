@@ -2,6 +2,7 @@
 #define VITAMIPS_ARM_VITA_GXM_INTERNAL_H
 
 #include <psp2/gxm.h>
+#include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
 
 #include <stdint.h>
@@ -37,7 +38,7 @@
    full lists of slack before a begin_list has to actually wait. */
 #define VITAMIPS_GXM_GE_VERTEX_ARENAS 3u
 #define VITAMIPS_GXM_GE_TEXTURE_CAPACITY (2u * 1024u * 1024u)
-#define VITAMIPS_GXM_GE_TEXTURE_CACHE_ENTRIES 16u
+#define VITAMIPS_GXM_GE_TEXTURE_CACHE_ENTRIES 64u
 #define VITAMIPS_GXM_GE_BLEND_CACHE_ENTRIES 32u
 #define VITAMIPS_GXM_INDEX_CAPACITY VITAMIPS_GE_MAX_LOWERED_VERTICES
 #define VITAMIPS_GXM_TOTAL_LEGACY_VERTICES \
@@ -100,9 +101,10 @@ typedef struct VitaMipsGxmSpecial {
   SceGxmFragmentProgram *program[2];
   const SceGxmProgramParameter *quant, *pixel_mask, *tfx_a, *tfx_b, *tfx_c;
   const SceGxmProgramParameter *tex_env, *alpha_test, *alpha_mask_lo;
-  const SceGxmProgramParameter *alpha_mask_hi, *color_test, *color_mask;
+  const SceGxmProgramParameter *alpha_mask_hi, *alpha_step, *color_test;
+  const SceGxmProgramParameter *color_mask;
   const SceGxmProgramParameter *src_f, *src_k, *dst_f, *dst_k, *blend_op;
-  const SceGxmProgramParameter *dither[4], *depth_range, *sampler;
+  const SceGxmProgramParameter *dither_map, *depth_range, *sampler;
   const SceGxmProgramParameter *lod;
 } VitaMipsGxmSpecial;
 
@@ -240,11 +242,9 @@ struct VitaMipsVitaGxm {
   const SceGxmProgramParameter *ge_tfx_c_parameter[2];
   const SceGxmProgramParameter *ge_tex_env_parameter[2];
   const SceGxmProgramParameter *ge_alpha_test_parameter;
-  const SceGxmProgramParameter *ge_alpha_mask_lo_parameter;
-  const SceGxmProgramParameter *ge_alpha_mask_hi_parameter;
+  const SceGxmProgramParameter *ge_alpha_step_parameter;
   const SceGxmProgramParameter *ge_texture_alpha_test_parameter;
-  const SceGxmProgramParameter *ge_texture_alpha_mask_lo_parameter;
-  const SceGxmProgramParameter *ge_texture_alpha_mask_hi_parameter;
+  const SceGxmProgramParameter *ge_texture_alpha_step_parameter;
   uint32_t ge_texture_sampler;
   uint32_t ge_texture_alpha_sampler;
   const SceGxmProgramParameter *color_parameter;
@@ -297,6 +297,11 @@ struct VitaMipsVitaGxm {
   /* GPU-idle waits (sceGeDrawSync) that actually blocked on that fence. */
   uint32_t ge_gpu_idle_waits;
   uint32_t ge_scene_count;
+  uint32_t ge_scene_breaks[VITAMIPS_GXM_GE_BREAK_KINDS];
+  /* Worker time: whole lists, and the part spent staging textures. */
+  uint64_t ge_list_us;
+  uint64_t ge_stage_us;
+  uint32_t ge_list_started_us;
   /* Stencil plane of the last stencil scene, owed to framebuffer alpha. */
   uint8_t *ge_stencil_plane;
   uint32_t ge_stencil_plane_stride;
@@ -345,6 +350,19 @@ struct VitaMipsVitaGxm {
   VitaMipsGxmBlendCacheEntry
       ge_blend_cache[VITAMIPS_GXM_GE_BLEND_CACHE_ENTRIES];
   VitaMipsGxmSpecial ge_special[VITAMIPS_GXM_GE_SPECIAL_ENTRIES];
+  SceGxmProgram *ge_fast_gxp[6];
+  SceGxmShaderPatcherId ge_fast_ids[6];
+  SceGxmFragmentProgram *ge_fast_programs[6][2];
+  const SceGxmProgramParameter *ge_fast_alpha_test[6];
+  const SceGxmProgramParameter *ge_fast_alpha_step[6];
+  SceGxmFragmentProgram *ge_fragment_clear_rgb_program;
+  /* One 4x4 texture per dither matrix seen, used in turn. */
+  uint8_t *ge_dither_memory;
+  SceUID ge_dither_uid;
+  uint32_t ge_dither_slot;
+  uint16_t ge_dither_rows[4];
+  int ge_dither_valid;
+  SceGxmTexture ge_dither_texture;
   /* PSP-resolution GE target: scenes render into the actual framebuffer
      bytes in shared CDRAM (hardware semantics - memory is the single
      source of truth; the 60Hz scanout below presents it). */
@@ -412,6 +430,7 @@ struct VitaMipsVitaGxm {
      held by an in-progress GE list and skipped the vblank instead of
      blocking (see vitamips_vita_gxm_scanout_memory()/try_lock). */
   uint32_t scanout_skips;
+  uint32_t scanout_retries; /* Skips recovered before the next vblank. */
   uint32_t scanout_presents;
   /* Count of scenes that began with raster.depth_address different from
      the previous scene's (see ge_last_depth_address above). */

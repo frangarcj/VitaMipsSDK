@@ -1309,11 +1309,23 @@ redefinen como etapas del port:
         FBW 1024 con depth privado si el ZBW no cubre (`d2feef2`).
         Config en `ms0:/superpsx.ini` (`boot = bios`, `audio = disabled`)
         y BIOS en `ms0:/bios/SCPH1001.BIN`.
-  - [ ] Pantalla negra: el blit VRAM PSX → framebuffer muestreaba una
+  - [x] Pantalla negra: el blit VRAM PSX → framebuffer muestreaba una
         copia CPU tomada antes de que corrieran los draws GP0 de la misma
         lista. `413c4af` muestrea ventanas con TBW > ancho directamente
-        por la GPU (lineal con stride); pendiente de validar en hardware
-        con captura del shell.
+        por la GPU. La causa final fue `TSIZE` con ancho y alto
+        intercambiados (`424c962`). Intro y menú se ven bien (2026-11-02).
+  - [x] 100 % de velocidad en el menú con 58,9 fps de scanout (2026-11-02). Medido con
+        OpenRazor: la GPU arrancaba a 41 MHz (`b6c7dfb`); los programas de fragmento
+        bajaron de 16,2 a 5,6 ms por frame; y los ids de lista reutilizados hacían que
+        esperar a la lista anterior esperase a la actual, 7 ms por frame sin hacer nada.
+  - [ ] Audio: se oía regular con la emulación por debajo del 100 %; volver a oírlo ahora.
+  - [ ] Crash Bandicoot arranca desde `.cue` (2026-11-02). Se colgaba a los 14 s con la pantalla en
+        negro: `vpool_buf[1]` de SuperPSX caía sobre el estado de display en `0x08101000`, dentro de
+        la sección GE-visible, y dejaba `vblank_sequence` impar para siempre. El estado está ahora en
+        `0xA803F000`. Se ve el logo de Universal (2026-11-02). En la fase más pesada, de 74 % a 83 %
+        de velocidad; la GPU solo gasta unos 6 ms del frame, así que lo que queda es trabajo ARM en
+        la decodificación de listas. Falta llegar a jugar: en 2 minutos sin tocar los mandos no pasa
+        de la intro, y queda en negro a un 62 % de velocidad sin dibujar; la causa está sin mirar.
   - [x] Pruebas desatendidas: `VITAMIPS_RUN_SECONDS` mantiene la consola
         despierta con PowerLock y `sceKernelPowerTick`, y sale limpia al acabar.
 - [ ] Etapa 3: SPU por el servicio de audio (bloques 512, pacing upstream

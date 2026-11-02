@@ -87,6 +87,47 @@ texture/CLUT mode, alpha test, fog, lighting and other state that genuinely
 changes shader code. Blend, depth, stencil, cull and scissor remain native GXM
 state where possible and must not cause shader variants unnecessarily.
 
+### What a program costs
+
+Fragment time follows shaded pixels times instructions, so each draw takes the cheapest
+program that can honour it:
+
+| Draw | Program | Instructions |
+|---|---|---|
+| No fog, flat | `ge_fast_plain` | 2 |
+| No fog, texture with REPLACE or MODULATE | `ge_fast_replace`, `ge_fast_modulate` | 1 and 5 |
+| The same with an alpha test | `ge_fast_*_alpha` | about 40 |
+| Fog, or any other texture function | `ge_fragment`, `ge_texture_fragment` | 36 and 62 |
+| Dither, colour test, logic, pixel mask, depth range, exact blend | `ge_sp_*`, generated per key | from 27 |
+
+The rules that make this hold:
+
+- `ge_fast_kind()` picks a fast program, and with RGB texture components only where
+  nothing reads alpha: these programs take alpha from the texture.
+- A generated program leaves out fog, the pixel mask and the generic texture function
+  when its key doesn't need them. Each costs tens of instructions per pixel even when its
+  result is unused.
+- Dither reads a 4x4 repeating U8 texture at `wpos.xy/4`, which holds value + 128, one
+  per matrix. It replaced a chain of comparisons (114 instructions down to 27 for a
+  flat dithered draw). The extra quarter in the Cg keeps an exact multiple of the quantum
+  from rounding below it.
+- The alpha test rounds down to a step when the mask keeps only top bits, which is nearly
+  always. Any other mask gets a generated program with the original bit-by-bit test.
+- `vTexCoord.z` is 1 everywhere but `KEY_PROJECT`, so nothing else divides by it. That
+  also makes the sample a plain one, which needs no dependent read.
+
+Draws from guests such as games cost the worker more than the GPU: in Crash Bandicoot on SuperPSX, about
+8.6 ms of ARM time per list on average against about 6 ms of GPU for a heavy frame. A
+`sceGuTexImage` flushes the texture cache, so every palette draw misses it and hashes its CLUT:
+that path has to stay cheap. The cache rejects on address, CLUT and format before comparing whole
+descriptors.
+
+`razor/replay` in OpenRazor measures the result on the console. For one SuperPSX menu
+frame at 222 MHz, VRAM scene and blit scene together went from 16.2 ms to 5.6 ms: 6.5 to
+1.9 for the dithered fan, 3.0 to 1.3 for the colour-keyed text, 1.5 to 0.6 for the
+background, and 2.5 to 0.4 for the blit's draws. `razor/cgcost.py` gives instruction
+counts of a Cg source without a capture.
+
 GUM remains the unmodified PSPSDK user library on Allegrex; it is not an ARM
 service and it is unrelated to ARM NEON. Disassembly shows that
 `sceGumDrawArray` updates dirty matrices through `sceGuSetMatrix` and then

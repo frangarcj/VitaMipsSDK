@@ -1,5 +1,6 @@
 #include <psp2/audioout.h>
 #include <psp2/kernel/clib.h>
+#include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
 
 #include <stdlib.h>
@@ -10,6 +11,7 @@
 
 #define VITAMIPS_VITA_AUDIO_FRAMES 64u
 #define VITAMIPS_VITA_AUDIO_FREQUENCY 44100u
+#define VITAMIPS_VITA_AUDIO_GAP_US 3000u /* Two output blocks of 64 frames. */
 
 static VitaMipsVitaAudio *backend(void *context)
 {
@@ -161,7 +163,16 @@ static int audio_thread(SceSize argument_size, void *argument)
   memcpy(&audio, argument, sizeof(audio));
   for (;;) {
     const VitaMipsAudioQueueEntry *entry;
-    int result = sceKernelWaitSema(audio->queued, 1, 0);
+    int result = sceKernelPollSema(audio->queued, 1);
+    if (result < 0) {
+      /* Nothing to play: the port holds little, so a long wait is a gap the
+         listener hears. Counted only once the stream has started. */
+      SceUInt64 start = sceKernelGetProcessTimeWide();
+      result = sceKernelWaitSema(audio->queued, 1, 0);
+      if (audio->queued_entries > 0u &&
+          sceKernelGetProcessTimeWide() - start > VITAMIPS_VITA_AUDIO_GAP_US)
+        audio->gaps++;
+    }
     if (result < 0) {
       audio->consumer_errors++;
       break;
@@ -290,11 +301,11 @@ void vitamips_vita_audio_finish(VitaMipsVitaAudio *audio)
     sceKernelSignalSema(audio->queued, 1);
   if (audio->thread >= 0)
     sceKernelWaitThreadEnd(audio->thread, 0, 0);
-  sceClibPrintf("[VitaMips] audio native: queued=%u/%llu blocks=%u "
+  sceClibPrintf("[VitaMips] audio native: queued=%u/%llu blocks=%u gaps=%u "
                 "wait_us=%llu errors=%u/%u/%u\n",
                 audio->queued_entries,
                 (unsigned long long)audio->queued_frames,
-                audio->native_blocks,
+                audio->native_blocks, audio->gaps,
                 (unsigned long long)audio->pace_wait_us,
                 audio->pace_errors, audio->producer_errors,
                 audio->consumer_errors);

@@ -170,7 +170,7 @@ int vitamips_vita_gxm_create(VitaMipsVitaGxm **out) {
   }
   gxm->depth_uid = gxm->stencil_uid = -1;
   gxm->vertex_uid = gxm->index_uid = -1;
-  gxm->ge_vertex_uid = gxm->ge_texture_uid = -1;
+  gxm->ge_vertex_uid = gxm->ge_texture_uid = gxm->ge_dither_uid = -1;
   gxm->scanout_geometry_uid = -1;
   gxm->psp_depth_uid = gxm->psp_stencil_uid = -1;
   gxm->ext_depth_uid = gxm->ext_stencil_uid = -1;
@@ -510,6 +510,7 @@ void vitamips_vita_gxm_destroy(VitaMipsVitaGxm *gxm) {
   mapped_free(gxm->vertex_uid);
   mapped_free(gxm->ge_vertex_uid);
   mapped_free(gxm->ge_texture_uid);
+  mapped_free(gxm->ge_dither_uid);
   if (gxm->display_sync[0] || gxm->display_sync[1]) {
     uint32_t i;
     /* Drain pending flips before the framebuffers they reference are freed. */

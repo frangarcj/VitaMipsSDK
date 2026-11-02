@@ -77,6 +77,8 @@ typedef struct VitaMipsHost {
   uint32_t seen_rendered_presents;
   uint64_t blit_hold_until;
   uint32_t last_vblank;
+  int scanout_retry;
+  VitaMipsDisplayConfig display_active;
   volatile VitaMipsDisplayState *psp_display;
   volatile VitaMipsKermitTrace *kermit_trace;
   int log_line_start;

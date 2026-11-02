@@ -450,6 +450,30 @@ int main(void)
           last_scenes = scenes;
           last_lists = lists;
         }
+        {
+          static uint64_t last_list_us;
+          static uint64_t last_stage_us;
+          uint64_t list_us = vitamips_vita_gxm_ge_list_us(host.gxm);
+          uint64_t stage_us = vitamips_vita_gxm_ge_stage_us(host.gxm);
+          sceClibPrintf("[VitaMips] hb ge-time: lists_ms=%u stage_ms=%u\n",
+                        (unsigned)((list_us - last_list_us) / 1000u),
+                        (unsigned)((stage_us - last_stage_us) / 1000u));
+          last_list_us = list_us;
+          last_stage_us = stage_us;
+        }
+        {
+          const uint32_t *breaks = vitamips_vita_gxm_ge_scene_breaks(host.gxm);
+          sceClibPrintf("[VitaMips] hb ge-breaks: target=%u list=%u suspend=%u "
+                        "self=%u readback=%u stencil=%u arena=%u\n",
+                        (unsigned)breaks[0], (unsigned)breaks[1],
+                        (unsigned)breaks[2], (unsigned)breaks[3],
+                        (unsigned)breaks[4], (unsigned)breaks[5],
+                        (unsigned)breaks[6]);
+        }
+        sceClibPrintf("[VitaMips] hb audio: blocks=%u gaps=%u errors=%u/%u\n",
+                      (unsigned)audio.native_blocks, (unsigned)audio.gaps,
+                      (unsigned)audio.producer_errors,
+                      (unsigned)audio.consumer_errors);
         if (shared)
           sceClibPrintf("[VitaMips] hb: stage=%d exc=%u cause=%08x "
                         "epc=%08x bad=%08x log=%u/%u dropped=%u\n",
@@ -463,7 +487,8 @@ int main(void)
                         (unsigned)shared->log.dropped);
         {
           uint32_t presents = vitamips_vita_gxm_scanout_presents(host.gxm);
-          uint32_t skips = vitamips_vita_gxm_scanout_skips(host.gxm);
+          uint32_t skips = vitamips_vita_gxm_scanout_skips(host.gxm) -
+              vitamips_vita_gxm_scanout_retries(host.gxm);
           if (last_heartbeat != 0 && now > last_heartbeat) {
             uint64_t elapsed = now - last_heartbeat;
             uint32_t fps_x10 = (uint32_t)((uint64_t)(presents -

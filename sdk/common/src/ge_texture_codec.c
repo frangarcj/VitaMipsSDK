@@ -39,6 +39,16 @@ uint64_t vitamips_ge_texture_content_hash(const void *data, uint32_t size)
       UINT64_C(14695981039346656037), data, size);
 }
 
+/* Fields of the descriptor that nearly always differ between two textures, so a scan
+   over a cache rejects most entries without copying either struct. */
+static int descriptor_may_match(const VitaMipsGeTextureState *cached,
+                                const VitaMipsGeTextureState *candidate)
+{
+  return cached->address[0] == candidate->address[0] &&
+         cached->clut_address == candidate->clut_address &&
+         cached->pixel_format == candidate->pixel_format;
+}
+
 /* Sampling state that does not change the staged texture. */
 static void clear_sampling_fields(VitaMipsGeTextureState *state)
 {
@@ -53,7 +63,7 @@ int vitamips_ge_texture_descriptor_matches(
     const VitaMipsGeTextureState *cached,
     const VitaMipsGeTextureState *candidate)
 {
-  if (!cached || !candidate)
+  if (!cached || !candidate || !descriptor_may_match(cached, candidate))
     return 0;
   /* flush_sequence PARTICIPATES in the match: TFLUSH is the PSP's own
    * cache-coherency contract, and titles are required to issue it after any
@@ -81,7 +91,7 @@ int vitamips_ge_texture_descriptor_matches_ignoring_flush(
 {
   VitaMipsGeTextureState masked;
 
-  if (!cached || !candidate)
+  if (!cached || !candidate || !descriptor_may_match(cached, candidate))
     return 0;
   /* Same descriptor, any TFLUSH generation: the shape of a stale cache
    * entry that a conservative per-frame TFLUSH (gpSP) keeps invalidating.

@@ -24,6 +24,7 @@ typedef struct VitaMipsVitaAudio {
   uint64_t pace_wait_us;
   uint32_t output_time_remainder;
   uint32_t native_blocks;
+  uint32_t gaps;
   uint32_t pace_errors;
   uint32_t queued_entries;
   uint64_t queued_frames;

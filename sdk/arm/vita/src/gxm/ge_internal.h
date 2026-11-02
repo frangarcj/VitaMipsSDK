@@ -32,19 +32,28 @@
     "if (f == 6.0f && masked > r) return 1.0f; " \
     "if (f == 7.0f && masked >= r) return 1.0f; return 0.0f; } "
 
+/* The usual case: the mask keeps the top bits. Rounds alpha down to the step, then
+   uAlphaTest says what passes when below, equal to or above the reference (w). */
+#define GE_ALPHA_DECLARE ", uniform float4 uAlphaTest, uniform float uAlphaStep"
+#define GE_ALPHA_DISCARD(a) \
+    "{ float am = floor(floor(saturate(" a ")*255.0f+0.5f)/uAlphaStep)*uAlphaStep" \
+    " - uAlphaTest.w; if ((am < 0.0f ? uAlphaTest.x : am > 0.0f ? uAlphaTest.z : " \
+    "uAlphaTest.y) < 0.5f) discard; } "
+
 /* Texture function as coefficients, so the few programs serve every TFX mode:
    rgb = a.x*p + a.y*t + a.z*p*t + a.w*(env-p)*t + b.x*t.a*(t-p), scaled by b.y
    (colour doubling); alpha = c.x*p.a + c.y*t.a + c.z*p.a*t.a. */
 #define GE_TFX_UNIFORMS \
     "uniform float4 uTfxA, uniform float4 uTfxB, uniform float3 uTfxC, " \
     "uniform float3 uTexEnv"
-#define GE_TFX_SAMPLE "float4 t = tex2D(uTexture, vTexCoord.xy / vTexCoord.z); "
+/* z is 1 here: a projected texture, the one case that needs it, is a special. */
+#define GE_TFX_SAMPLE "float4 t = tex2D(uTexture, vTexCoord.xy); "
 #define GE_TFX_BODY GE_TFX_SAMPLE GE_TFX_COMBINE
 /* The GE quantises fog per vertex and interpolates it linearly on screen, so vFog
    carries it times w. Then (c*F + fog*(255-F) + 255) >> 8 in 8 bits. */
 #define GE_FOG(c) \
-    "{ float F = floor(vFog/vClipZW.y + 0.05f); " \
-    "if (F < 255.0f) " c " = floor((floor(saturate(" c ")*255.0f+0.5f)*F + " \
+    "if (vFog < 254.9f*vClipZW.y) { float F = floor(vFog/vClipZW.y + 0.05f); " \
+    c " = floor((floor(saturate(" c ")*255.0f+0.5f)*F + " \
     "floor(vFogColor*255.0f+0.5f)*(255.0f-F) + 255.0f)/256.0f)/255.0f; } "
 #define GE_TFX_COMBINE \
     "float3 p = vColor.rgb; " \
@@ -52,9 +61,29 @@
     "uTfxA.w*(uTexEnv-p)*t.rgb + uTfxB.x*t.a*(t.rgb-p) + vSpecular)*uTfxB.y); " \
     "float alpha = uTfxC.x*vColor.a + uTfxC.y*t.a + uTfxC.z*vColor.a*t.a; "
 
+/* Why a GE scene ended, for vitamips_vita_gxm_ge_scene_breaks(). */
+enum { GE_BREAK_TARGET, GE_BREAK_LIST_END, GE_BREAK_SUSPEND, GE_BREAK_SELF_TEXTURE,
+       GE_BREAK_READBACK, GE_BREAK_STENCIL, GE_BREAK_ARENA };
+
 /* ge_special.c */
+/* A draw that only needs its pixel mask honoured. */
+#define GE_SPECIAL_KEY_MASKED ((1u << 31) | (1u << 15))
 /* Zero when the fixed programs can honour this draw. */
 uint32_t ge_special_key(const VitaMipsGeState *state);
+/* Programs far cheaper than the fixed ones, for the draws that need nothing else:
+   no fog, no alpha test, and a texture function they compute alone. */
+enum { GE_FAST_PLAIN, GE_FAST_REPLACE, GE_FAST_MODULATE, GE_FAST_ALPHA,
+       GE_FAST_KINDS = 2 * GE_FAST_ALPHA };
+/* The program kind for this draw, or -1. */
+int ge_fast_kind(const VitaMipsGeState *state);
+/* Registered on first use; NULL if the shader can't be had. */
+SceGxmShaderPatcherId ge_fast_id(VitaMipsVitaGxm *gxm, int kind);
+/* What GE_ALPHA_DISCARD reads for this draw. */
+void ge_alpha_uniforms(const VitaMipsGeRasterState *raster, float test[4],
+                       float *step);
+/* The kind's RGB-only program for 2D or 3D vertices, or NULL. */
+SceGxmFragmentProgram *ge_fast_program(VitaMipsVitaGxm *gxm, int kind,
+                                       int transformed_2d);
 void ge_special_preload(VitaMipsVitaGxm *gxm);
 int ge_special_bind(VitaMipsVitaGxm *gxm, uint32_t key,
                     const VitaMipsGeState *state, int transformed_2d,

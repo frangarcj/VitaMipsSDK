@@ -19,7 +19,7 @@ extern int sceClibPrintf(const char *format, ...)
    the GPU marks the arena's fence complete only once it has actually
    finished reading it -- this is what replaces the previous "presentation
    calls sceGxmFinish" assumption, which was false. */
-static SceGxmNotification *ge_vertex_arena_signal(VitaMipsVitaGxm *gxm)
+static SceGxmNotification *ge_vertex_arena_signal(VitaMipsVitaGxm *gxm, int reason)
 {
   uint32_t arena =
       vitamips_gpu_arena_pool_current(&gxm->ge_vertex_arena_pool);
@@ -27,6 +27,7 @@ static SceGxmNotification *ge_vertex_arena_signal(VitaMipsVitaGxm *gxm)
   SceGxmNotification *notification;
   if (arena == VITAMIPS_GPU_ARENA_FULL)
     return NULL;
+  gxm->ge_scene_breaks[reason]++;
   fence = gxm->ge_fence_next++;
   notification = &gxm->ge_vertex_notifications[arena];
   notification->value = fence;
@@ -80,6 +81,7 @@ int vitamips_vita_gxm_ge_begin_list(VitaMipsVitaGxm *gxm)
   gxm->ge_list_active = 1;
   gxm->ge_scene_active = 0;
   gxm->ge_list_count++;
+  gxm->ge_list_started_us = sceKernelGetProcessTimeLow();
   return 0;
 }
 
@@ -101,6 +103,21 @@ int vitamips_vita_gxm_ge_wait_idle(VitaMipsVitaGxm *gxm)
   gxm->ge_gpu_idle_waits++;
   wait_copy.value = fence;
   return sceGxmNotificationWait(&wait_copy);
+}
+
+uint64_t vitamips_vita_gxm_ge_list_us(const VitaMipsVitaGxm *gxm)
+{
+  return gxm->ge_list_us;
+}
+
+uint64_t vitamips_vita_gxm_ge_stage_us(const VitaMipsVitaGxm *gxm)
+{
+  return gxm->ge_stage_us;
+}
+
+const uint32_t *vitamips_vita_gxm_ge_scene_breaks(const VitaMipsVitaGxm *gxm)
+{
+  return gxm->ge_scene_breaks;
 }
 
 uint32_t vitamips_vita_gxm_ge_scene_count(const VitaMipsVitaGxm *gxm)
@@ -223,7 +240,7 @@ VitaMipsGeVertex *ge_reserve_vertices_rotating(VitaMipsVitaGxm *gxm,
     return destination;
   if (gxm->ge_scene_active) {
     gxm->last_stage = "GE endScene arena rotation";
-    sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm));
+    sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm, GE_BREAK_ARENA));
     gxm->ge_scene_active = 0;
   }
   if (ge_vertex_arena_acquire(gxm) < 0)
@@ -365,7 +382,7 @@ static void ge_stencil_acquire(VitaMipsVitaGxm *gxm, SceGxmRenderTarget *target,
       gxm->ge_scene_width = width;
       gxm->ge_scene_height = height;
       result = ge_alpha_to_stencil(gxm, frame_pixels, frame_stride, frame_format);
-      sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm));
+      sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm, GE_BREAK_STENCIL));
     }
     if (result < 0)
       sceClibPrintf("[VitaMips] GE stencil load failed: 0x%08x\n", result);
@@ -398,7 +415,7 @@ int ge_begin_scene(VitaMipsVitaGxm *gxm, void *frame_pixels,
           gxm->ge_depth_private == private_stencil)))
       return 0;
     gxm->last_stage = "GE endScene target switch";
-    sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm));
+    sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm, GE_BREAK_TARGET));
     gxm->ge_scene_active = 0;
   }
   /* The plane mirrors one framebuffer, so its alpha goes home before another
@@ -543,10 +560,11 @@ int vitamips_vita_gxm_ge_end_list(VitaMipsVitaGxm *gxm)
        fragment notification lets the *next* acquire of this arena (three
        lists from now) know when the GPU is actually done reading it. */
     gxm->last_stage = "GE endScene";
-    result = sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm));
+    result = sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm, GE_BREAK_LIST_END));
   }
   gxm->ge_scene_active = 0;
   gxm->ge_list_active = 0;
+  gxm->ge_list_us += sceKernelGetProcessTimeLow() - gxm->ge_list_started_us;
   vitamips_vita_gxm_unlock(gxm);
   return result;
 }
@@ -563,7 +581,7 @@ int vitamips_vita_gxm_ge_suspend_list(VitaMipsVitaGxm *gxm)
     return -1;
   if (gxm->ge_scene_active) {
     gxm->last_stage = "GE endScene suspend";
-    result = sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm));
+    result = sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm, GE_BREAK_SUSPEND));
     gxm->ge_scene_active = 0;
   }
   gxm->ge_list_active = 0;
@@ -594,7 +612,7 @@ void vitamips_vita_gxm_ge_finish_gpu(VitaMipsVitaGxm *gxm)
 {
   if (gxm->ge_scene_active) {
     gxm->last_stage = "GE endScene readback";
-    sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm));
+    sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm, GE_BREAK_READBACK));
     gxm->ge_scene_active = 0;
   }
   if (gxm->ge_last_fence != 0u) {
@@ -619,7 +637,7 @@ void vitamips_vita_gxm_ge_sync_stencil_alpha(VitaMipsVitaGxm *gxm)
     return;
   if (gxm->ge_scene_active) {
     gxm->last_stage = "GE endScene stencil";
-    sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm));
+    sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm, GE_BREAK_STENCIL));
     gxm->ge_scene_active = 0;
   }
   /* This scene samples the plane, so it does not bind it. */
@@ -628,7 +646,7 @@ void vitamips_vita_gxm_ge_sync_stencil_alpha(VitaMipsVitaGxm *gxm)
                      gxm->ge_stencil_height, 0) >= 0) {
     ge_stencil_to_alpha(gxm);
     gxm->last_stage = "GE endScene stencil";
-    sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm));
+    sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm, GE_BREAK_STENCIL));
     gxm->ge_scene_active = 0;
   }
 }
@@ -676,7 +694,7 @@ void vitamips_vita_gxm_ge_break_for_self_texture(VitaMipsVitaGxm *gxm,
       return;
   }
   gxm->last_stage = "GE endScene self-texture";
-  sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm));
+  sceGxmEndScene(gxm->context, NULL, ge_vertex_arena_signal(gxm, GE_BREAK_SELF_TEXTURE));
   gxm->ge_scene_active = 0;
 }
 

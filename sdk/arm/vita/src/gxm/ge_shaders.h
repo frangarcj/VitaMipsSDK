@@ -141,13 +141,10 @@ static const char ge_fragment_cg[] =
     "return float4(rgb, vColor.a); }";
 
 static const char ge_alpha_fragment_cg[] =
-    GE_ALPHA_HELPERS
     "float4 main(float4 vColor : COLOR, float vFog : TEXCOORD1, "
-    "float3 vFogColor : TEXCOORD2, float2 vClipZW : TEXCOORD4, "
-    "uniform float4 uAlphaTest, "
-    "uniform float4 uAlphaMaskLo, uniform float4 uAlphaMaskHi) : COLOR { "
-    "if (geAlphaPass(vColor.a,uAlphaTest,uAlphaMaskLo,uAlphaMaskHi)<0.5f) "
-    "discard; "
+    "float3 vFogColor : TEXCOORD2, float2 vClipZW : TEXCOORD4"
+    GE_ALPHA_DECLARE ") : COLOR { "
+    GE_ALPHA_DISCARD("vColor.a")
     "float3 rgb = vColor.rgb; "
     GE_FOG("rgb")
     "return float4(rgb, vColor.a); }";
@@ -324,18 +321,15 @@ static const char ge_texture_fragment_cg[] =
     "return float4(rgb, alpha); }";
 
 static const char ge_texture_alpha_fragment_cg[] =
-    GE_ALPHA_HELPERS
     "float4 main(float4 vColor : COLOR, float3 vTexCoord : TEXCOORD0, "
     "float vFog : TEXCOORD1, float3 vFogColor : TEXCOORD2, "
     "float3 vSpecular : TEXCOORD3, "
     "float2 vClipZW : TEXCOORD4, "
-    "uniform sampler2D uTexture, " GE_TFX_UNIFORMS ", "
-    "uniform float4 uAlphaTest, "
-    "uniform float4 uAlphaMaskLo, uniform float4 uAlphaMaskHi) : COLOR { "
+    "uniform sampler2D uTexture, " GE_TFX_UNIFORMS
+    GE_ALPHA_DECLARE ") : COLOR { "
     GE_TFX_BODY
     "float4 result = float4(rgb, alpha); "
-    "if (geAlphaPass(result.a,uAlphaTest,uAlphaMaskLo,uAlphaMaskHi)<0.5f) "
-    "discard; "
+    GE_ALPHA_DISCARD("result.a")
     GE_FOG("result.rgb")
     "return result; }";
 

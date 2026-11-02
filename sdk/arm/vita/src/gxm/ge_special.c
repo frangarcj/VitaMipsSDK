@@ -27,6 +27,11 @@ extern int sceClibPrintf(const char *format, ...)
 #define KEY_LOD (1u << 7)
 #define KEY_LOD_SLOPE (1u << 12)
 #define KEY_PROJECT (1u << 13)
+#define KEY_FOG (1u << 14)
+#define KEY_PIXEL_MASK (1u << 15)
+#define KEY_TFX_REPLACE (1u << 16)
+#define KEY_TFX_MODULATE (1u << 17)
+#define KEY_ALPHA_BITS (1u << 18)
 #define KEY_LOGIC_SHIFT 8u
 
 static const char *const logic_expressions[16] = {
@@ -50,6 +55,61 @@ static int blend_representable(const VitaMipsGeRasterState *raster)
   return 1;
 }
 
+/* The texture function when it needs no more than the texel and the primary
+   colour: REPLACE (3) or MODULATE (0), keeping the texture's alpha. Otherwise -1. */
+static int fast_texture_function(const VitaMipsGeState *state)
+{
+  /* Only lighting makes a secondary colour. These programs take alpha from the
+     texture; with RGB components that is right only where nothing reads alpha. */
+  if (!state->raster.texture_enabled || state->raster.lighting_enabled ||
+      state->texture.color_doubling ||
+      (state->texture.component == 0u &&
+       (state->raster.blend_enabled || state->raster.alpha_test_enabled)))
+    return -1;
+  return state->texture.function == 3u || state->texture.function == 0u ?
+      (int)state->texture.function : -1;
+}
+
+int ge_fast_kind(const VitaMipsGeState *state)
+{
+  int function;
+  int kind = GE_FAST_PLAIN;
+  if (state->raster.fog_enabled)
+    return -1;
+  if (state->raster.texture_enabled) {
+    function = fast_texture_function(state);
+    if (function < 0)
+      return -1;
+    kind = function == 3 ? GE_FAST_REPLACE : GE_FAST_MODULATE;
+  }
+  return kind + (state->raster.alpha_test_enabled ? GE_FAST_ALPHA : 0);
+}
+
+/* Whether the mask keeps some top bits and nothing else. */
+static int alpha_mask_is_step(uint8_t mask)
+{
+  uint8_t low = (uint8_t)(mask & (uint8_t)-mask);
+  return (uint8_t)(mask + low) == 0u;
+}
+
+void ge_alpha_uniforms(const VitaMipsGeRasterState *raster, float test[4],
+                       float *step)
+{
+  /* Below, equal, above: NEVER, ALWAYS, EQUAL, NOTEQUAL, LESS, LEQUAL, GREATER,
+     GEQUAL, as "masked alpha OP reference". */
+  static const uint8_t passes[8][3] = {
+    {0, 0, 0}, {1, 1, 1}, {0, 1, 0}, {1, 0, 1},
+    {1, 0, 0}, {1, 1, 0}, {0, 0, 1}, {0, 1, 1}
+  };
+  const uint8_t *pass = passes[raster->alpha_func & 7u];
+  test[0] = (float)pass[0];
+  test[1] = (float)pass[1];
+  test[2] = (float)pass[2];
+  test[3] = (float)vitamips_ge_alpha_mask_reference(raster->alpha_ref,
+                                                    raster->alpha_mask);
+  *step = 256.0f - (float)raster->alpha_mask;
+}
+
 uint32_t ge_special_key(const VitaMipsGeState *state)
 {
   const VitaMipsGeRasterState *raster = &state->raster;
@@ -67,8 +127,10 @@ uint32_t ge_special_key(const VitaMipsGeState *state)
   int project = raster->texture_enabled && state->texture.map_mode == 1u &&
       (state->vertex_type & VITAMIPS_GE_VTYPE_TRANSFORM_2D) == 0u;
   uint32_t key;
+  int alpha_bits = raster->alpha_test_enabled &&
+      !alpha_mask_is_step(raster->alpha_mask);
   if (!color_test && !logic && raster->mask_rgb == 0u && !dither &&
-      !depth_range && !lod && !project &&
+      !depth_range && !lod && !project && !alpha_bits &&
       (!raster->blend_enabled || blend_representable(raster)))
     return 0u;
   key = KEY_BLEND * (blend != 0);
@@ -76,6 +138,8 @@ uint32_t ge_special_key(const VitaMipsGeState *state)
     key |= KEY_TEXTURE;
   if (raster->alpha_test_enabled)
     key |= KEY_ALPHA_TEST;
+  if (alpha_bits)
+    key |= KEY_ALPHA_BITS;
   if (color_test)
     key |= KEY_COLOR_TEST;
   if (dither)
@@ -90,6 +154,14 @@ uint32_t ge_special_key(const VitaMipsGeState *state)
     key |= KEY_PROJECT;
   if (logic)
     key |= KEY_LOGIC | ((uint32_t)raster->logic_op << KEY_LOGIC_SHIFT);
+  if (raster->fog_enabled)
+    key |= KEY_FOG;
+  if (raster->mask_rgb != 0u)
+    key |= KEY_PIXEL_MASK;
+  if (fast_texture_function(state) == 3)
+    key |= KEY_TFX_REPLACE;
+  else if (fast_texture_function(state) == 0)
+    key |= KEY_TFX_MODULATE;
   /* Nonzero even for a plain pixel mask. */
   return key | (1u << 31);
 }
@@ -105,21 +177,27 @@ static void append(char *buffer, size_t size, const char *text)
 static void build_source(uint32_t key, char *b, size_t n)
 {
   b[0] = '\0';
-  if (key & KEY_ALPHA_TEST)
+  if (key & KEY_ALPHA_BITS)
     append(b, n, GE_ALPHA_HELPERS);
   append(b, n, "__nativecolor __regformat unsigned char4 main("
-               "float4 vColor : COLOR, float vFog : TEXCOORD1, "
-               "float3 vFogColor : TEXCOORD2, "
+               "float4 vColor : COLOR, "
                "__regformat unsigned char4 fb : FRAGCOLOR, "
-               "float2 vClipZW : TEXCOORD4, "
-               "uniform float3 uQuant, uniform float4 uPixelMask");
+               "uniform float3 uQuant");
+  if (key & KEY_FOG)
+    append(b, n, ", float vFog : TEXCOORD1, float3 vFogColor : TEXCOORD2");
+  if (key & (KEY_FOG | KEY_DEPTH_RANGE))
+    append(b, n, ", float2 vClipZW : TEXCOORD4");
+  if (key & KEY_PIXEL_MASK)
+    append(b, n, ", uniform float4 uPixelMask");
   if (key & KEY_TEXTURE)
-    append(b, n, ", float3 vTexCoord : TEXCOORD0, "
-                 "float3 vSpecular : TEXCOORD3, uniform sampler2D uTexture, "
-                 GE_TFX_UNIFORMS);
-  if (key & KEY_ALPHA_TEST)
+    append(b, n, ", float3 vTexCoord : TEXCOORD0, uniform sampler2D uTexture");
+  if ((key & KEY_TEXTURE) && !(key & (KEY_TFX_REPLACE | KEY_TFX_MODULATE)))
+    append(b, n, ", float3 vSpecular : TEXCOORD3, " GE_TFX_UNIFORMS);
+  if (key & KEY_ALPHA_BITS)
     append(b, n, ", uniform float4 uAlphaTest, uniform float4 uAlphaMaskLo, "
                  "uniform float4 uAlphaMaskHi");
+  else if (key & KEY_ALPHA_TEST)
+    append(b, n, GE_ALPHA_DECLARE);
   if (key & KEY_COLOR_TEST)
     append(b, n, ", uniform float4 uColorTest, uniform float3 uColorMask");
   if (key & KEY_BLEND)
@@ -127,10 +205,7 @@ static void build_source(uint32_t key, char *b, size_t n)
                  "uniform float4 uDstF, uniform float3 uDstK, "
                  "uniform float uBlendOp");
   if (key & KEY_DITHER)
-    append(b, n, ", float4 wpos : WPOS");
-  if (key & KEY_DITHER)
-    append(b, n, ", uniform float4 uDither0, uniform float4 uDither1, "
-                 "uniform float4 uDither2, uniform float4 uDither3");
+    append(b, n, ", float4 wpos : WPOS, uniform sampler2D uDitherMap");
   if (key & KEY_DEPTH_RANGE)
     append(b, n, ", uniform float4 uDepthRange");
   if (key & KEY_LOD_SLOPE)
@@ -142,29 +217,36 @@ static void build_source(uint32_t key, char *b, size_t n)
     append(b, n, "float2 uv = vTexCoord.z > 0.0f ? vTexCoord.xy / vTexCoord.z : "
                  "float2(0.99998474f, 0.99998474f); ");
   else if (key & KEY_TEXTURE)
-    append(b, n, "float2 uv = vTexCoord.xy / vTexCoord.z; ");
+    append(b, n, "float2 uv = vTexCoord.xy; ");
   if (key & KEY_LOD) {
     append(b, n, "float lod = uLod.x; ");
     if (key & KEY_LOD_SLOPE)
       append(b, n, "lod += log2(abs(vW)) * uLod.z; ");
     /* Without a mip filter the level rounds up from its half. */
     append(b, n, "if (uLod.y > 0.5f) lod = floor(lod + 0.5f); "
-                 "float4 t = tex2Dlod(uTexture, float4(uv, 0.0f, max(lod, 0.0f))); "
-                 GE_TFX_COMBINE "c = float4(rgb, alpha); ");
+                 "float4 t = tex2Dlod(uTexture, float4(uv, 0.0f, max(lod, 0.0f))); ");
   } else if (key & KEY_TEXTURE) {
-    append(b, n, "float4 t = tex2D(uTexture, uv); " GE_TFX_COMBINE
-                 "c = float4(rgb, alpha); ");
+    append(b, n, "float4 t = tex2D(uTexture, uv); ");
   }
-  if (!(key & KEY_TEXTURE))
+  if (key & KEY_TFX_REPLACE)
+    append(b, n, "c = t; ");
+  else if (key & KEY_TFX_MODULATE)
+    append(b, n, "c = t*vColor; ");
+  else if (key & KEY_TEXTURE)
+    append(b, n, GE_TFX_COMBINE "c = float4(rgb, alpha); ");
+  else
     append(b, n, "c = vColor; ");
   if (key & KEY_DEPTH_RANGE)
     append(b, n, "float z = uDepthRange.z + uDepthRange.w*vClipZW.x/vClipZW.y; "
                  "if (z < uDepthRange.x || z > uDepthRange.y) discard; ");
-  if (key & KEY_ALPHA_TEST)
+  if (key & KEY_ALPHA_BITS)
     append(b, n, "if (geAlphaPass(c.a,uAlphaTest,uAlphaMaskLo,uAlphaMaskHi)"
                  "<0.5f) discard; ");
+  else if (key & KEY_ALPHA_TEST)
+    append(b, n, GE_ALPHA_DISCARD("c.a"));
   /* Fog comes before the colour test. */
-  append(b, n, GE_FOG("c.rgb"));
+  if (key & KEY_FOG)
+    append(b, n, GE_FOG("c.rgb"));
   if (key & KEY_COLOR_TEST)
     append(b, n, "{ unsigned char4 ct = (unsigned char4)"
                  "float4(floor(saturate(c.rgb)*255.0f+0.5f), 0.0f); "
@@ -201,12 +283,10 @@ static void build_source(uint32_t key, char *b, size_t n)
                  "c.rgb = saturate(r); } ");
   append(b, n, "float3 v = floor(saturate(c.rgb)*255.0f+0.5f); ");
   if (key & KEY_DITHER)
-    append(b, n, "{ float2 dp = floor(wpos.xy)-4.0f*floor(wpos.xy*0.25f); "
-                 "float4 dr = dp.y < 0.5f ? uDither0 : dp.y < 1.5f ? uDither1 : "
-                 "dp.y < 2.5f ? uDither2 : uDither3; "
-                 "float dv = dp.x < 0.5f ? dr.x : dp.x < 1.5f ? dr.y : "
-                 "dp.x < 2.5f ? dr.z : dr.w; "
-                 "v = clamp(v+dv, 0.0f, 255.0f); } ");
+    /* The map holds value+128. The extra quarter keeps an exact multiple of the
+       quantum from rounding below it. */
+    append(b, n, "v = clamp(v + tex2D(uDitherMap, wpos.xy*0.25f).x*255.0f - "
+                 "127.75f, 0.0f, 255.0f); ");
   /* The GE truncates to the target's bits; expand the way the surface will. */
   append(b, n, "v = floor(v/uQuant)*uQuant; ");
   append(b, n, "unsigned char4 s = (unsigned char4)float4(v, 0.0f); "
@@ -215,8 +295,11 @@ static void build_source(uint32_t key, char *b, size_t n)
     append(b, n, logic_expressions[(key >> KEY_LOGIC_SHIFT) & 15u]);
   else
     append(b, n, "s");
-  append(b, n, "; unsigned char4 m = (unsigned char4)uPixelMask; "
-               "o = (o & ~m) | (d & m); o.a = d.a; return o; }");
+  append(b, n, "; ");
+  if (key & KEY_PIXEL_MASK)
+    append(b, n, "unsigned char4 m = (unsigned char4)uPixelMask; "
+                 "o = (o & ~m) | (d & m); ");
+  append(b, n, "o.a = d.a; return o; }");
 }
 
 #define FIND(gxp, name) sceGxmProgramFindParameterByName(gxp, name)
@@ -525,6 +608,7 @@ static VitaMipsGxmSpecial *special_for_key(VitaMipsVitaGxm *gxm, uint32_t key)
   entry->alpha_test = FIND(entry->gxp, "uAlphaTest");
   entry->alpha_mask_lo = FIND(entry->gxp, "uAlphaMaskLo");
   entry->alpha_mask_hi = FIND(entry->gxp, "uAlphaMaskHi");
+  entry->alpha_step = FIND(entry->gxp, "uAlphaStep");
   entry->color_test = FIND(entry->gxp, "uColorTest");
   entry->color_mask = FIND(entry->gxp, "uColorMask");
   entry->src_f = FIND(entry->gxp, "uSrcF");
@@ -532,10 +616,7 @@ static VitaMipsGxmSpecial *special_for_key(VitaMipsVitaGxm *gxm, uint32_t key)
   entry->dst_f = FIND(entry->gxp, "uDstF");
   entry->dst_k = FIND(entry->gxp, "uDstK");
   entry->blend_op = FIND(entry->gxp, "uBlendOp");
-  entry->dither[0] = FIND(entry->gxp, "uDither0");
-  entry->dither[1] = FIND(entry->gxp, "uDither1");
-  entry->dither[2] = FIND(entry->gxp, "uDither2");
-  entry->dither[3] = FIND(entry->gxp, "uDither3");
+  entry->dither_map = FIND(entry->gxp, "uDitherMap");
   entry->depth_range = FIND(entry->gxp, "uDepthRange");
   entry->lod = FIND(entry->gxp, "uLod");
   entry->sampler = FIND(entry->gxp, "uTexture");
@@ -639,6 +720,8 @@ static void preload_special(void *context, const char *name)
     special_for_key(gxm, key);
 }
 
+static void ge_fast_preload(VitaMipsVitaGxm *gxm);
+
 /* Loads the variants earlier runs compiled, so a draw does not stall the GE worker
    the first time it needs one, which a guest sees as dropped frames. */
 void ge_special_preload(VitaMipsVitaGxm *gxm)
@@ -649,7 +732,133 @@ void ge_special_preload(VitaMipsVitaGxm *gxm)
   gxm->ge_stencil_stepped = 0;
   alpha_stencil_ready(gxm);
   vitamips_vita_shader_disk_cache_list("ge_sp_", preload_special, gxm);
+  ge_fast_preload(gxm);
   gxm->ge_special_preloading = 0;
+}
+
+#define DITHER_MAP_SLOTS 256u
+#define DITHER_MAP_BYTES 32u /* Four rows of a linear U8 texture, 8 bytes each. */
+
+/* The texture for the current matrix. A game keeps one matrix or sets few, so with
+   this many slots the one reused is long done with by the GPU. */
+static int dither_map_update(VitaMipsVitaGxm *gxm,
+                             const VitaMipsGeRasterState *raster)
+{
+  uint8_t *map;
+  uint32_t row;
+  uint32_t column;
+  if (gxm->ge_dither_valid &&
+      !memcmp(gxm->ge_dither_rows, raster->dither_rows,
+              sizeof(gxm->ge_dither_rows)))
+    return 0;
+  if (!gxm->ge_dither_memory) {
+    gxm->ge_dither_memory = vitamips_vita_gxm_alloc(
+        DITHER_MAP_SLOTS * DITHER_MAP_BYTES, SCE_GXM_MEMORY_ATTRIB_READ,
+        &gxm->ge_dither_uid);
+    if (!gxm->ge_dither_memory)
+      return -1;
+  }
+  map = gxm->ge_dither_memory + gxm->ge_dither_slot * DITHER_MAP_BYTES;
+  gxm->ge_dither_slot = (gxm->ge_dither_slot + 1u) % DITHER_MAP_SLOTS;
+  for (row = 0u; row < 4u; row++)
+    for (column = 0u; column < 4u; column++) {
+      int nibble = (raster->dither_rows[row] >> (column * 4u)) & 15;
+      map[row * 8u + column] = (uint8_t)((nibble >= 8 ? nibble - 16 : nibble) + 128);
+    }
+  if (sceGxmTextureInitLinear(&gxm->ge_dither_texture, map,
+                              SCE_GXM_TEXTURE_FORMAT_U8_111R, 4u, 4u, 0u) < 0)
+    return -1;
+  sceGxmTextureSetUAddrMode(&gxm->ge_dither_texture, SCE_GXM_TEXTURE_ADDR_REPEAT);
+  sceGxmTextureSetVAddrMode(&gxm->ge_dither_texture, SCE_GXM_TEXTURE_ADDR_REPEAT);
+  memcpy(gxm->ge_dither_rows, raster->dither_rows, sizeof(gxm->ge_dither_rows));
+  gxm->ge_dither_valid = 1;
+  return 0;
+}
+
+static const char *const fast_names[GE_FAST_KINDS] = {
+  "ge_fast_plain", "ge_fast_replace", "ge_fast_modulate",
+  "ge_fast_plain_alpha", "ge_fast_replace_alpha", "ge_fast_modulate_alpha"
+};
+static const char *const fast_sources[GE_FAST_KINDS] = {
+  "float4 main(float4 vColor : COLOR) : COLOR { return vColor; }",
+  "float4 main(float2 vTexCoord : TEXCOORD0, uniform sampler2D uTexture) : COLOR "
+  "{ return tex2D(uTexture, vTexCoord); }",
+  "float4 main(float4 vColor : COLOR, float2 vTexCoord : TEXCOORD0, "
+  "uniform sampler2D uTexture) : COLOR "
+  "{ return tex2D(uTexture, vTexCoord)*vColor; }",
+  "float4 main(float4 vColor : COLOR" GE_ALPHA_DECLARE ") : COLOR { "
+  GE_ALPHA_DISCARD("vColor.a") "return vColor; }",
+  "float4 main(float2 vTexCoord : TEXCOORD0, uniform sampler2D uTexture"
+  GE_ALPHA_DECLARE ") : COLOR { float4 c = tex2D(uTexture, vTexCoord); "
+  GE_ALPHA_DISCARD("c.a") "return c; }",
+  "float4 main(float4 vColor : COLOR, float2 vTexCoord : TEXCOORD0, "
+  "uniform sampler2D uTexture" GE_ALPHA_DECLARE ") : COLOR { "
+  "float4 c = tex2D(uTexture, vTexCoord)*vColor; "
+  GE_ALPHA_DISCARD("c.a") "return c; }"
+};
+
+SceGxmShaderPatcherId ge_fast_id(VitaMipsVitaGxm *gxm, int kind)
+{
+  if (!gxm->ge_fast_gxp[kind]) {
+    gxm->last_stage = "compile GE fast Cg";
+    gxm->ge_fast_gxp[kind] =
+        compile_special(gxm, fast_names[kind], fast_sources[kind]);
+    if (!gxm->ge_fast_gxp[kind]) {
+      if (!gxm->ge_special_preloading)
+        sceClibPrintf("[VitaMips] GE fast shader %s failed\n", fast_names[kind]);
+      return NULL;
+    }
+    if (sceGxmShaderPatcherRegisterProgram(gxm->patcher, gxm->ge_fast_gxp[kind],
+                                           &gxm->ge_fast_ids[kind]) < 0) {
+      free(gxm->ge_fast_gxp[kind]);
+      gxm->ge_fast_gxp[kind] = NULL;
+      return NULL;
+    }
+    gxm->ge_fast_alpha_test[kind] = FIND(gxm->ge_fast_gxp[kind], "uAlphaTest");
+    gxm->ge_fast_alpha_step[kind] = FIND(gxm->ge_fast_gxp[kind], "uAlphaStep");
+  }
+  return gxm->ge_fast_ids[kind];
+}
+
+static void ge_fast_preload(VitaMipsVitaGxm *gxm)
+{
+  int kind;
+  for (kind = 0; kind < GE_FAST_KINDS; kind++)
+    ge_fast_id(gxm, kind);
+}
+
+SceGxmFragmentProgram *ge_fast_program(VitaMipsVitaGxm *gxm, int kind,
+                                       int transformed_2d)
+{
+  SceGxmFragmentProgram **program =
+      &gxm->ge_fast_programs[kind][transformed_2d ? 1 : 0];
+  if (!*program) {
+    SceGxmShaderPatcherId id = ge_fast_id(gxm, kind);
+    SceGxmBlendInfo rgb_only;
+    const SceGxmProgram *vertex_gxp = kind % GE_FAST_ALPHA == GE_FAST_PLAIN ?
+        (transformed_2d ? gxm->ge_vertex_gxp : gxm->ge_vertex_3d_gxp) :
+        (transformed_2d ? gxm->ge_texture_vertex_gxp :
+                          gxm->ge_texture_vertex_3d_gxp);
+    if (!id)
+      return NULL;
+    memset(&rgb_only, 0, sizeof(rgb_only));
+    rgb_only.colorMask = SCE_GXM_COLOR_MASK_R | SCE_GXM_COLOR_MASK_G |
+                         SCE_GXM_COLOR_MASK_B;
+    rgb_only.colorFunc = SCE_GXM_BLEND_FUNC_NONE;
+    rgb_only.alphaFunc = SCE_GXM_BLEND_FUNC_NONE;
+    rgb_only.colorSrc = SCE_GXM_BLEND_FACTOR_ONE;
+    rgb_only.colorDst = SCE_GXM_BLEND_FACTOR_ZERO;
+    rgb_only.alphaSrc = SCE_GXM_BLEND_FACTOR_ONE;
+    rgb_only.alphaDst = SCE_GXM_BLEND_FACTOR_ZERO;
+    gxm->last_stage = "create GE fast fragment program";
+    if (sceGxmShaderPatcherCreateFragmentProgram(
+            gxm->patcher, id, SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
+            SCE_GXM_MULTISAMPLE_NONE, &rgb_only, vertex_gxp, program) < 0) {
+      *program = NULL;
+      return NULL;
+    }
+  }
+  return *program;
 }
 
 int ge_special_bind(VitaMipsVitaGxm *gxm, uint32_t key,
@@ -663,7 +872,6 @@ int ge_special_bind(VitaMipsVitaGxm *gxm, uint32_t key,
   float values[8];
   float k[3];
   int result;
-  uint32_t row;
 
   if (!entry)
     return -1;
@@ -713,7 +921,12 @@ int ge_special_bind(VitaMipsVitaGxm *gxm, uint32_t key,
              texture)) < 0)
       return result;
   }
-  if (key & KEY_ALPHA_TEST) {
+  if ((key & KEY_ALPHA_TEST) && !(key & KEY_ALPHA_BITS)) {
+    ge_alpha_uniforms(raster, values, &values[4]);
+    if ((result = set_uniform(uniforms, entry->alpha_test, 4u, values)) < 0 ||
+        (result = set_uniform(uniforms, entry->alpha_step, 1u, &values[4])) < 0)
+      return result;
+  } else if (key & KEY_ALPHA_TEST) {
     values[0] = 1.0f;
     values[1] = (float)raster->alpha_func;
     values[2] = (float)vitamips_ge_alpha_mask_reference(raster->alpha_ref,
@@ -758,17 +971,13 @@ int ge_special_bind(VitaMipsVitaGxm *gxm, uint32_t key,
     if ((result = set_uniform(uniforms, entry->blend_op, 1u, values)) < 0)
       return result;
   }
-  if (key & KEY_DITHER) {
-    for (row = 0u; row < 4u; row++) {
-      uint32_t column;
-      for (column = 0u; column < 4u; column++) {
-        int nibble = (raster->dither_rows[row] >> (column * 4u)) & 15;
-        values[column] = (float)(nibble >= 8 ? nibble - 16 : nibble);
-      }
-      if ((result = set_uniform(uniforms, entry->dither[row], 4u, values)) < 0)
-        return result;
-    }
-  }
+  if ((key & KEY_DITHER) &&
+      (dither_map_update(gxm, raster) < 0 ||
+       (result = sceGxmSetFragmentTexture(
+            gxm->context,
+            sceGxmProgramParameterGetResourceIndex(entry->dither_map),
+            &gxm->ge_dither_texture)) < 0))
+    return -1;
   if (key & KEY_LOD) {
     /* SLOPE: the GE adds a level to log2(slope) and log2(w), from probes. */
     values[0] = (float)state->texture.level_bias_16 / 16.0f;

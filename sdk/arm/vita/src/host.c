@@ -458,6 +458,20 @@ int vitamips_host_start(VitaMipsHost *host)
   return 0;
 }
 
+/* The frame of the latest vblank, once the GXM mutex is free. */
+static void host_retry_scanout(VitaMipsHost *host)
+{
+  const VitaMipsDisplayConfig *config = &host->display_active;
+  void *pixels = vitamips_vita_map_mips(
+      &host->platform, config->framebuffer,
+      config->buffer_width * config->height *
+          (config->pixel_format == 3u ? 4u : 2u));
+  host->scanout_retry = pixels &&
+      vitamips_vita_gxm_scanout_retry(host->gxm, pixels, config->width,
+                                      config->height, config->buffer_width,
+                                      config->pixel_format) == 2;
+}
+
 static void host_tick_display(VitaMipsHost *host, uint32_t vblank)
 {
   VitaMipsDisplayConfig config;
@@ -488,9 +502,16 @@ static void host_tick_display(VitaMipsHost *host, uint32_t vblank)
       }
     }
   }
+  /* Like the display hardware, keep showing the last framebuffer that took effect
+     while a newer one waits for its vblank, rather than show nothing. A guest that
+     swaps just after vblank would otherwise lose every other frame. */
   if (vitamips_display_read(host->psp_display, &config) &&
-      config.framebuffer &&
-      (int32_t)(vblank - config.activate_vcount) >= 0 &&
+      (int32_t)(vblank - config.activate_vcount) >= 0) {
+    host->display_active = config;
+  } else {
+    config = host->display_active;
+  }
+  if (config.framebuffer &&
       ((config.width == VITAMIPS_DISPLAY_WIDTH &&
         config.height == VITAMIPS_DISPLAY_HEIGHT) ||
        (config.width == VITAMIPS_VITA_WIDTH &&
@@ -509,6 +530,9 @@ static void host_tick_display(VitaMipsHost *host, uint32_t vblank)
       int scanout_result = vitamips_vita_gxm_scanout_memory(
           host->gxm, pixels, config.width, config.height,
           config.buffer_width, config.pixel_format);
+      /* A GE list holds the mutex for about a millisecond, and guests send theirs
+         around vblank too: try again on the next ticks rather than lose the frame. */
+      host->scanout_retry = scanout_result == 2;
       {
         /* Success (0), a full flip queue (1) and GE mutex contention (2)
            commonly alternate under load. Log each normal outcome once so
@@ -599,6 +623,8 @@ int vitamips_host_tick(VitaMipsHost *host)
   }
   if (host->psp_display && vblank != host->last_vblank)
     host_tick_display(host, vblank);
+  else if (host->scanout_retry)
+    host_retry_scanout(host);
   vitamips_arm_log_drain(host->platform.shared, host->log_sink,
                          host->log_sink_context);
   if (host->platform.shared->exception_count != 0u)

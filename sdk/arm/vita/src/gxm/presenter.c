@@ -17,8 +17,15 @@ int vitamips_vita_gxm_present_locked(VitaMipsVitaGxm *gxm,
      is one flip short. */
   __sync_fetch_and_add(&vitamips_gxm_pending_flips, 1);
 #ifdef VITAMIPS_RAZOR
-  sceGxmPadHeartbeat(&gxm->surfaces[gxm->back], gxm->display_sync[gxm->back]);
-  vitamips_razor_frame();
+  /* A frame for Razor holds some GE work, not only a scanout of the last one. */
+  {
+    static uint32_t last_scenes;
+    if (gxm->ge_scene_count != last_scenes) {
+      last_scenes = gxm->ge_scene_count;
+      sceGxmPadHeartbeat(&gxm->surfaces[gxm->back], gxm->display_sync[gxm->back]);
+      vitamips_razor_frame();
+    }
+  }
 #endif
   gxm->display_result = sceGxmDisplayQueueAddEntry(
       gxm->display_sync[gxm->front], gxm->display_sync[gxm->back], &base);

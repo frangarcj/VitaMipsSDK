@@ -29,6 +29,12 @@ int vitamips_vita_gxm_scanout_memory(VitaMipsVitaGxm *gxm, const void *pixels,
                                      uint32_t width, uint32_t height,
                                      uint32_t stride_pixels,
                                      uint32_t pixel_format);
+/* scanout_memory again for a vblank it skipped: 2 if the mutex is still held. */
+int vitamips_vita_gxm_scanout_retry(VitaMipsVitaGxm *gxm, const void *pixels,
+                                    uint32_t width, uint32_t height,
+                                    uint32_t stride_pixels,
+                                    uint32_t pixel_format);
+uint32_t vitamips_vita_gxm_scanout_retries(const VitaMipsVitaGxm *gxm);
 /* Count of vblanks where scanout_memory found the GXM mutex held by an
    in-progress GE list (sceKernelTryLockMutex busy) and skipped rather than
    blocked; a nonzero rate under a heavy GE workload is expected, not an
@@ -124,6 +130,12 @@ int vitamips_vita_gxm_ge_transfer(VitaMipsVitaGxm *gxm, const void *gpu_source,
                                   uint32_t dst_y, uint32_t width,
                                   uint32_t height, uint32_t bpp);
 uint32_t vitamips_vita_gxm_ge_last_fence(const VitaMipsVitaGxm *gxm);
+/* Why GE scenes ended, in the order of GE_BREAK_*: each one costs a scene. */
+#define VITAMIPS_GXM_GE_BREAK_KINDS 7u
+const uint32_t *vitamips_vita_gxm_ge_scene_breaks(const VitaMipsVitaGxm *gxm);
+/* Microseconds the GE worker spent in whole lists, and staging textures in them. */
+uint64_t vitamips_vita_gxm_ge_list_us(const VitaMipsVitaGxm *gxm);
+uint64_t vitamips_vita_gxm_ge_stage_us(const VitaMipsVitaGxm *gxm);
 uint32_t vitamips_vita_gxm_ge_scene_count(const VitaMipsVitaGxm *gxm);
 uint32_t vitamips_vita_gxm_ge_list_count(const VitaMipsVitaGxm *gxm);
 uint32_t vitamips_vita_gxm_ge_completed_fence(const VitaMipsVitaGxm *gxm);
