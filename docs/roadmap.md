@@ -1323,8 +1323,9 @@ redefinen como etapas del port:
         y la imagen se ve bien. Se colgaba a los 14 s: `vpool_buf[1]` de SuperPSX caía sobre el estado de
         display en `0x08101000`, dentro de la sección GE-visible, y dejaba `vblank_sequence` impar para
         siempre; el estado está ahora en `0xA803F000`. El negro tras la intro era el juego esperando un botón.
-        Velocidad: logos e intro 83-98 %, carga 35 %, **nivel 22 %**. Falta medir el nivel: `Scheduler` 45 %,
-        33 ms de worker por lista, scanout a 40 fps; no se sabe aún si limita la GPU o el worker.
+        Velocidad: logos e intro 83-98 %, carga 35 %, **nivel 22 %**. En el nivel el frame son ~59 ms: ~31 ms de
+        MIPS y ~28 ms esperando a que el worker ARM acabe la lista anterior (1296 draws, ~39 ms de lista). La GPU
+        solo gasta ~7 ms estimados. El siguiente paso es bajar el coste del worker por draw, o agrupar draws.
   - [x] Pruebas desatendidas: `VITAMIPS_RUN_SECONDS` mantiene la consola
         despierta con PowerLock y `sceKernelPowerTick`, y sale limpia al acabar.
 - [ ] Etapa 3: SPU por el servicio de audio (bloques 512, pacing upstream

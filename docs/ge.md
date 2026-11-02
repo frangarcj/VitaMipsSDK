@@ -116,8 +116,10 @@ The rules that make this hold:
 - `vTexCoord.z` is 1 everywhere but `KEY_PROJECT`, so nothing else divides by it. That
   also makes the sample a plain one, which needs no dependent read.
 
-Draws from guests such as games cost the worker more than the GPU: in Crash Bandicoot on SuperPSX, about
-8.6 ms of ARM time per list on average against about 6 ms of GPU for a heavy frame. A
+Games cost the worker more than the GPU. In Crash Bandicoot's first level on SuperPSX, a list of about
+1300 draws takes about 39 ms of ARM time, some 30 µs per draw, against an estimated 7 ms of GPU, so the
+guest waits for the worker. A lighter phase, at 37 vertices per draw, spent 52 µs on each draw and 16 µs on
+each palette load. A
 `sceGuTexImage` flushes the texture cache, so every palette draw misses it and hashes its CLUT:
 that path has to stay cheap. The cache rejects on address, CLUT and format before comparing whole
 descriptors.

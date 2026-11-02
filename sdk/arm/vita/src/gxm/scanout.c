@@ -246,6 +246,16 @@ static int scanout_locked(VitaMipsVitaGxm *gxm, const void *pixels,
      1ms clock the MIPS paces itself with. Skip; next vblank retries. */
   if (vitamips_gxm_pending_flips >= (int)(VITAMIPS_GXM_BUFFER_COUNT - 1u))
     return 1;
+#ifdef VITAMIPS_RAZOR
+  /* A capture runs from one flip to the next, so a flip without GE work behind it
+     would leave a capture holding only a scanout. */
+  {
+    static uint32_t last_scenes;
+    if (gxm->ge_scene_count == last_scenes)
+      return 1;
+    last_scenes = gxm->ge_scene_count;
+  }
+#endif
   if (!gxm->initialized || !pixels || pixel_format > 3u ||
       stride_pixels < width || width == 0u || height == 0u ||
       width > VITAMIPS_GXM_WIDTH || height > VITAMIPS_GXM_HEIGHT ||
