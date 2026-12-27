@@ -2,7 +2,7 @@
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-VITA_IP=${VITA_IP:-192.168.0.30}
+VITA_IP=${VITA_IP:?Set VITA_IP to the address of your PS Vita}
 FTP_PORT=${FTP_PORT:-1337}
 REMOTE=${REMOTE:-/ux0:/data/VitaMips/ge-frame.ppm}
 OUTPUT=${1:-$ROOT/ge-frame.ppm}

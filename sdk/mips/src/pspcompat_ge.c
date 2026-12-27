@@ -1025,7 +1025,7 @@ unsigned int sceGeGetCmd(int command)
 
 int sceGeGetMtx(int type, void *matrix)
 {
-  uint32_t scratch[16] __attribute__((aligned(64)));
+  uint32_t scratch[16] __attribute__((aligned(64))) = {0u};
   uint32_t count = type == 10 ? 16u : 12u;
   uint32_t index;
   int result;

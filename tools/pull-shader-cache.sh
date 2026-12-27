@@ -4,7 +4,7 @@
 # that have been drawn exist. One FTP connection at a time.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-IP=${VITA_IP:-192.168.0.25}
+IP=${VITA_IP:?Set VITA_IP to the address of your PS Vita}
 BASE="ftp://$IP:1337/ux0:/data/VitaMips/shadercache"
 OUT="$ROOT/runner/vita/shadercache"
 mkdir -p "$OUT"

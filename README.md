@@ -1,13 +1,30 @@
 # VitaMipsSDK
 
-VitaMipsSDK is a bilateral SDK for bare-metal Allegrex applications running
-inside the PS Vita compatibility processor. MIPS code uses a small native
-runtime and Kermit transport; ARM code owns platform services such as display,
-input, audio and files.
+VitaMipsSDK is an experimental SDK for running bare-metal MIPS code on the
+PS Vita’s Allegrex compatibility processor. Your MIPS program can use familiar
+PSPSDK APIs. A companion ARM application handles display, input, audio and
+files, and translates supported PSP graphics commands to Vita GXM.
 
-Current version: **0.1.0-dev**. The active build is self-contained in this
-tree. The separately cloned upstream `VitaMips` PoC is retained only as
-historical reference and is not a build dependency.
+Current version: **0.1.0-dev**. Based on [VitaMips](https://github.com/TheOfficialFloW/VitaMips)
+by TheFloW. See [NOTICE.md](NOTICE.md) for credits and licensing.
+
+## Try it
+
+Install PSPDEV and VitaSDK, set `PSPDEV` and `VITASDK` to their installation
+directories and add both `bin` directories to your `PATH`.
+
+```sh
+VITAMIPS_SAMPLE=01-hello-libc ./build.sh
+```
+
+Install the resulting VPK from `dist/` on a homebrew-enabled Vita. For a graphics
+experiment, change a colour in a `draw_triangle` call in the [GU sample](samples/15-gu-triangle/main.c)
+and build it with `VITAMIPS_SAMPLE=15-gu-triangle ./build.sh`. If something breaks, please
+open an issue with the sample name, toolchain versions and steps to reproduce.
+
+Before using the optional network scripts (`deploy.sh`, `capture-frame.sh`
+or `tools/pull-shader-cache.sh`), set `VITA_IP` to your console’s IP address
+with `export VITA_IP=...`.
 
 ## Tree
 
@@ -40,7 +57,7 @@ make regression-mips      # build the extracted triangle payload
 make                      # both
 ```
 
-The complete Vita build is also self-contained:
+Build the default Vita application or select a sample by directory name. Some optional samples require external assets.
 
 ```sh
 ./build.sh

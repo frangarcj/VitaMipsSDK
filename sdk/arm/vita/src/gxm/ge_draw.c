@@ -360,13 +360,13 @@ int vitamips_vita_gxm_ge_clear(VitaMipsVitaGxm *gxm,
       y2 = vertices[index].y;
   }
   destination[0] = (VitaMipsGeVertex){
-      color, x1, y1, depth, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0u};
+      color, x1, y1, depth, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0u, 0.0f};
   destination[1] = (VitaMipsGeVertex){
       color, (float)x1 + 2.0f * (float)(x2 - x1), y1, depth, 0.0f, 0.0f,
-      0.0f, 0.0f, 1.0f, 1.0f, 0u};
+      0.0f, 0.0f, 1.0f, 1.0f, 0u, 0.0f};
   destination[2] = (VitaMipsGeVertex){
       color, x1, (float)y1 + 2.0f * (float)(y2 - y1), depth, 0.0f, 0.0f,
-      0.0f, 0.0f, 1.0f, 1.0f, 0u};
+      0.0f, 0.0f, 1.0f, 1.0f, 0u, 0.0f};
 
   /* D16 and S8 cannot share one GXM surface. A PSP clear that requests both
      therefore becomes two identical draws: color+depth into the PSP-visible

@@ -4,7 +4,7 @@ set -eu
 # Safe VitaMips deploy loop. Every network child is tracked and terminated by
 # cleanup, and a lock prevents concurrent FTP/debug sessions.
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-VITA_IP=${VITA_IP:-192.168.0.30}
+VITA_IP=${VITA_IP:?Set VITA_IP to the address of your PS Vita}
 TITLE_ID=${TITLE_ID:-VITAMIPS0}
 FTP_PORT=${FTP_PORT:-1337}
 COMPANION_PORT=${COMPANION_PORT:-1338}

@@ -11,3 +11,8 @@
 # may still be committed explicitly with `git add -f`.
 /*.ppm
 /*.png
+
+# Local editor settings and research artifacts
+/.vscode/
+/.claude/
+/reverse/
