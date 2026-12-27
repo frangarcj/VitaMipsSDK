@@ -3,9 +3,8 @@
 VitaMipsSDK is released under the GNU General Public License version 3. See `LICENSE`.
 
 It is a derivative work of [VitaMips](https://github.com/TheOfficialFloW/VitaMips) by
-TheFloW, whose README also credits xerpi. That repository publishes no licence, so this
-notice cannot grant rights over the parts derived from it. Permission from its authors
-is needed before those parts are distributed under GPLv3.
+TheFloW, whose README also credits xerpi. TheFloW has granted permission to
+distribute the portions derived from VitaMips as part of VitaMipsSDK under GPLv3.
 
 Other material it contains or follows:
 
