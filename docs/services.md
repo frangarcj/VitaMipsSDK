@@ -52,7 +52,10 @@ lo comparten legalmente con commands distintos). Los servicios nuevos se
 registran ARM-side **antes de arrancar el transporte** con
 `vitamips_arm_service_table_add_dynamic`, que asigna determinísticamente el
 modo libre más bajo no reservado (compartiendo el menos cargado si se
-agotan) y deriva el canal de la política de routing Sony. La negociación es
+agotan) y deriva el canal de la política de routing Sony. El modo 0 nunca se
+asigna: SceCompat crea su semáforo con cuenta 1 y los demás con 0, así que en
+el primer arranque tras encender la consola el worker consume una request que
+no existe y el índice de lectura queda desplazado. La negociación es
 descubrimiento: no asigna en caliente, informa de lo asignado al arrancar.
 
 ## Serialización
