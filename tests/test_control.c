@@ -66,6 +66,7 @@ int main(void)
   /* The frozen legacy map reserves its modes; IDs are unique. */
   vitamips_arm_service_table_init(&table);
   CHECK(table.mode_reserved[VITAMIPS_CONTROL_MODE] == 1u);
+  CHECK(table.mode_reserved[0] == 1u);
   descriptor = make_descriptor(VITAMIPS_SERVICE_CONTROL,
                                VITAMIPS_CONTROL_ABI, 0,
                                VITAMIPS_RPC_NEGOTIATE,
@@ -103,15 +104,15 @@ int main(void)
   CHECK(vitamips_arm_service_table_add_static(&table, &descriptor) == -1);
 
   /* Dynamic assignment picks the lowest free unreserved mode and derives
-     the channel from the Sony routing policy. */
+     the channel from the Sony routing policy. Mode 0 is never given. */
   descriptor = make_descriptor(VITAMIPS_SERVICE_ECHO, VITAMIPS_ECHO_ABI,
                                VITAMIPS_ECHO_CAP_MIX,
                                VITAMIPS_ECHO_COMMAND_BASE, 0, 0);
   CHECK(vitamips_arm_service_table_add_dynamic(&table, &descriptor) == 0);
-  CHECK(descriptor.mode == 0u && descriptor.channel == 0u &&
+  CHECK(descriptor.mode == 1u && descriptor.channel == 0u &&
         descriptor.dynamic == 1u);
   CHECK(vitamips_arm_service_table_find(&table, VITAMIPS_SERVICE_ECHO)
-            ->mode == 0u);
+            ->mode == 1u);
 
   /* Negotiation: success path fills the CDRAM descriptor block. */
   memset(&cdram, 0, sizeof(cdram));
@@ -128,7 +129,7 @@ int main(void)
   request.args[3] = 0x100u;
   CHECK(vitamips_arm_control_handle(&control, &request, &response) == 0);
   CHECK(vitamips_negotiate_status(response) == VITAMIPS_NEGOTIATE_OK);
-  CHECK(vitamips_negotiate_mode(response) == 0u);
+  CHECK(vitamips_negotiate_mode(response) == 1u);
   CHECK(vitamips_negotiate_channel(response) == 0u);
   CHECK(vitamips_negotiate_transport(response) == VITAMIPS_TRANSPORT_RPC);
   CHECK(vitamips_negotiate_command_base(response) ==
@@ -139,7 +140,7 @@ int main(void)
         (const VitaMipsServiceDescriptor *)(void *)(cdram.bytes + 0x100);
     CHECK(block->service_id == VITAMIPS_SERVICE_ECHO);
     CHECK(block->capabilities == VITAMIPS_ECHO_CAP_MIX);
-    CHECK(block->mode == 0u && block->dynamic == 1u);
+    CHECK(block->mode == 1u && block->dynamic == 1u);
   }
   CHECK(cdram.writebacks == 1u && control.negotiations == 1u);
 
@@ -202,11 +203,12 @@ int main(void)
     uint32_t used_modes[VITAMIPS_NUM_MODES] = {0};
     uint32_t index;
     CHECK(vitamips_arm_service_table_add_dynamic(&table, &second) == 0);
-    CHECK(second.mode == 1u && second.channel == 0u);
+    CHECK(second.mode == 2u && second.channel == 0u);
     for (index = 0; index < table.count; index++)
       used_modes[table.entries[index].mode]++;
     CHECK(used_modes[VITAMIPS_CONTROL_MODE] == 2u);
-    CHECK(used_modes[0] == 1u && used_modes[1] == 1u);
+    CHECK(used_modes[0] == 0u && used_modes[1] == 1u &&
+          used_modes[2] == 1u);
   }
 
   puts("ok: service table, negotiation control plane and echo template");

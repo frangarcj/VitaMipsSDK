@@ -10,6 +10,11 @@ void vitamips_arm_service_table_init(VitaMipsArmServiceTable *table)
   memset(table, 0, sizeof(*table));
   /* The control plane itself is never assignable. */
   table->mode_reserved[VITAMIPS_CONTROL_MODE] = 1;
+  /* Nor is mode 0: SceCompat creates its request semaphore with a count of 1
+     and those of the other modes with 0. On the first start after a boot the
+     waiter takes a request that is not there, and the read index stays one
+     ahead of what the MIPS side sends. */
+  table->mode_reserved[0] = 1;
 }
 
 static int table_validate(const VitaMipsArmServiceTable *table,
